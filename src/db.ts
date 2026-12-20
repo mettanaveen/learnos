@@ -102,9 +102,11 @@ export function parseBackup(text: string): Backup {
 // Per-browser values that must never travel in a snapshot: a restored tablet would take the laptop's device id and never see newer copies.
 const THIS_DEVICE = new Set(['learnos.device', 'learnos.diskSavedAt', 'learnos.dirty', 'learnos.debug', 'learnos.link'])
 
+const LOCAL_ONLY_META = 'backup-folder-handle'
 export async function exportAll(): Promise<Backup> {
   const tables: Record<string, Rec[]> = {}
   for (const t of TABLES) tables[t] = (await db.table(t).toArray()) as Rec[]
+  tables.meta = tables.meta.filter((r) => (r as unknown as MetaRec).key !== LOCAL_ONLY_META) // a folder handle belongs to this browser only
   const local: Record<string, string> = {}
   try {
     for (const k of Object.keys(localStorage)) {

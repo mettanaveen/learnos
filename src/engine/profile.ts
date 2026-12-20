@@ -1,3 +1,4 @@
+import { skillEvidence } from './skillEvidence.ts'
 import type { CardState, Course, Evidence } from '../types.ts'
 import { fieldOf } from '../types.ts'
 import { inProtection, topMastered } from './depth.ts'
@@ -7,7 +8,7 @@ import { masteryProb } from './mastery.ts'
 // Pure: the caller (src/profile.ts) reads the database. Titles only; nothing here is sent as an instruction.
 export type Standing = 'understood' | 'progress' | 'struggling' | 'new'
 export interface Profile { known: string[]; struggling: string[]; patterns: string[] }
-export interface Row { conceptId: string; title: string; course: string; field: string; standing: Standing; last: number }
+export interface Row { conceptId: string; title: string; course: string; field: string; standing: Standing; last: number; gaps?: string[] }
 export interface Current { conceptId: string; title: string; oneLine?: string; subject?: string; field?: string }
 export const CAPS = { known: 20, struggling: 5, patterns: 5, title: 80, pattern: 160 }
 
@@ -25,7 +26,9 @@ export function classify(courses: Course[], evidence: Evidence[]): Row[] {
     const ev = by.get(k.id) ?? []
     const last = ev.reduce((m, e) => Math.max(m, e.at), 0)
     const standing: Standing = !ev.length ? 'new' : topMastered(ev, k.id, [0, 1, 2, 3, 4, 5, 6, 7]) >= 0 ? 'understood' : ev.length >= 3 && (inProtection(ev, k.id) || masteryProb(ev, k.id) < 0.4) ? 'struggling' : 'progress'
-    rows.push({ conceptId: k.id, title: k.title, course: c.title, field: fieldOf(c), standing, last })
+    const gaps = skillEvidence(ev).filter(s => s.tries >= 2 && s.independent * 2 < s.tries)
+      .map(s => 'step ' + (s.rung+1) + ' ' + s.kind + ' ' + s.independent + '/' + s.tries + ' unaided')
+    rows.push({ ...(gaps.length ? {gaps} : {}), conceptId: k.id, title: k.title, course: c.title, field: fieldOf(c), standing, last })
   }
   return rows
 }
@@ -42,12 +45,15 @@ export function pickProfile(rows: Row[], states: { conceptId: string; state: Pic
     return { hit, same: !!field && r.field.toLowerCase() === field }
   }
   const pick = (standing: Standing, n: number) =>
-    rows.filter((r) => r.standing === standing && r.conceptId !== cur.conceptId)
+    rows.filter((r) => r.standing === standing && r.conceptId !== cur.conceptId && !(standing === 'understood' && r.gaps?.length))
       .map((r) => ({ r, ...rank(r) }))
       .filter((x) => x.hit > 0 || x.same) // unrelated titles only cost tokens
       .sort((a, b) => Number(b.same) - Number(a.same) || b.hit - a.hit || b.r.last - a.r.last)
       .slice(0, n).map((x) => clip(x.r.title, CAPS.title))
+  const gaps = rows.filter(r => r.gaps?.length && (r.conceptId === cur.conceptId || rank(r).hit || rank(r).same))
+    .sort((a,b) => Number(b.conceptId === cur.conceptId)-Number(a.conceptId === cur.conceptId) || b.last-a.last)
+    .flatMap(r => r.gaps!.slice(0,2).map(g => clip(r.title,42) + ' · ' + g))
   const patterns = states.filter((s) => s.state?.diag?.pattern).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, CAPS.patterns).map((s) => clip(s.state.diag!.pattern, CAPS.pattern))
   const uniq = (a: string[]) => [...new Set(a)]
-  return { known: uniq(pick('understood', CAPS.known)), struggling: uniq(pick('struggling', CAPS.struggling)), patterns: uniq(patterns) }
+  return { known: uniq(pick('understood', CAPS.known)), struggling: uniq(pick('struggling', CAPS.struggling)), patterns: uniq([...gaps,...patterns]).slice(0,CAPS.patterns) }
 }

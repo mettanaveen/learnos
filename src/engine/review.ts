@@ -170,7 +170,12 @@ export function mixedReview(due: Due[], packs: ConceptPack[], evidence: Evidence
     let pick: MixedItem | null = null
     for (const r of [...pk.rungs].sort((a, b) => b.rung - a.rung)) { // latest passed step first: the hardest thing they have shown
       if (!rungPassed(mine, d.conceptId, r.rung)) continue
-      const item = (r.items ?? []).find((it) => !seen.has(it.id))
+      // Do not repeat a prompt just because regeneration gave it a different id.
+      const norm = (s:string) => (s ?? '').toLowerCase().replace(/\s+/g,' ').trim()
+      const asked = new Set(pk.rungs.flatMap(step => step.items ?? []).filter(i => seen.has(i.id)).map(i => norm(i.prompt)).filter(Boolean))
+      const fresh = (r.items ?? []).filter(it => !seen.has(it.id) && !asked.has(norm(it.prompt)))
+      const needsTransfer = !mine.some(e => e.rung === r.rung && e.kind === 'transfer' && e.correct && !e.hintsUsed)
+      const item = (needsTransfer ? fresh.find(i=>i.kind==='transfer') : undefined) ?? fresh[0]
       if (item) { pick = { courseId: d.courseId, conceptId: d.conceptId, title: d.title, rung: r.rung, item }; break }
     }
     if (pick) { used.add(d.conceptId); out.push(pick) }

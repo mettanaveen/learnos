@@ -697,3 +697,11 @@ input[type='range'] { margin-inline: 0; max-width: 100%; }
   #root { display: none; }
   .smallscreen[hidden] { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: var(--s6, 32px); text-align: center; background: var(--paper); color: var(--ink, inherit); font-family: var(--font-read); font-size: var(--fs-xl); line-height: 1.5; }
 }
+
+.workcalc { max-width:22rem; padding: .75rem; margin:auto; overflow-wrap:anywhere }
+.workcalc input,.workcalc select { width:100%; min-width:0; display:block; min-height:44px }
+.workcalc output { display:block; min-height:2em; text-align:right; font-size:var(--fs-lg) }
+.keygrid,.unitpair { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.4rem; margin-bottom:1rem }
+.unitpair { grid-template-columns:1fr auto 1fr; align-items:end }
+.workcalc button { min-height:44px; padding:.25rem }
+.workcalc summary { cursor:pointer; padding:.65rem 0; border-top:var(--rule) }

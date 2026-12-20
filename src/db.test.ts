@@ -105,3 +105,12 @@ describe('restoring a backup', () => {
     expect(added.courses[0].updatedAt).toBeLessThan(n - 3500_000)
   })
 })
+
+describe('backup folder handle stays with the browser', () => {
+  it('is left out of an export', async () => {
+    ;(globalThis as any).localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+    vi.spyOn(db, 'table').mockImplementation(((t: string) => ({ toArray: async () => (t === 'meta' ? [{ key: 'backup-folder-handle', value: {} }, { key: 'cursor', value: 1 }] : []) })) as any)
+    const b = await exportAll()
+    expect((b.tables.meta as { key: string }[]).map((r) => r.key)).toEqual(['cursor'])
+  })
+})

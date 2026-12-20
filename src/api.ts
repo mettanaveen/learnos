@@ -271,8 +271,8 @@ export interface Weak { focus: string[]; wrong: { prompt: string; learnerAnswer:
 export interface Attempt { itemId: string; prompt: string; learnerAnswer: string; correct: boolean; hints: number }
 export interface Reteach { avoidMethods: string[]; beliefs: string[]; wrong: string[] }
 // What was already taught on this concept (from the stored record), sent so a new explanation takes a new route.
-export interface TeachCtx { usedMethods: string[]; alreadyShown: string[]; beliefs: string[] }
-const ctxBody = (t?: TeachCtx) => (t ? { usedMethods: t.usedMethods.slice(0, 8), alreadyShown: t.alreadyShown.slice(0, 6).map((x) => x.slice(0, 600)), beliefs: t.beliefs.slice(0, 3) } : {})
+export interface TeachCtx { methodHistory?: string[]; usedMethods: string[]; alreadyShown: string[]; beliefs: string[] }
+const ctxBody = (t?: TeachCtx) => (t ? { methodHistory: t.methodHistory, usedMethods: t.usedMethods.slice(0, 8), alreadyShown: t.alreadyShown.slice(0, 6).map((x) => x.slice(0, 600)), beliefs: t.beliefs.slice(0, 3) } : {})
 // Fully worked solutions (the teaching of HOW to answer). Steps keep their numbers only when code recomputes them.
 function cleanWorkedList(raw: unknown): { worked?: Worked[] } {
   const list = (Array.isArray(raw) ? raw : []).slice(0, 4).map((w: any): Worked | null => {
@@ -289,9 +289,10 @@ function rungFigures(r: any): { figure?: Rung['figure']; figures?: Rung['figures
   const figures = (Array.isArray(r.figures) ? r.figures : []).slice(0, 3).map((f: unknown) => cleanFigure(f)).filter((f: any): f is NonNullable<typeof f> => !!f)
   return { ...(figure ? { figure } : {}), ...(figures.length ? { figures } : {}) }
 }
-export async function getConcept(intent: Intent, title: string, concept: OutlineConcept, earlier: OutlineConcept[], rungs: number[], alreadyAsked: string[] = [], itemCount?: number, weak?: Weak, profile?: Profile, depth?: Depth, reteach?: Reteach, taught?: Taught, ctx?: { later?: string[]; earlierTerms?: string[]; outcomes?: string[]; answers?: Record<string, string>; localExtracts?: { file: string; page?: number; text: string }[] }): Promise<ConceptPack> {
+export async function getConcept(intent: Intent, title: string, concept: OutlineConcept, earlier: OutlineConcept[], rungs: number[], alreadyAsked: string[] = [], itemCount?: number, weak?: Weak, profile?: Profile, depth?: Depth, reteach?: Reteach, taught?: Taught, ctx?: { assessment?: boolean; later?: string[]; earlierTerms?: string[]; outcomes?: string[]; answers?: Record<string, string>; localExtracts?: { file: string; page?: number; text: string }[] }): Promise<ConceptPack> {
   const nonce = Date.now().toString(36)
   const p = await post<any>('concept', {
+    ...(ctx?.assessment ? { assessment:true } : {}),
     intent,
     title,
     concept: { id: concept.id, title: concept.title, oneLine: concept.oneLine, term: concept.term, ...(concept.motive?.limit ? { motive: { from: earlier.find((c) => c.id === concept.motive!.from)?.title ?? concept.motive.from, limit: concept.motive.limit } } : {}), ...(concept.visual ? { visual: concept.visual } : {}), ...(ctx?.outcomes?.length ? { outcomes: ctx.outcomes.slice(0, 6).map((x) => x.slice(0, 240)) } : {}) },
@@ -382,8 +383,8 @@ export const reexplain = async (intent: Intent, concept: string, failed: string,
   return { style: str(r?.style, 'another way'), text, method: validMethod(r?.method) ?? '', beliefs: strs(r?.beliefs).slice(0, 3).map((b) => b.slice(0, 140)), breaks: str(r?.breaks).slice(0, 160) }
 }
 
-export const diagnose = async (intent: Intent, concept: string, rung: number, shown: string[], attempts: Attempt[], openIds: string[], profile?: Profile, guess?: string, teach?: TeachCtx): Promise<Diag> => {
-  const r = await post<any>('diagnose', { intent, concept, rung, shown: shown.slice(-6), attempts: attempts.slice(-8), openIds: openIds.slice(0, 40), ...(guess?.trim() ? { guess: guess.trim().slice(0, 300) } : {}), ...(profile ?? {}), ...ctxBody(teach) })
+export const diagnose = async (intent: Intent, concept: string, rung: number, shown: string[], attempts: Attempt[], openIds: string[], profile?: Profile, guess?: string, teach?: TeachCtx, reasoning?: string): Promise<Diag> => {
+  const r = await post<any>('diagnose', { intent, concept, rung, shown: shown.slice(-6), attempts: attempts.slice(-8), openIds: openIds.slice(0, 40), ...(guess?.trim() ? { guess: guess.trim().slice(0, 300) } : {}), ...(reasoning?.trim() ? { reasoning: reasoning.trim().slice(0, 300) } : {}), ...(profile ?? {}), ...ctxBody(teach) })
   const pattern = str(r?.pattern)
   if (!pattern) throw new ApiError('BAD_SHAPE', 'No review came back. Try again.')
   const beliefs = strs(r?.beliefs).slice(0, 3).map((b) => b.slice(0, 140)), breaks = str(r?.breaks).slice(0, 160)
@@ -454,7 +455,7 @@ export async function getStory(term: string, depth: string, level: string): Prom
   }
 }
 
-export interface CiteInfo { verified: boolean; reason: string; title: string; authors: string[]; year: number | null; venue: string; citedBy: number; references: number; citing: { title: string; year: number | null; url: string }[]; bibtex: string; retracted?: boolean }
+export interface CiteInfo { verified: boolean; reason: string; title: string; authors: string[]; year: number | null; venue: string; citedBy: number; references: number; citing: { title: string; year: number | null; url: string }[]; bibtex: string; retractionChecked?: boolean; retracted?: boolean }
 export const citePaper = (doi: string, title: string) => post<CiteInfo>('cite', { doi, title })
 export interface PageInfo { url: string; host: string; title: string; excerpt: string; text: string; note: string; quality: 'reference' | 'ok' | 'junk' | 'unchecked'; reason: string; blocked: boolean; forced: boolean }
 export const readUrl = (url: string, force = false) => post<PageInfo>('read', { url, force })

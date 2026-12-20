@@ -1,3 +1,5 @@
+import Calculator from './Calculator.tsx'
+import { methodHistory } from '../engine/skillEvidence.ts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Practical, Bridge, Depth, CardState, OutlineConcept, ConceptPack, Evidence, Diag, Intent, Item, Phase, Rung, Stroke, Worked, Ask, Clarification } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
@@ -269,7 +271,7 @@ export default function ConceptCard(p: Props) {
   const [choice, setChoice] = useState<number | null>(I?.choice ?? null)
   const [result, setResult] = useState<Result>(I?.result ?? null)
   const marginRef = useRef<HTMLElement>(null)
-  const [sideSel, setSide] = useState<'notes' | 'pad' | 'src' | 'why'>('notes')
+  const [sideSel, setSide] = useState<'notes' | 'pad' | 'calc' | 'src' | 'why'>('notes')
   const ORDER: Depth[] = ['basic', 'medium', 'advanced', 'ultra']
   const reachedTop = (() => { let t = -1; for (let r = 0; r <= 7; r++) if (rungMastered(p.evidence, p.conceptId, r, cfg)) t = r; return t })()
   // sources follow what the learner has actually covered: papers and research only after the formal levels, not after an overview
@@ -305,6 +307,7 @@ export default function ConceptCard(p: Props) {
   const [batchStart, setBatchStart] = useState(I?.batchStart ?? 0)
   const [taughtThrough, setTaughtThrough] = useState<Set<string>>(new Set()) // open questions a reteach already answered: closed without credit
   const [diag, setDiag] = useState<Diag | null>(I?.diag ?? null)
+  const [reasoning, setReasoning] = useState('')
   const [showOrig, setShowOrig] = useState(false)
   const [pausing, setPausing] = useState(false)
   const [note, setNote] = useState(I?.note ?? '')
@@ -375,6 +378,7 @@ export default function ConceptCard(p: Props) {
     setExplainText(null)
     setTried([])
     setDiag(null)
+    setReasoning('')
     setShowOrig(false)
     setIdx(0)
     setBatchStart(0)
@@ -422,12 +426,13 @@ export default function ConceptCard(p: Props) {
   // storage is the truth: read it, make sure the lesson's own text is kept as the first version, then add to it
   const baseTeach = async () => seedLesson(await getTeach(p.conceptId), rungs, p.pack?.meta?.at ?? 0)
   const saveTeach = async (t: Teach) => { setTeach(t); await putTeach(p.conceptId, t) }
-  const ctxOf = (t: Teach) => ({ usedMethods: usedMethods(t), alreadyShown: alreadyShown(t, rung.rung), beliefs: t.beliefs })
-  const rebuilt = () => { setExplainText(null); setDiag(null); setTried([]); setIdx(0); setBatchStart(0); setPhase('explain'); resetItem() }
+  const ctxOf = (t: Teach) => ({ methodHistory: methodHistory(t.versions, p.evidence.filter((e) => e.conceptId === p.conceptId)), usedMethods: usedMethods(t), alreadyShown: alreadyShown(t, rung.rung), beliefs: t.beliefs })
+  const rebuilt = () => { setReasoning(''); setExplainText(null); setDiag(null); setTried([]); setIdx(0); setBatchStart(0); setPhase('explain'); resetItem() }
 
   // What the learner answered on this rung (first try of each question), newest last. The server grades from its own sealed keys.
   const wrongOf = (r: Evidence) => items.find((i) => i.id === r.itemId)
   const attempts: Attempt[] = p.evidence.filter((e) => e.conceptId === p.conceptId && e.rung === rung.rung).sort((a, b) => a.at - b.at).slice(-8).flatMap((e) => { const it = wrongOf(e); return it?.keyId ? [{ itemId: it.keyId, prompt: it.prompt, learnerAnswer: e.answer ?? '', correct: e.correct, hints: e.hintsUsed }] : [] })
+  const lastWrong = attempts.filter((a) => !a.correct).at(-1)
   const weak: Weak = { focus: diag?.focus ?? [], wrong: attempts.filter((a) => !a.correct).map((a) => ({ prompt: a.prompt, learnerAnswer: a.learnerAnswer })) }
   const openStems = items.filter((i) => !p.evidence.some((e) => e.itemId === i.id)).map((i) => i.prompt) // the open questions' texts: a figure's readout is masked when it would give one away
   const inlinePlan = (() => { // "Try it" sliders for display formulas in the explanation, then the derivation: 3 per lesson, none that would reveal an open drill
@@ -450,7 +455,7 @@ export default function ConceptCard(p: Props) {
       const t0 = await baseTeach()
       const shown = [...alreadyShown(t0, rung?.rung ?? 0).reverse(), rung?.example ?? ''].filter(Boolean).map((t) => t.slice(0, 600))
       const answered = new Set(attempts.filter((a) => a.correct).map((a) => a.itemId))
-      const d = await diagnose(p.intent, p.conceptTitle, rung?.rung ?? 0, shown, attempts, openIds(answered), await loadProfile(p.conceptId), guess, ctxOf(t0))
+      const d = await diagnose(p.intent, p.conceptTitle, rung?.rung ?? 0, shown, attempts, openIds(answered), await loadProfile(p.conceptId), guess, ctxOf(t0), lastWrong ? reasoning : undefined)
       // Teach fully: a reteach that states an open question's answer is kept. That question is closed as taught-through (no credit; the fresh questions below replace it).
       const through = [...(d.taughtThrough ?? []), ...(d.reteach ? (rung?.items ?? []).filter((i) => i.keyId && !answered.has(i.keyId) && leaksAny(d.reteach, [i])).map((i) => i.keyId!) : [])]
       if (through.length) setTaughtThrough((s) => new Set([...s, ...through]))
@@ -460,6 +465,7 @@ export default function ConceptCard(p: Props) {
       await saveTeach(t1)
       // the diagnosis is kept even if the new questions fail to come
       setDiag(d)
+      setReasoning('')
       setShowOrig(false)
       setExplainText(null)
       got = true
@@ -552,7 +558,7 @@ export default function ConceptCard(p: Props) {
     if (!ok && feedback && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
     const seen = p.evidence.some((e) => e.itemId === item.id)
     if (wrongs === 0 && !result && !seen) {
-      p.onEvidence({ itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
+      p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     }
     setResult({ ok, feedback, afterwards, reference })
     if (!ok) setWrongs((w) => w + 1)
@@ -575,6 +581,7 @@ export default function ConceptCard(p: Props) {
       const start = items.length
       const added = await p.onMore(rung.rung, seenPrompts, count, weak)
       if (!added) throw new Error('No new questions came back. Try again in a moment.')
+      setReasoning('')
       setBatchStart(start)
       setIdx(start)
       setPhase('practice')
@@ -830,6 +837,16 @@ export default function ConceptCard(p: Props) {
           )}
           {!mastered && (
             <>
+              {suggestion === 'review' && lastWrong && (
+                <details className="about">
+                  <summary>Tell us how you reasoned (optional)</summary>
+                  <p className="small">{lastWrong.prompt}</p>
+                  {lastWrong.learnerAnswer && <p className="small">Your answer was “{lastWrong.learnerAnswer}”</p>}
+                  <label htmlFor="review-reasoning" className="small">What led to your last incorrect answer?</label>
+                  <textarea id="review-reasoning" rows={3} maxLength={300} disabled={busy} value={reasoning} onChange={(e) => setReasoning(e.target.value)} placeholder="Describe the step you took, or say if you guessed or misread it." />
+                  <p className="muted small">Included when you review the idea again.</p>
+                </details>
+              )}
               <p className="body"><b>Suggested next:</b> {suggestion === 'next' ? 'You have shown enough on this idea. Move on, or try a few more.' : suggestion === 'review' ? 'Go over the idea once more. Your latest answers show it is not clear yet.' : 'Try a few fresh questions. You are close.'}</p>
               <div className="row">
                 {suggestion === 'next' ? (
@@ -920,11 +937,12 @@ export default function ConceptCard(p: Props) {
             </div>
           )}
           <div className="sidetabs" role="tablist" aria-label="Your workspace">
-            {([['notes', 'Notes'], ['pad', 'Scratchpad'], ...(phase === 'done' ? [['src', 'Read more']] : []), ['why', 'Where this comes from']] as [string, string][]).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={side === id} className={side === id ? 'sel' : ''} onClick={() => setSide(id as 'notes' | 'pad' | 'src' | 'why')}>{label}</button>
+            {([['notes', 'Notes'], ['pad', 'Scratchpad'], ['calc', 'Calculator'], ...(phase === 'done' ? [['src', 'Read more']] : []), ['why', 'Where this comes from']] as [string, string][]).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={side === id} className={side === id ? 'sel' : ''} onClick={() => setSide(id as 'notes' | 'pad' | 'calc' | 'src' | 'why')}>{label}</button>
             ))}
           </div>
           <div className="sidepanel" role="tabpanel">
+            <div hidden={side !== 'calc'}><Calculator key={p.conceptId} /></div>
             {side === 'notes' && (
               <div className="mynote">
                 <label className="sr" htmlFor="mynote">Notes in your own words</label>

@@ -39,10 +39,18 @@ describe('due order', () => {
 })
 
 describe('mixed review', () => {
-  const item = (id: string): Item => ({ id, kind: 'core', type: 'mcq', prompt: 'q', options: ['a', 'b'], correctIndex: 0, referenceAnswer: '', hints: [], afterwards: '' })
+  const item = (id: string): Item => ({ id, kind: 'core', type: 'mcq', prompt: 'Question '+id, options: ['a', 'b'], correctIndex: 0, referenceAnswer: '', hints: [], afterwards: '' })
   const pack = (id: string): ConceptPack => ({ id, title: id, rungs: [{ rung: 0, items: [item(`${id}-1`), item(`${id}-2`), item(`${id}-9`)] }] }) as unknown as ConceptPack
   const due = ['k.a', 'k.b', 'k.c', 'k.d', 'k.e', 'k.f'].map((conceptId) => ({ courseId: 'k', conceptId, title: conceptId, overdueDays: 1 }))
   const evid = due.flatMap((d) => [ev({ conceptId: d.conceptId, itemId: `${d.conceptId}-1` }), ev({ conceptId: d.conceptId, itemId: `${d.conceptId}-2`, kind: 'why' }), ev({ conceptId: d.conceptId, itemId: `${d.conceptId}-3` })])
+  it('skips an already answered prompt regenerated with a new id', () => {
+    const p = pack('k.a')
+    const items = p.rungs[0].items
+    items[2].prompt = '  '+items[0].prompt.toUpperCase()+' '
+    expect(mixedReview(due.slice(0,1),[p],evid)).toHaveLength(0)
+    items.push({...item('new'),kind:'transfer'})
+    expect(mixedReview(due.slice(0,1),[p],evid)[0].item.id).toBe('new')
+  })
   it('takes one unseen passed-step item from each of up to 5 due concepts, none side by side', () => {
     const out = mixedReview(due, due.map((d) => pack(d.conceptId)), evid)
     expect(out).toHaveLength(5)

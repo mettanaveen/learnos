@@ -197,6 +197,7 @@ export interface ConceptPack {
 }
 
 export interface Evidence {
+  format?: Item['type'] | 'drill'
   itemId: string
   conceptId: string
   rung: number

@@ -55,6 +55,7 @@ function PaperCard({ p, concept, level, onRead }: { p: Paper; concept: string; l
         <div className="citebox">
           {cite.retracted && <p className="small err"><b>Retracted. Do not cite.</b></p>}
           <p className="small"><b>{cite.verified ? 'Verified in Crossref.' : 'Not verified.'}</b> {cite.reason}</p>
+          {cite.retractionChecked === false && <p className="small">Retraction status unavailable.</p>}
           {cite.citedBy > 0 && <p className="small muted">Cited by {cite.citedBy.toLocaleString()} works (Crossref).</p>}
           {cite.citing.length > 0 && <p className="small muted">Recent works that cite it: {cite.citing.map((c, i) => <span key={i}>{i ? '; ' : ''}<a href={safe(c.url)} target="_blank" rel="noreferrer noopener">{c.title}</a>{c.year ? ` (${c.year})` : ''}</span>)}</p>}
           {cite.bibtex && !cite.retracted && (

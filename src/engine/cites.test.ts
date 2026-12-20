@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groundShare, keyStems, lowGrounding, parseCites, splitParts, stripCites, supports, validIds } from './cites.ts'
+import { groundShare, keyStems, lowGrounding, parseCites, reversedRelation, splitParts, stripCites, supports, validIds } from './cites.ts'
 import type { Rung } from '../types.ts'
 
 describe('cites', () => {
@@ -30,6 +30,15 @@ describe('cites', () => {
     expect(supports(part, 'Medieval farmers rotated wheat and barley.')).toBe(false)
     expect(supports(part, '')).toBe(false)
   })
+  it('rejects explicit opposite directions for the same relationship', () => {
+    const source = 'Increasing resistance reduces current at constant voltage.'
+    expect(supports('Increasing resistance increases current at constant voltage.', source)).toBe(false)
+    expect(supports('Increasing resistance reduces current at constant voltage.', source)).toBe(true)
+    expect(supports('Heating increases pressure and cooling decreases pressure.', 'Heating increases pressure and cooling decreases pressure.')).toBe(true)
+    expect(reversedRelation('Temperature increases pressure.', 'Temperature increases pressure. Pressure decreases volume.')).toBe(false)
+    expect(reversedRelation('Current does not increase with resistance.', 'Current decreases with resistance.')).toBe(false)
+  })
+
   it('groundShare and lowGrounding', () => {
     const parts = [{ part: 'r1.e0' }, { part: 'r1.e1' }, { part: 'r1.e2' }, { part: 'r1.f0' }]
     const cites = [{ part: 'r1.e0', ids: ['S1'], score: 0.5 }, { part: 'r1.e1', ids: [], score: 0.9 }, { part: 'r1.f0', ids: ['S1'], score: 0.5 }]

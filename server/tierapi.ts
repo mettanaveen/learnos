@@ -7,6 +7,7 @@ export function configured(env: Record<string, string>): { provider: string; ind
   const out: { provider: string; index: number; id: string; key: string }[] = []
   geminiKeys(env).forEach((key, index) => out.push({ provider: 'gemini', index, id: keyHashOf('gemini', key), key }))
   if (env.OPENROUTER_API_KEY) out.push({ provider: 'openrouter', index: 0, id: keyHashOf('openrouter', env.OPENROUTER_API_KEY), key: env.OPENROUTER_API_KEY })
+  if(env.GROQ_API_KEY)out.push({provider:'groq',index:0,id:keyHashOf('groq',env.GROQ_API_KEY),key:env.GROQ_API_KEY})
   if (env.NVIDIA_API_KEY) out.push({ provider: 'nvidia', index: 0, id: keyHashOf('nvidia', env.NVIDIA_API_KEY), key: env.NVIDIA_API_KEY })
   if (env.CUSTOM_API_KEY) out.push({ provider: 'custom', index: 0, id: keyHashOf('custom', env.CUSTOM_API_KEY), key: env.CUSTOM_API_KEY })
   return out

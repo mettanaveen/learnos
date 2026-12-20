@@ -14,6 +14,20 @@ import { fmtNumber, gradeMcq, gradeNumber, isUndone, parseNumber, WORK_IT_OUT } 
 import { takeMarkers, copyDefects, finishSources, type Claim } from './citeseal.ts'
 import type { Source } from './find/types.ts'
 
+import { convert as convertOption } from '../src/engine/units.ts'
+
+// Only reject scalar choices whose equivalence can be established.
+export function ambiguousOptions(options: string[]) {
+  const values = options.map(o => {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*((?:[a-zA-ZµΩ%°][a-zA-ZµΩ%°²³/^0-9-]*)?)$/i.exec(o.trim())
+    return m && Number.isFinite(+m[1]) ? { value: +m[1], unit: m[2] } : null
+  })
+  return values.some((a,i) => a && values.slice(i+1).some(b => {
+    if (!b) return false
+    const n = a.unit === b.unit ? a.value : a.unit && b.unit ? convertOption(a.value,a.unit,b.unit) : null
+    return n !== null && Math.abs(n-b.value) <= 1e-12 * Math.max(Math.abs(n),Math.abs(b.value))
+  }))
+}
 // Answer keys live here, not in the browser. A question leaves the server as prompt + options + hints; the key stays in this store
 // (kept on disk so lessons saved on the device still grade after a restart). Grading and the "afterwards" text come back from /api/grade.
 // Honest limit: this stops reading answers out of the page; the learner still owns the device, so stored progress can be edited locally.
@@ -101,6 +115,7 @@ export function sealItem(raw: any): Record<string, unknown> | null {
     options0.forEach((o, i) => { if (!seen.has(nk(o))) { seen.add(nk(o)); keep.push(i) } })
     if (keep.length < 2) return null
     const options = keep.map((i) => options0[i])
+    if (ambiguousOptions(options)) return null
     const ci = options.findIndex((o) => nk(o) === nk(options0[ci0]))
     const why = why0.length === options0.length ? keep.map((i) => why0[i]) : []
     const hasCorrectDup = options0.some((o, i) => i !== ci0 && nk(o) === nk(options0[ci0]))

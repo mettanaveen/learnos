@@ -1,3 +1,5 @@
+import ExamCheck from './ExamCheck.tsx'
+import PracticeLab from './PracticeLab.tsx'
 import { useMemo, useState } from 'react'
 import { fieldOf } from '../types.ts'
 import type { Ask, Clarification, Course, Depth, Evidence, Outline } from '../types.ts'
@@ -116,6 +118,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
       <div className="band">
         <p className="crumb">{fieldOf(course)} › {course.title}</p>
         <h1>{course.title}</h1>
+        {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} />}
         {course.basis && course.basis.length > 0 && <p className="small muted basis">Based on: {course.basis.map((b, i) => (<span key={b.url}>{i > 0 && ', '}<a href={b.url} target="_blank" rel="noopener noreferrer nofollow">{b.title || 'source'}</a></span>))}</p>}
         <p>
           {course.subject}, {course.intent.level}
@@ -315,6 +318,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
             <h2>Try it in a new situation</h2>
             <p className="muted small">A short application first: use what you cleared in a situation you have not seen.</p>
             <TransferTab course={course} courses={courses} evidence={evidence} demo={demo} />
+            {/\b(?:engineering|rail|transport|electro|program|comput|circuit|math|physics)/i.test(course.subject + ' ' + course.title) && <PracticeLab subject={course.subject + ' ' + course.title} />}
             <h2>Build something with it</h2>
             <Projects course={course} tops={tops} />
           </>

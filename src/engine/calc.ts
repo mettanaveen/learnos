@@ -1,3 +1,4 @@
+import { polynomialEqual } from './polynomial.ts'
 // Checks a worked example's arithmetic in code instead of trusting the model. Only digits, + - * / ^ ( ) . and exponent notation are allowed.
 // Also allows a whitelist of one-argument functions (sin cos tan asin acos atan exp ln log sqrt abs) and constants pi, e.
 // sin/cos/tan take RADIANS; sind/cosd/tand take degrees, and deg(x) turns x degrees into radians.
@@ -135,6 +136,8 @@ function seeded(text: string): () => number {
 // Two formulas are the same when they agree (within 1%) on 5 valid draws. A draw where BOTH are undefined (1/(a-b) at a=b) is skipped and redrawn;
 // a draw where only one is undefined means they differ.
 export function sameExpr(a: string, b: string, vars: Record<string, VarRange>, rnd: () => number = seeded(a + '|' + b)): boolean {
+  const exact = polynomialEqual(a,b,Object.keys(vars))
+  if (exact !== null) return exact
   let valid = 0
   for (let tries = 0; tries < 60 && valid < 5; tries++) {
     const v = drawVars(vars, rnd), x = evalWith(a, v), y = evalWith(b, v)

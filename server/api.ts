@@ -63,7 +63,7 @@ const MAX_MODELS = 6
 // Writer / worker provider setting. Writer: the provider that writes lessons, outlines and repairs (e.g. a paid key). Worker: the provider for the cheap calls
 // (check, judge, sameq, bridge, explainback). Header x-learnos-writer-provider / x-learnos-worker-provider, or LEARNOS_WRITER_PROVIDER / LEARNOS_WORKER_PROVIDER in .env.local.
 // Unset, or a provider with no key: today's behaviour (the first configured provider, or LLM_PROVIDER).
-export const ROUTE_PROVIDERS = ['gemini', 'openrouter', 'nvidia', 'custom']
+export const ROUTE_PROVIDERS = ['gemini', 'openrouter', 'nvidia', 'groq', 'custom']
 export function routeEnv(h: IncomingHttpHeaders): Record<string, string> {
   const one = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').trim().toLowerCase()
   const w = one(h['x-learnos-writer-provider']), k = one(h['x-learnos-worker-provider'])
@@ -78,6 +78,7 @@ export function hostedEnv(h: IncomingHttpHeaders): Req {
   const or = one(h['x-learnos-openrouter'])
   const orm = one(h['x-learnos-openrouter-model'])
   if (KEY_RE.test(or) && HOSTED_MODEL_RE.test(orm)) { env.OPENROUTER_API_KEY = or; env.OPENROUTER_MODEL = orm; const s = one(h['x-learnos-openrouter-strong-model']); if (HOSTED_MODEL_RE.test(s)) env.OPENROUTER_STRONG_MODEL = s }
+  const groq=one(h['x-learnos-groq']),groqModel=one(h['x-learnos-groq-model']);if(KEY_RE.test(groq)){env.GROQ_API_KEY=groq;if(HOSTED_MODEL_RE.test(groqModel))env.GROQ_MODEL=groqModel;const strong=one(h['x-learnos-groq-strong-model']);if(HOSTED_MODEL_RE.test(strong))env.GROQ_STRONG_MODEL=strong}
   const nv = one(h['x-learnos-nvidia'])
   const nvm = one(h['x-learnos-nvidia-model'])
   if (KEY_RE.test(nv)) { env.NVIDIA_API_KEY = nv; if (HOSTED_MODEL_RE.test(nvm)) env.NVIDIA_MODEL = nvm; const s = one(h['x-learnos-nvidia-strong-model']); if (HOSTED_MODEL_RE.test(s)) env.NVIDIA_STRONG_MODEL = s }
@@ -91,7 +92,7 @@ export function hostedEnv(h: IncomingHttpHeaders): Req {
   const sk = one(h['x-learnos-search-key'])
   if (SEARCH_PROVIDERS.includes(sp as SearchProvider) && KEY_RE.test(sk)) { env.SEARCH_PROVIDER = sp; env.SEARCH_API_KEY = sk }
   Object.assign(env, routeEnv(h))
-  return { hosted: true, ...prefs, env, secrets: [env.GEMINI_API_KEY, ...g.slice(1), env.OPENROUTER_API_KEY, env.NVIDIA_API_KEY, env.CUSTOM_API_KEY, env.SEARCH_API_KEY].filter(Boolean) }
+  return { hosted: true, ...prefs, env, secrets: [env.GEMINI_API_KEY, ...g.slice(1), env.OPENROUTER_API_KEY, env.NVIDIA_API_KEY, env.GROQ_API_KEY, env.CUSTOM_API_KEY, env.SEARCH_API_KEY].filter(Boolean) }
 }
 // Every console line goes through here so a key a provider echoes back in an error cannot reach the logs.
 const log = (s: string) => console.log((als.getStore()?.secrets ?? []).reduce((t, k) => t.split(k).join('[key]'), s))
@@ -166,6 +167,7 @@ export const backupOrder = (env: Record<string, string>, first: string): string[
   const all: string[] = []
   if (env.OPENROUTER_API_KEY && env.OPENROUTER_MODEL) all.push('openrouter')
   if (env.NVIDIA_API_KEY) all.push('nvidia')
+  if (env.GROQ_API_KEY) all.push('groq')
   if (customOn(env)) all.push('custom')
   return all.sort((a, b) => Number(b === first) - Number(a === first))
 }
@@ -173,13 +175,15 @@ export const backupOrder = (env: Record<string, string>, first: string): string[
 export function provider(env: Record<string, string>) {
   const g = !!env.GEMINI_API_KEY
   const o = !!(env.OPENROUTER_API_KEY && env.OPENROUTER_MODEL)
+  const q = !!env.GROQ_API_KEY
   const n = !!env.NVIDIA_API_KEY
   const c = customOn(env)
   if (env.LLM_PROVIDER === 'openrouter' && o) return 'openrouter'
+  if(env.LLM_PROVIDER==='groq'&&q)return 'groq'
   if (env.LLM_PROVIDER === 'nvidia' && n) return 'nvidia'
   if (env.LLM_PROVIDER === 'custom' && c) return 'custom'
   if (env.LLM_PROVIDER === 'gemini' && g) return 'gemini'
-  return g ? 'gemini' : o ? 'openrouter' : n ? 'nvidia' : c ? 'custom' : ''
+  return g ? 'gemini' : o ? 'openrouter' : n ? 'nvidia' : q?'groq': c ? 'custom' : ''
 }
 
 // The provider for one call: cheap kinds go to the worker provider, everything else to the writer. Neither set (or no key for it): provider(env).
@@ -252,7 +256,7 @@ function track(provider: string, j: unknown, model?: string) {
 export interface Policy { concurrency: number; strongModelAllowed: boolean; extendedOutput: boolean }
 export function policyNow(kind?: string): Policy {
   const env = getEnv(), p = providerFor(env, kind)
-  const key = p === 'gemini' ? env.GEMINI_API_KEY : p === 'openrouter' ? env.OPENROUTER_API_KEY : p === 'nvidia' ? env.NVIDIA_API_KEY : env.CUSTOM_API_KEY
+  const key = p === 'gemini' ? env.GEMINI_API_KEY : p === 'openrouter' ? env.OPENROUTER_API_KEY : p === 'nvidia' ? env.NVIDIA_API_KEY : p==='groq'?env.GROQ_API_KEY:env.CUSTOM_API_KEY
   try {
     const t = tierPolicy(p || 'custom', keyHashOf(p || 'custom', key ?? ''))
     return { strongModelAllowed: t.strongModelAllowed, extendedOutput: t.extendedOutput, concurrency: Math.max(1, Math.min(16, Number(t.concurrency) || 2)) }
@@ -489,19 +493,20 @@ async function compatCall(url: string, label: string, key: string, model: string
 // One chain for OpenRouter and NVIDIA. "auto" (or empty): rank the provider's free text models and let Health order them (writer for strong calls,
 // worker for fast ones); a learner-set strong model leads the writer chain. Typed names work as before, minus any that are cooling down.
 const COMPAT = {
+  groq:{url:'https://api.groq.com/openai/v1/chat/completions',key:'GROQ_API_KEY',model:'GROQ_MODEL',strong:'GROQ_STRONG_MODEL',extra:{},dflt:'openai/gpt-oss-20b'},
   openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', key: 'OPENROUTER_API_KEY', model: 'OPENROUTER_MODEL', strong: 'OPENROUTER_STRONG_MODEL', extra: {}, dflt: undefined as string | undefined },
   nvidia: { url: 'https://integrate.api.nvidia.com/v1/chat/completions', key: 'NVIDIA_API_KEY', model: 'NVIDIA_MODEL', strong: 'NVIDIA_STRONG_MODEL', extra: { chat_template_kwargs: { enable_thinking: false } }, dflt: 'nvidia/nemotron-3-ultra-550b-a55b' }, // dflt: last resort only, when the model list cannot be fetched; thinking off: the reasoning stream would only slow lessons
 }
-async function compatRun(p: 'openrouter' | 'nvidia', env: Record<string, string>, system: string, user: string, tier: Tier, deadline: number): Promise<string> {
+async function compatRun(p: 'openrouter' | 'nvidia' | 'groq', env: Record<string, string>, system: string, user: string, tier: Tier, deadline: number): Promise<string> {
   const c = COMPAT[p], key = env[c.key] ?? ''
-  if (!key) throw new HttpError(503, 'NO_MODEL', `Set an ${p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} key first.`)
+  if (!key) throw new HttpError(503, 'NO_MODEL', `Set an ${p==='groq'?'Groq':p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} key first.`)
   const H = mcache.health(p, key)
   let infos: ModelInfo[] = []
   let models: string[] = []
   let lastResort = false
   const typed = env[c.model]
   if (isAuto(typed)) {
-    infos = rank(await discover(p, key, { cache: mcache }))
+    infos = rank(await discover(p, key, { cache: mcache }), p === 'groq' ? { allowPaid: true } : {}) // Groq lists no prices: the learner's own plan decides what is usable
     const role = tier === 'strong' ? 'writer' : 'worker'
     const strong = (env[c.strong] ?? '').split(',').map((s) => s.trim()).find((s) => s && !isAuto(s))
     models = H.pick(infos, role, strong)
@@ -513,7 +518,7 @@ async function compatRun(p: 'openrouter' | 'nvidia', env: Record<string, string>
     const live = models.filter((m) => H.healthy(m))
     if (live.length) models = live
   }
-  if (!models.length) throw new HttpError(503, 'NO_MODEL', p === 'nvidia' ? 'Set an NVIDIA model name first.' : 'Set an OpenRouter model name first, or auto.')
+  if (!models.length) throw new HttpError(503, 'NO_MODEL', p==='groq'?'Set a Groq model ID, or auto.':p === 'nvidia' ? 'Set an NVIDIA model name first.' : 'Set an OpenRouter model name first, or auto.')
   let last: unknown
   for (const m of models) {
     if (last && Date.now() > deadline) break
@@ -526,12 +531,13 @@ async function compatRun(p: 'openrouter' | 'nvidia', env: Record<string, string>
 // askJson calls this when a model's reply was not valid JSON twice: two such misses rest that model for a day.
 function noteJsonFail(env: Record<string, string>) {
   const [p, ...rest] = lastModel.split(':'), id = rest.join(':')
-  if ((p === 'openrouter' || p === 'nvidia') && env[COMPAT[p].key] && id) mcache.health(p, env[COMPAT[p].key]).record(id, 'json_fail')
+  if ((p === 'openrouter' || p === 'nvidia'||p==='groq') && env[COMPAT[p].key] && id) mcache.health(p, env[COMPAT[p].key]).record(id, 'json_fail')
   else if (!rest.length && env.GEMINI_API_KEY && lastModel) mcache.health('gemini', env.GEMINI_API_KEY).record(lastModel, 'json_fail')
 }
 
 // OPENROUTER_MODEL may list several models (comma separated): they are tried in order until one answers.
 export const openrouterCall = (env: Record<string, string>, system: string, user: string, tier: Tier, deadline = Date.now() + CALL_BUDGET_MS) => compatRun('openrouter', env, system, user, tier, deadline)
+export const groqCall = (env:Record<string,string>,system:string,user:string,tier:Tier,deadline=Date.now()+CALL_BUDGET_MS)=>compatRun('groq',env,system,user,tier,deadline)
 export const nvidiaCall = (env: Record<string, string>, system: string, user: string, tier: Tier, deadline = Date.now() + CALL_BUDGET_MS) => compatRun('nvidia', env, system, user, tier, deadline)
 
 // Any OpenAI-compatible provider. No response_format (many reject it; askJson parses the text). Some newer models refuse a custom
@@ -562,7 +568,7 @@ export async function customCall(env: Record<string, string>, system: string, us
 
 // Every configured OpenAI-format provider, the chosen one first, each tried until one answers.
 async function backupCall(env: Record<string, string>, system: string, user: string, first: string, tier: Tier, deadline = Date.now() + CALL_BUDGET_MS): Promise<string> {
-  const run = { openrouter: openrouterCall, nvidia: nvidiaCall, custom: customCall } as Record<string, typeof customCall>
+  const run = { openrouter: openrouterCall, nvidia: nvidiaCall, groq:groqCall, custom: customCall } as Record<string, typeof customCall>
   let last: unknown = new HttpError(503, 'NO_KEY', 'No backup model set.')
   for (const name of backupOrder(env, first)) {
     if (Date.now() > deadline && last instanceof HttpError && last.code !== 'NO_KEY') break
@@ -612,6 +618,31 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
 // Ask for JSON; if it does not parse, retry once with a stricter reminder. In saver mode a strong request runs on the normal model unless keepStrong;
 // the output ceiling still follows the size of the request, not the cheaper model.
 const CHEAP_KINDS = new Set(['check', 'judge', 'sameq', 'bridge', 'explainback'])
+// One line of subject-specific checking, chosen from the course's own subject and field only (whole words).
+export function disciplineChecks(subject: string, field: string) {
+  const s = `${subject} ${field}`
+  const lines: [RegExp, string][] = [
+    [/\b(?:engineering|physics|electronics|mechanics|railway)\b/i, 'Give assumptions and units, check a limiting case, label axes and distinguish ideal models from measured values.'],
+    [/\b(?:mathematics|algebra|calculus)\b/i, 'State the domain and excluded values. Show why each transformation preserves solutions.'],
+    [/\b(?:programming|computer science|software)\b/i, 'Give concrete test inputs, expected outputs and a boundary case. Never claim unexecuted code passed.'],
+    [/\b(?:history|philosophy|literature)\b/i, 'Distinguish primary evidence from interpretation. Check chronology and present a credible competing reading.'],
+    [/\b(?:economics|econometrics)\b/i, 'State the date, population and source for data. Distinguish correlation, causal assumptions and rival models.'],
+    [/\b(?:biology|ecology)\b/i, 'Distinguish established classifications from hypotheses. Scope claims to the studied population.'],
+    [/\b(?:languages?|linguistics|german|english)\b/i, 'Show context, register and acceptable alternative wording.'],
+  ]
+  return lines.filter(([re]) => re.test(s)).map(([, line]) => '\n' + line).join('')
+}
+// A reply that parses but lacks the fields the task needs counts as a miss, so askJson retries it once.
+export function usableReply(task: SchemaKey, value: any): boolean {
+  if (!value || Array.isArray(value) || typeof value !== 'object') return false
+  switch (task) {
+    case 'check': return ['correct', 'partly', 'incorrect'].includes(value.verdict) && typeof value.feedback === 'string'
+    case 'more': return Array.isArray(value.rungs) && value.rungs.some((r: any) => Array.isArray(r?.items) && r.items.length)
+    case 'outline': return true // outlineProblem handles clarifications and its own retry
+    case 'compare': return Array.isArray(value.covered) && Array.isArray(value.missing)
+    case 'repair': return Array.isArray(value.patches)
+  }
+}
 async function askJson(system: string, user: string, tier: Tier = 'fast', o: { kind?: string; cap?: number; keepStrong?: boolean; schema?: SchemaKey } = {}): Promise<any> {
   const env = getEnv()
   const pol = policyNow(o.kind)
@@ -621,18 +652,23 @@ async function askJson(system: string, user: string, tier: Tier = 'fast', o: { k
   const sig = { cut: false }
   const run = (u: string, cap: number) => limited(() => rawCall(env, system, u, use, { kind: o.kind, cap, sig, schema: o.schema, strongOk: pol.strongModelAllowed }))
   const first = await run(user, base)
-  if (!sig.cut) try { return parseJson(first) } catch { /* retry below */ }
+  const read = (text: string) => {
+    const result = parseJson(text)
+    if (o.schema && o.schema !== 'outline' && !usableReply(o.schema,result)) throw Error('Response does not match task')
+    return result
+  }
+  if (!sig.cut) try { return read(first) } catch { /* retry below */ }
   // A reply cut off by the output cap is retried once with a higher cap (x1.5, at most 32768); a provider that refuses it gets the default cap once.
   const wasCut = sig.cut
   const raised = wasCut ? Math.min(32768, Math.round(base * 1.5)) : base
-  const again = user + '\n\nYour previous reply was not valid JSON. Reply with ONLY the JSON object.'
+  const again = user + '\n\nReturn only the requested JSON object with all required fields and valid types.'
   let second: string
   try { second = await run(again, raised) } catch (e) {
     if (!(raised > base && e instanceof HttpError && e.code === 'LLM_ERROR' && /\b400\b/.test(e.message))) throw e
     second = await run(again, base)
   }
   if (sig.cut) throw new HttpError(502, 'TRUNCATED', 'The lesson was cut off. Try Rebuild this lesson, or pick a model with a longer reply limit.')
-  try { return parseJson(second) } catch { noteJsonFail(env); throw new HttpError(502, 'BAD_JSON', 'Model did not return valid JSON twice.') }
+  try { return read(second) } catch { noteJsonFail(env); throw new HttpError(502, 'BAD_JSON', 'Model did not return valid JSON twice.') }
 }
 const small = { cap: SMALL_TOKENS }
 
@@ -902,7 +938,8 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
         asked: askedPart, variation: asked.length ? { instruction: 'List to yourself the kinds of task already used in alreadyAsked, then write items of kinds NOT yet used; you choose the kinds.', avoidOpenings: [...new Set(asked.map(openingOf))].slice(-12), ...extra } : undefined,
         taught: tc?.block ?? '', weak: wk, retry: retryNote,
       })
-      return askJson(system, user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined })
+      const instruction = b.assessment === true ? '\nIndependent practice assessment. Include a transfer item requiring a new scenario, changed constraints and an independently solvable answer. Avoid all previous prompts. Follow supplied outcomes. Keep answers in key fields only.' : ''
+      return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined })
     }
     let raw = await ask({})
     if (Array.isArray(raw?.rungs)) {
@@ -1172,6 +1209,7 @@ async function testKey(env: Record<string, string>, which: unknown) {
     const sys = 'Reply with the single word ok.'
     if (which === 'gemini') { if (!geminiKeys(env).length) throw 0; await geminiOnce(geminiKeys(env)[0], await geminiFast(env), sys, 'ping', 'fast') }
     else if (which === 'openrouter') { if (!env.OPENROUTER_API_KEY) throw 0; await openrouterCall(env, sys, 'ping', 'fast') }
+    else if(which==='groq'){if(!env.GROQ_API_KEY)throw 0;await groqCall(env,sys,'ping','fast')}
     else if (which === 'nvidia') { if (!env.NVIDIA_API_KEY) throw 0; await nvidiaCall(env, sys, 'ping', 'fast') }
     else if (which === 'custom') { if (!customOn(env)) throw 0; await customCall(env, sys, 'ping', 'fast') }
     else if (which === 'search') { const c = searchCfg(env); if (!c) throw 0; await webSearch(c.provider, c.key, 'test', { fresh: true }) }
@@ -1233,8 +1271,8 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
           fallback: p === 'gemini' && backupOrder(env, 'gemini').length > 0,
           configured: !!p,
           provider: p || null,
-          model: p === 'gemini' ? env.GEMINI_MODEL || 'auto' : p === 'openrouter' ? env.OPENROUTER_MODEL || null : p === 'nvidia' ? env.NVIDIA_MODEL || 'auto' : p === 'custom' ? env.CUSTOM_MODEL : null,
-          models: p === 'gemini' ? geminiChain(env, 'fast', mcache.getStale('gemini', env.GEMINI_API_KEY ?? '').map((m) => m.id)) : p === 'openrouter' ? env.OPENROUTER_MODEL.split(',') : p === 'nvidia' ? (env.NVIDIA_MODEL ? [env.NVIDIA_MODEL] : lastPick.worker) : p === 'custom' ? [env.CUSTOM_MODEL] : [],
+          model: p === 'gemini' ? env.GEMINI_MODEL || 'auto' : p === 'openrouter' ? env.OPENROUTER_MODEL || null : p === 'nvidia' ? env.NVIDIA_MODEL || 'auto' : p==='groq'?env.GROQ_MODEL||'auto': p === 'custom' ? env.CUSTOM_MODEL : null,
+          models: p === 'gemini' ? geminiChain(env, 'fast', mcache.getStale('gemini', env.GEMINI_API_KEY ?? '').map((m) => m.id)) : p === 'openrouter' ? env.OPENROUTER_MODEL.split(',') : p === 'nvidia' ? (env.NVIDIA_MODEL ? [env.NVIDIA_MODEL] : lastPick.worker) : p === 'custom' ? [env.CUSTOM_MODEL] : p==='groq'?(env.GROQ_MODEL?[env.GROQ_MODEL]:lastPick.worker):[],
           ...(ctx.hosted || guest ? { model: null, models: [], lastModel: '' } : { lastModel, picked: lastPick }), // hosted: no model names (lastModel is shared across users)
           promptVersion: PROMPT_VERSION,
           route: { writer: providerFor(env, 'concept') || null, worker: providerFor(env, 'check') || null }, // provider names only
@@ -1278,6 +1316,7 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
             const model = clip(body.model, 300).trim().replace(/\s*,\s*/g, ',')
             if (!/^[A-Za-z0-9_\-.:/,]{3,300}$/.test(model)) throw new HttpError(400, 'BAD_MODEL', 'Enter the OpenRouter model names, like vendor/model-name, separated by commas.')
             fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', key), 'OPENROUTER_MODEL', model), 'OPENROUTER_STRONG_MODEL', strong()))
+          } else if(body.provider==='groq'){const model=clip(body.model,100).trim()||'auto';if(!MODEL_RE.test(model)||model.includes(','))throw new HttpError(400,'BAD_MODEL','Enter a Groq model ID or auto.');fs.writeFileSync(envFile,setVar(setVar(setVar(read(),'GROQ_API_KEY',key),'GROQ_MODEL',model),'GROQ_STRONG_MODEL',strong()))
           } else if (body.provider === 'nvidia') {
             const model = clip(body.model, 100).trim()
             if (model && !/^[A-Za-z0-9_\-.:/]{3,100}$/.test(model)) throw new HttpError(400, 'BAD_MODEL', 'Enter the NVIDIA model name, like nvidia/model-name.')
@@ -1298,6 +1337,7 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
           }
         } else if (body.action === 'remove') {
           if (body.provider === 'openrouter') fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', null), 'OPENROUTER_MODEL', null), 'OPENROUTER_STRONG_MODEL', null))
+          else if(body.provider==='groq')fs.writeFileSync(envFile,['GROQ_API_KEY','GROQ_MODEL','GROQ_STRONG_MODEL'].reduce((t,k)=>setVar(t,k,null),read()))
           else if (body.provider === 'nvidia') fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'NVIDIA_API_KEY', null), 'NVIDIA_MODEL', null), 'NVIDIA_STRONG_MODEL', null))
           else if (body.provider === 'search') fs.writeFileSync(envFile, ['SEARCH_PROVIDER', 'SEARCH_API_KEY'].reduce((t, k) => setVar(t, k, null), read()))
           else if (body.provider === 'custom') fs.writeFileSync(envFile, ['CUSTOM_API_KEY', 'CUSTOM_BASE_URL', 'CUSTOM_MODEL', 'CUSTOM_STRONG_MODEL'].reduce((t, k) => setVar(t, k, null), read()))
@@ -1310,7 +1350,7 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
           }
         }
         const now = getEnv()
-        return send(200, { gemini: geminiKeys(now).map(mask), geminiStrong: now.GEMINI_STRONG_MODEL ?? '', openrouter: now.OPENROUTER_API_KEY ? { key: mask(now.OPENROUTER_API_KEY), model: now.OPENROUTER_MODEL ?? '', strong: now.OPENROUTER_STRONG_MODEL ?? '' } : null, nvidia: now.NVIDIA_API_KEY ? { key: mask(now.NVIDIA_API_KEY), model: now.NVIDIA_MODEL || 'auto', strong: now.NVIDIA_STRONG_MODEL ?? '' } : null, custom: customOn(now) ? { key: mask(now.CUSTOM_API_KEY), host: baseHost(now.CUSTOM_BASE_URL), model: now.CUSTOM_MODEL, strong: now.CUSTOM_STRONG_MODEL ?? '' } : null, search: searchCfg(now) ? { provider: now.SEARCH_PROVIDER, key: mask(now.SEARCH_API_KEY) } : null })
+        return send(200, { gemini: geminiKeys(now).map(mask), geminiStrong: now.GEMINI_STRONG_MODEL ?? '', openrouter: now.OPENROUTER_API_KEY ? { key: mask(now.OPENROUTER_API_KEY), model: now.OPENROUTER_MODEL ?? '', strong: now.OPENROUTER_STRONG_MODEL ?? '' } : null, groq:now.GROQ_API_KEY?{key:mask(now.GROQ_API_KEY),model:now.GROQ_MODEL||'auto',strong:now.GROQ_STRONG_MODEL??''}:null, nvidia: now.NVIDIA_API_KEY ? { key: mask(now.NVIDIA_API_KEY), model: now.NVIDIA_MODEL || 'auto', strong: now.NVIDIA_STRONG_MODEL ?? '' } : null, custom: customOn(now) ? { key: mask(now.CUSTOM_API_KEY), host: baseHost(now.CUSTOM_BASE_URL), model: now.CUSTOM_MODEL, strong: now.CUSTOM_STRONG_MODEL ?? '' } : null, search: searchCfg(now) ? { provider: now.SEARCH_PROVIDER, key: mask(now.SEARCH_API_KEY) } : null })
       }
       if (name === 'config') {
         const cur0 = getEnv()

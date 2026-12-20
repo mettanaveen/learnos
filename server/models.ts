@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 // Model auto-discovery from each provider's own listing. Pure parsers + rank + health + a small cache.
 // Keys are never stored: the cache id is provider + the first 16 hex chars of SHA-256(key).
 // Hosted mode: use the cache in memory only and never call toJSON to disk. Local mode: the caller may save toJSON() to a file.
-export type Provider = 'openrouter' | 'nvidia' | 'gemini'
+export type Provider = 'openrouter' | 'nvidia' | 'groq' | 'gemini'
 export interface ModelInfo { id: string; provider: Provider; free: boolean; context: number | null; maxOut: number | null; created: number | null; jsonOk: boolean | null; sizeB: number | null; family?: string; params?: string[]; price?: Price }
 // USD per 1M tokens.
 export interface Price { in: number; out: number }
@@ -16,6 +16,7 @@ const ID_RE = /^[\w./:@+-]{1,120}$/
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\u0000-\u001f\u007f-\u009f]/
 const EXCLUDE: Record<Provider, RegExp> = {
+  groq:/embed|whisper|tts|guard|orpheus|compound|speech/i,
   openrouter: /embed|rerank|guard|moderation|tts|whisper/i,
   nvidia: /embed|rerank|guard|safety|pii|reward|ocr|parse|tts|asr|clip|detect|vision-only|retriev/i,
   gemini: /tts|image|live|embedding|transcribe|robotics|audio|banana|omni/i,
@@ -82,6 +83,9 @@ export function parseNvidia(json: unknown): ModelInfo[] {
   return out
 }
 
+export function parseGroq(json:unknown):ModelInfo[]{
+ return list(rec(json).data).slice(0,MAX_MODELS).flatMap(raw=>{const m=rec(raw),id=cleanId(m.id);if(!id||m.active===false||EXCLUDE.groq.test(id))return [];return [{id,provider:'groq' as const,free:false,context:pos(m.context_window)||pos(m.context_length),maxOut:pos(m.max_completion_tokens),created:pos(m.created),jsonOk:null,sizeB:sizeFromName(id)}]})
+}
 export function parseGemini(json: unknown): ModelInfo[] {
   const out: ModelInfo[] = []
   for (const raw of list(rec(json).models)) {
@@ -194,10 +198,11 @@ export class ModelCache {
 const URLS: Record<Provider, string> = {
   openrouter: 'https://openrouter.ai/api/v1/models',
   nvidia: 'https://integrate.api.nvidia.com/v1/models',
+  groq:'https://api.groq.com/openai/v1/models',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',
 }
-const PARSE: Record<Provider, (j: unknown) => ModelInfo[]> = { openrouter: parseOpenRouter, nvidia: parseNvidia, gemini: parseGemini }
-const authHeaders = (p: Provider, key: string): Record<string, string> => (p === 'gemini' ? { 'x-goog-api-key': key } : p === 'nvidia' ? { Authorization: `Bearer ${key}` } : {})
+const PARSE: Record<Provider, (j: unknown) => ModelInfo[]> = { openrouter: parseOpenRouter, nvidia: parseNvidia, groq:parseGroq, gemini: parseGemini }
+const authHeaders = (p: Provider, key: string): Record<string, string> => (p === 'gemini' ? { 'x-goog-api-key': key } : (p === 'nvidia'||p==='groq') ? { Authorization: `Bearer ${key}` } : {})
 
 export const defaultFetchJson: FetchJson = async (url, headers) => {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) })

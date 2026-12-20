@@ -60,7 +60,10 @@ it('keeps assessment isolated and grades only after submission',async()=>{
   vi.mocked(getConcept).mockResolvedValue({rungs:[{rung:0,items:[item]}]} as any)
   vi.mocked(gradeItem).mockResolvedValue({ok:true,feedback:'',afterwards:''})
   const course={id:'a',title:'Test',concepts:[{id:'q',title:'Speed'}]} as Course
-  render(<ExamCheck course={course} evidence={[]}/>)
+  const { unmount } = render(<ExamCheck course={course} evidence={[]}/>)
+  expect(screen.getByText(/Finish a step in a topic first/)).toBeTruthy() // nothing started: nothing to test
+  unmount()
+  render(<ExamCheck course={course} evidence={[{conceptId:'q',rung:0,at:Date.now()} as Evidence]}/>)
   fireEvent.click(screen.getByLabelText('Speed'))
   fireEvent.click(screen.getByText('Generate exam'))
   fireEvent.click(await screen.findByLabelText('5'))

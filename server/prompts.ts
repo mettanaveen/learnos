@@ -39,7 +39,7 @@ Return:
    "topic": string,
    "goal": string              // e.g. "understand", "exam", "build a project: ..."; default "understand"
  },
- "title": string,              // under 80 characters
+ "title": string,              // under 80 characters: the SUBJECT only. Never the institution, place, level, country or depth (those go in intent): "Power Electronics", not "Power Electronics at RWTH Aachen (Master)"
  "concepts": [ { "id": string, "title": string, "oneLine": string, "term": string, "prereqs": string[], "extra"?: true, "motive"?: { "from": string, "limit": string }, "visual"?: "curve"|"waveform"|"schematic", "stage"?: string, "was"?: string, "linked"?: string, "links"?: [ { "to": string, "kind": "special-case-of"|"contrast"|"same-maths"|"uses" } ] } ]
 }
 Example concept: {"id":"c2","title":"Speed and how we measure it","oneLine":"Needs distance and time; unlocks acceleration.","term":"Speed","prereqs":["c1"]}

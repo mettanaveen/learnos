@@ -315,9 +315,17 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
     if (verdict !== 'correct' && isUndone(typed)) feedback = WORK_IT_OUT // an undone calculation is never credited, right value or not, so this reveals nothing
   }
   else {
-    const r = await check(item.prompt, item.referenceAnswer, str(answer).slice(0, 800))
-    verdict = r?.verdict === 'correct' || r?.verdict === 'partly' ? r.verdict : 'incorrect'
-    feedback = str(r?.feedback)
+    const typed = str(answer).slice(0, 800)
+    const ask = async () => {
+      const r = await check(item.prompt, item.referenceAnswer, typed)
+      return { v: (r?.verdict === 'correct' || r?.verdict === 'partly' ? r.verdict : 'incorrect') as Graded['verdict'], f: str(r?.feedback) }
+    }
+    let g = await ask()
+    // Second look, only when the first grade may be unfair: "wrong" yet sharing most key words with the reference (right in other words).
+    // It costs one more call only in that case; a failed or again-wrong recheck keeps the first grade.
+    if (g.v === 'incorrect' && overlapsReference(typed, item.referenceAnswer)) g = await ask().then((s) => (s.v === 'incorrect' ? g : s), () => g)
+    verdict = g.v
+    feedback = g.f
     if (verdict !== 'correct' && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
   }
   const ok = verdict === 'correct'

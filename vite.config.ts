@@ -39,5 +39,6 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [react(), apiPlugin(), swPrecache()],
   server: { port: 5173, strictPort: true, host: '127.0.0.1', fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.learnos-keys*', '**/CONDOM-REPORT.md', '**/server/**', '**/data/**', '**/.learnos-*'] } }, // the sealed-answer file and server code must never be served as static files
-  test: { setupFiles: ['./src/test-setup.ts'], env: { LEARNOS_FIND: 'off', LEARNOS_KEEP_ORDER: '1', LEARNOS_KEYS_FILE: path.join(os.tmpdir(), 'learnos-test-keys.json') } },
+  // 20 s: heavy server tests pass alone in ~1-3 s but hit the 5 s default when ~200 files run in parallel
+  test: { testTimeout: 20000, setupFiles: ['./src/test-setup.ts'], env: { LEARNOS_FIND: 'off', LEARNOS_KEEP_ORDER: '1', LEARNOS_KEYS_FILE: path.join(os.tmpdir(), 'learnos-test-keys.json') } },
 })

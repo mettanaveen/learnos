@@ -19,7 +19,7 @@ import { SCHEMAS, geminiSchemaFields, openrouterFormat, schemasOn, schemaRefused
 import { repairLesson, needsRepair, stripDefects } from './repair.ts'
 import { parseUsage, recordTokens, tokensToday, estimateTokens, overLimit, tokenView, prefsOf, effTier, conceptTier, lessonCall, enoughAfterWordCheck, DEFAULT_LIMIT, LIMIT_MSG, type Tier } from './tokens.ts'
 import { research } from './agents/curriculum.ts'
-import { finishOutline, fillFromResearch, fallbackQuery } from './outline.ts'
+import { finishOutline, fillFromResearch, fallbackQuery, plainTitle } from './outline.ts'
 import { cleanSyllabus, syllabusBlock, earliestExamDate, type Syllabus as WireSyllabus } from './syllabus.ts'
 import { answersBlock, cleanAnswers, cleanAssumed, BEST } from './ask.ts'
 import { NO_SOURCE_ASK_ID, noSourceAsk, weakSources } from './nosource.ts'
@@ -845,6 +845,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
       if (out.ok === false || asks.length) return { ...out, ok: false, clarify: typeof out.clarify === 'string' && out.clarify ? out.clarify : asks[0]?.ask ?? null, options: Array.isArray(out.options) ? out.options : [], concepts: [], ...(asks.length ? { asks } : {}) }
     }
     if (Array.isArray(out.concepts)) out.concepts = cleanConcepts(out.concepts)
+    if (typeof out.title === 'string') out.title = plainTitle(out.title, out.intent?.place)
     if (Array.isArray(out.concepts)) keepWas(out.concepts, previous)
     if (Array.isArray(out.concepts)) for (const c of out.concepts) if (c && typeof c === 'object') { const l = keepLinked(c.linked, learned); if (l) c.linked = l; else delete c.linked } // only entries really sent
     // Code, not hope: repair prerequisites, merge repeats, file the learner's topics inside their modules, keep research extras last.

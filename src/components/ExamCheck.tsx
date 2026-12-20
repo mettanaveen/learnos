@@ -27,6 +27,7 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
   const mapped = (id:string) => outcomes.filter(o => o.conceptIds.includes(id) || course.concepts.find(c => c.id===id)?.outcomes?.includes(o.id))
   const lastAttempt = (id:string) => Math.max(0,...past.filter(m=>m.conceptId===id).map(m=>m.at),...evidence.filter(e=>e.conceptId===id).map(e=>e.at))
   const title = (id:string) => course.concepts.find(c => c.id===id)?.title
+  const started = course.concepts.filter(c => lastAttempt(c.id) > 0) // an exam on a topic never studied tests nothing the app taught
   async function start() {
     wait(true); warn('')
     try {
@@ -64,10 +65,11 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
   }
   return <details className="about">
     <summary>Independent practice exam</summary>
-    <p className="small">Choose up to three topics. Each uses a new AI generation at your highest attempted step. No hints or lesson credit. Written answers may be AI graded. Your provider receives topic details, prior prompts and relevant course extracts. Model usage applies. Results stay in this browser. Leaving this course discards unfinished answers.</p>
-    {outcomes.length ? <details><summary>Syllabus coverage</summary>{outcomes.map(o=><p key={o.id}>{o.text} — {course.concepts.filter(c=>mapped(c.id).includes(o)).map(c=>c.title).join(', ') || 'Unmapped'} · {past.filter(m=>m.outcomes.includes(o.id)).length} checks on linked topics</p>)}</details> : <p>No syllabus outcomes supplied. Coverage is by topic only.</p>}
-    {!batch.length && !result.length && <fieldset disabled={busy}><legend>Topics</legend>
-      {course.concepts.map(c => {
+    <p className="small">Test yourself on up to three topics you have started: new questions, no hints, and your lesson progress does not change. Your AI provider sees the topic and earlier questions. Results stay on this device.</p>
+    {!!outcomes.length && <details><summary>Syllabus coverage</summary>{outcomes.map(o=><p key={o.id}>{o.text} — {course.concepts.filter(c=>mapped(c.id).includes(o)).map(c=>c.title).join(', ') || 'Unmapped'} · {past.filter(m=>m.outcomes.includes(o.id)).length} checks on linked topics</p>)}</details>}
+    {!batch.length && !result.length && !started.length && <p>Finish a step in a topic first. Then you can test yourself on it here.</p>}
+    {!batch.length && !result.length && !!started.length && <fieldset disabled={busy}><legend>Topics</legend>
+      {started.map(c => {
         const last = lastAttempt(c.id)
         return <div key={c.id}><label><input type="checkbox" checked={ids.includes(c.id)} disabled={ids.length>=3&&!ids.includes(c.id)} onChange={e=>select(e.target.checked?[...ids,c.id]:ids.filter(x=>x!==c.id))}/> {c.title}{!!last && openedAt-last>=7*86400000 && ' · Recheck after 7+ days'}</label></div>
       })}

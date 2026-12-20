@@ -308,3 +308,21 @@ export function repairCourse<T extends { id: string; title: string; oneLine: str
   const kept = concepts.filter((c) => !gone.has(c.id)).map((c) => ({ ...c, prereqs: c.prereqs.filter((p) => !gone.has(p)) }))
   return repairOutline(kept)
 }
+
+// The course name is the subject only. The learner's place, level and depth already live in the intent; repeated in the
+// title they read as part of the subject ("... at RWTH Aachen"), so they are cut here whatever the model wrote.
+const LEVEL = String.raw`(?:master'?s?|bachelor'?s?|phd|undergraduate|graduate|postgraduate)(?:\s+(?:level|degree|student|course))?`
+export function plainTitle(title: string, place?: unknown): string {
+  const p = typeof place === 'string' ? place.trim() : ''
+  const short = p.replace(/\b(?:university|universität|universitat|college|institute|school)\b(?:\s+of)?/gi, ' ').replace(/\s+/g, ' ').trim()
+  let t = ` ${title} `
+  for (const v of [p, short]) if (v.length >= 3) t = t.split(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join(' ')
+  t = t.replace(/\((?:basic|medium|advanced|ultra)\)/gi, ' ')
+    .replace(new RegExp(String.raw`\(\s*${LEVEL}\s*\)`, 'gi'), ' ')
+    .replace(new RegExp(String.raw`\s${LEVEL}\s*$`, 'i'), ' ')
+    .replace(/\(\s*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+  for (let prev = ''; prev !== t; ) { prev = t; t = t.replace(/[\s,:;–—-]+$/, '').replace(/\s(?:at|in|for|from)$/i, '') }
+  t = t.trim()
+  return t.length >= 3 ? t : title.trim()
+}

@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-1b1a17"></a>
   <img alt="Node 24 LTS" src="https://img.shields.io/badge/node-24%20LTS-1b1a17">
   <img alt="No account" src="https://img.shields.io/badge/account-none-1b1a17">
-  <img alt="Your data stays with you" src="https://img.shields.io/badge/data-stays%20on%20your%20device-1b1a17">
+  <img alt="Progress is saved on your device" src="https://img.shields.io/badge/progress-saved%20on%20your%20device-1b1a17">
   <img alt="English only" src="https://img.shields.io/badge/language-English-1b1a17">
 </p>
 
@@ -18,12 +18,12 @@
 
 # learnos
 
-Type any topic. learnos builds a course for it, live, and teaches it one small step at a time. It runs on your own computer and your learning data stays on your device.
+Type any topic. learnos builds a course for it, live, and teaches it one small step at a time. It runs on your own computer. Your progress is saved there, and what you type goes to the AI provider you choose.
 
 ## What it does
-- Builds a course for any subject, level and country, from one text box.
+- Builds a course from the topic, level and country you type in one text box. An AI writes it, so it can make mistakes. Check anything important.
 - Teaches in steps: notice, name, explain, quantify, model, formalise, design, frontier.
-- Uses examples from your own country and real sources with links.
+- Aims for examples from your own country, and links to real sources.
 - Asks you to try before it tells you. Answers are checked on the server, so the tutor can't just reveal them.
 - No streaks, points or posts. You move on when about 75% of your answers are right.
 
@@ -53,9 +53,16 @@ Open **Settings** in the app, paste a key and press "Test this key". You need on
 | Google Gemini | [aistudio.google.com](https://aistudio.google.com) |
 | OpenRouter | [openrouter.ai](https://openrouter.ai) |
 | NVIDIA | [build.nvidia.com](https://build.nvidia.com) |
+| Groq | [console.groq.com](https://console.groq.com) |
 | Any OpenAI-compatible service | Add it as a custom provider in Settings |
 
-Keys stay on your computer. Run `npm run doctor` any time for a plain check of your setup.
+Keys are saved on your computer and sent only to the provider they belong to. Run `npm run doctor` any time for a plain check of your setup.
+
+## Privacy
+
+Your courses, notes and progress are saved on your own computer. There is no account.
+
+To write lessons and check answers, learnos sends your topic, answers, questions and any material you add to the AI provider you choose. Short search phrases also go to the services that find sources. Some free AI plans may use your text to improve their products, so do not enter private details. **Settings → What was sent** lists the calls.
 
 ## Licence and bugs
 

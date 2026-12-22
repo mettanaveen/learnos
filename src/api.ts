@@ -280,7 +280,7 @@ function cleanWorkedList(raw: unknown): { worked?: Worked[] } {
     const steps = cleanWorkedSteps(w.steps)
     if (!steps.length) return null
     const fig = w.figure ? rungFigures({ figure: w.figure }).figure : undefined
-    return { problem: tx(w.problem), steps, answer: str(w.answer), writeAs: str(w.writeAs), ...(fig ? { figure: fig } : {}), ...(str(w.unit) ? { unit: str(w.unit) } : {}), ...(str(w.calc) ? { calc: str(w.calc) } : {}) }
+    return { problem: tx(w.problem), steps, answer: str(w.answer), writeAs: str(w.writeAs), ...(fig ? { figure: fig } : {}), ...(str(w.unit) ? { unit: str(w.unit) } : {}), ...(str(w.calc) ? { calc: str(w.calc) } : {}), ...(w.unchecked === true ? { unchecked: true } : {}) }
   }).filter((w): w is Worked => !!w)
   return list.length ? { worked: list } : {}
 }

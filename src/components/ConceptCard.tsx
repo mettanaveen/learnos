@@ -14,7 +14,7 @@ import Rich from './Rich.tsx'
 import MathText from './MathText.tsx'
 import { unitMath } from '../engine/latex.ts'
 import Figure from './Figure.tsx'
-import { fmtNumber, gradeNumber, parseNumber } from '../engine/grade.ts'
+import { fmtNumber, gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
 import { fadeStage } from '../engine/fade.ts'
 import { gaming, hintsOffered } from '../engine/habits.ts'
 import { breakerTarget } from '../engine/breaker.ts'
@@ -98,6 +98,7 @@ export function WorkedSolution({ w, n }: { w: Worked; n: number }) {
       {w.figure && <Figure figure={w.figure} />}
       <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
       <p><b>Answer: </b><MathText text={w.answer} />{w.unit && !w.answer.includes(w.unit) ? <> <MathText text={unitMath(w.unit)} /></> : null}</p>
+      {w.unchecked && <p className="small" role="note">This answer does not match the app’s own calculation. Work it out yourself before you rely on it.</p>}
       <div className="writeas"><b>How to write it</b><p><MathText text={w.writeAs} /></p></div>
       {carrySteps(w) && <CarryPanel steps={carrySteps(w)!.computed} compute={(k, f) => carry(w, k, f)} />}
     </div>
@@ -122,7 +123,7 @@ function WorkedExample({ ex, stage }: { ex: NonNullable<Practical['example']>; s
           <label className="sr" htmlFor="we-ans">Your answer</label>
           <input id="we-ans" inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value)} />
           {ex.unit && <span className="muted">{ex.unit}</span>}
-          <button onClick={() => { if (parseNumber(typed) === null) return; setOk(gradeNumber({ answerNumber: ex.answer } as Item, typed)); setDone(true) }}>Check</button>
+          <button onClick={() => { if (parseNumber(typed) === null) return; setOk(gradeNumber({ answerNumber: ex.answer, skill: 'calc' } as Item, typed)); setDone(true) }}>Check</button>
         </div>
       )}
     </details>
@@ -532,6 +533,8 @@ export default function ConceptCard(p: Props) {
       setResult({ ok: false, feedback: 'Type a number (units are optional).' })
       return
     }
+    const unit = item.type === 'number' && unitProblem(item, answer)
+    if (unit) { setResult({ ok: false, feedback: unit }); return }
     if (item.type === 'text' && !answer.trim()) return
     setBusy(true)
     setErr(null)

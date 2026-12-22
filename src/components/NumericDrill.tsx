@@ -23,7 +23,7 @@ export default function NumericDrill({ drill, conceptId, rung, evidence, onEvide
       const answer = evalWith(drill.expr, vals)
       if (answer === null) continue
       const text = fillDrill(drill.question, vals)
-      const item = { id: itemId, kind: 'core' as const, type: 'number' as const, prompt: text, answerNumber: Number(answer.toPrecision(6)), referenceAnswer: '', hints: [], afterwards: '' }
+      const item = { id: itemId, kind: 'core' as const, type: 'number' as const, skill: 'calc' as const, prompt: text, answerNumber: Number(answer.toPrecision(6)), referenceAnswer: '', hints: [], afterwards: '' }
       if (!leaks(text, item)) return { text, answer: item.answerNumber, item, vals }
     }
     return null

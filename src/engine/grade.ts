@@ -213,23 +213,58 @@ function splitUnit(u: string): { scale: number; unit: string } {
   return m ? { scale: SCALE[m[1].toLowerCase()], unit: u.slice(m[0].length).trim() } : { scale: 1, unit: u.trim() }
 }
 
+// Money: each word or sign names the currencies it can mean, so "$" fits USD and AUD but never EUR.
+const MONEY: [RegExp, string][] = [
+  [/€|(?<![a-z])(?:eur|euros?)(?![a-z])/i, 'EUR'], [/£|(?<![a-z])(?:gbp|pounds?)(?![a-z])/i, 'GBP'], [/₹|(?<![a-z])(?:inr|rs|rupees?)(?![a-z])/i, 'INR'],
+  [/(?<![a-z])(?:jpy|yen)(?![a-z])/i, 'JPY'], [/(?<![a-z])(?:cny|rmb|yuan)(?![a-z])/i, 'CNY'], [/¥/, 'JPY CNY'], [/(?<![a-z])(?:chf|francs?)(?![a-z])/i, 'CHF'],
+  [/(?<![a-z])usd(?![a-z])/i, 'USD'], [/(?<![a-z])aud(?![a-z])/i, 'AUD'], [/(?<![a-z])cad(?![a-z])/i, 'CAD'], [/\$|(?<![a-z])dollars?(?![a-z])/i, 'USD AUD CAD'],
+]
+const moneyOf = (t: string): string[] | null => MONEY.find(([re]) => re.test(t))?.[1].split(' ') ?? null
+
+// How the typed unit relates to the answer's: 'fits' (or none typed, or nothing to compare with), 'wrong' (another currency), 'unclear' (not a unit we can read).
+function typedUnit(unit: string, tu: string, typed: string): 'fits' | 'wrong' | 'unclear' {
+  if (!unit || tu.toLowerCase() === unit.toLowerCase()) return 'fits'
+  const money = /^pounds?$/i.test(unit) ? null : moneyOf(unit) // "pounds" alone may be a weight
+  if (money) {
+    const got = moneyOf(typed)
+    return got ? (got.some((c) => money.includes(c)) ? 'fits' : 'wrong') : tu ? 'unclear' : 'fits'
+  }
+  if (!tu || leadingUnit(tu) || !dimOf(unit)) return 'fits' // two readable units are converted and compared in gradeNumber
+  return /^(?:°|deg(?:ree)?s?)$/i.test(tu) && /^(?:°|deg)/i.test(unit) ? 'fits' : 'unclear' // "20 degrees" for °C
+}
+const answerUnitOf = (item: Item) => splitUnit((item.answerUnit ?? '').replace(/[Δ∆]|\(?\b(?:difference|change)\b\)?/gi, ' ').replace(/\s+/g, ' '))
+const typedUnitText = (r: Typed) => r.rest.replace(/^[\s$€£¥₹]+|[\s.,;:!?)]+$/g, '').trim()
+
+// A message when the typed unit cannot be read: ask again instead of grading, so it is neither credited nor a miss.
+export function unitProblem(item: Item, typed: string): string | null {
+  const r = readTyped(typed)
+  return r && typedUnit(answerUnitOf(item).unit, typedUnitText(r), typed) === 'unclear' ? `Use ${item.answerUnit}, or type only the number.` : null
+}
+
+// A year or a count is right or wrong: no 1% margin (1930 is not 1914). Calculated values and values read from a graph keep the margin.
+const COUNTED = /^(?:(?:day|week|month|year|person|proton|neutron|electron|atom|bone|chromosome|side|item|piece)s?|people)$/i
+const isCount = (item: Item, unit: string) => Number.isInteger(item.answerNumber) && Math.abs(item.answerNumber!) < 10000 && item.skill !== 'calc' && item.skill !== 'read' && (!unit || COUNTED.test(unit))
+
 export function gradeNumber(item: Item, typed: string): boolean {
   const want = item.answerNumber
   const r = readTyped(typed)
   if (want == null || r == null || r.undone) return false
   const unitText = item.answerUnit ?? ''
   const diff = isDifference(unitText) // a temperature difference: °C and K are the same size, no offset
-  const au = splitUnit(unitText.replace(/[Δ∆]|\(?\b(?:difference|change)\b\)?/gi, ' ').replace(/\s+/g, ' '))
-  const tu = r.rest.replace(/^[\s$€£¥]+|[\s.,;:!?)]+$/g, '').trim()
+  const au = answerUnitOf(item)
+  const tu = typedUnitText(r)
+  if (typedUnit(au.unit, tu, typed) === 'wrong') return false // 'unclear' is asked about on screen first (unitProblem); here the number stands
   const lu = tu ? leadingUnit(tu) : null // the longest readable unit at the front: "64 mm long" is mm
   const pct = lu !== null && /^(%|percent)$/i.test(lu) && !au.unit // "25%" for an item with no unit: 25 or 0.25
   let cands = [r.scale === 1 ? r.value : (r.value * r.scale) / au.scale] // a bare number is already in the item's unit; a scale word is divided by the unit's own (billion dollars)
   if (r.scale === 1 && au.scale !== 1) cands.push(r.value / au.scale) // "5000000000" for "5 billion dollars"
   if (pct) cands = Math.abs(cands[0]) >= 1 ? [cands[0], cands[0] / 100] : [cands[0] / 100] // "25%" is 25 or 0.25; "0.25%" is only 0.0025
+  let converted = false
   if (lu && au.unit && !pct) {
     const c = cands.map((g) => convert(g, lu, au.unit, diff)) // the typed unit to the answer unit
-    if (c.every((x) => x !== null)) cands = c as number[]
-    else if (dimOf(lu) && dimOf(au.unit)) return false // both readable and unlike (s for m, mol for g): wrong
+    if (c.every((x) => x !== null)) { converted = c.some((x, i) => Math.abs(x! - cands[i]) > 1e-9 * Math.abs(cands[i])); cands = converted ? (c as number[]) : cands }
+    else if (dimOf(lu) && dimOf(au.unit) && tu.toLowerCase() !== au.unit.toLowerCase()) return false // both readable and unlike (s for m, mol for g): wrong
   }
-  return cands.some((got) => (want === 0 ? Math.abs(got) < 1e-9 : Math.abs(got - want) / Math.abs(want) <= 0.01))
+  const count = isCount(item, au.unit) && !converted
+  return cands.some((got) => (want === 0 ? Math.abs(got) < 1e-9 : count && Number.isInteger(got) ? got === want : Math.abs(got - want) / Math.abs(want) <= 0.01))
 }

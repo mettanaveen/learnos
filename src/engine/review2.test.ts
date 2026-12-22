@@ -47,7 +47,7 @@ describe('mixed review', () => {
     const p = pack('k.a')
     const items = p.rungs[0].items
     items[2].prompt = '  '+items[0].prompt.toUpperCase()+' '
-    expect(mixedReview(due.slice(0,1),[p],evid)).toHaveLength(0)
+    expect(mixedReview(due.slice(0,1),[p],evid)[0].item.id).toBe('k.a-1') // nothing new: the one answered longest ago, never the copy
     items.push({...item('new'),kind:'transfer'})
     expect(mixedReview(due.slice(0,1),[p],evid)[0].item.id).toBe('new')
   })
@@ -57,7 +57,12 @@ describe('mixed review', () => {
     out.slice(1).forEach((x, i) => expect(x.conceptId).not.toBe(out[i].conceptId))
     expect(out.every((x) => x.item.id.endsWith('-9') && x.rung === 0)).toBe(true)
   })
-  it('leaves out a concept that has not passed a step or has no unseen question', () => {
+  it('brings back the question answered longest ago when all were answered', () => {
+    const d = due.slice(0, 2)
+    const all = [...evid, ...d.map((x) => ev({ conceptId: x.conceptId, itemId: `${x.conceptId}-9`, at: T0 - DAY }))]
+    expect(mixedReview(d, d.map((x) => pack(x.conceptId)), all).map((x) => x.item.id)).toEqual(['k.a-9', 'k.b-9'])
+  })
+  it('leaves out a concept that has not passed a step', () => {
     expect(mixedReview(due.slice(0, 2), [pack('k.a'), pack('k.b')], evid.filter((e) => e.conceptId === 'k.a'))).toHaveLength(1)
   })
 })

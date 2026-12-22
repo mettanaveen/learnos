@@ -2,7 +2,7 @@ import MathText from './MathText.tsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ConceptPack, Course, Evidence } from '../types.ts'
 import { gradeItem } from '../api.ts'
-import { parseNumber } from '../engine/grade.ts'
+import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { dueQueue, mixedReview, stageMixDue, type MixedItem } from '../engine/review.ts'
 import { sessionId } from '../store.ts'
 import { listPacks } from '../db.ts'
@@ -34,6 +34,8 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     const item = m.item
     if (item.type === 'mcq' && choice === null) return
     if (item.type === 'number' && parseNumber(answer) === null) { setErr('Type a number.'); return }
+    const unit = item.type === 'number' && unitProblem(item, answer)
+    if (unit) { setErr(unit); return }
     if (item.type === 'text' && !answer.trim()) return
     setBusy(true); setErr('')
     let ok = false

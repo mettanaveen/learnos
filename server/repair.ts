@@ -64,7 +64,12 @@ export function applyPatches(raw: any, patches: unknown): { raw: any; applied: n
     if (!r) continue
     if (p.op === 'addItems' && Array.isArray(p.items)) { r.items = [...(r.items ?? []), ...p.items.filter(plainObj).slice(0, 4)].slice(0, CAPS.itemsPerRung); applied++ }
     else if (p.op === 'replaceItem' && plainObj(p.item) && typeof (p.itemId ?? p.id) === 'string') { const id = p.itemId ?? p.id; const i = (r.items ?? []).findIndex((x: any) => x?.id === id); if (i >= 0) { r.items[i] = { ...p.item, id }; applied++ } }
-    else if (p.op === 'addWorked' && plainObj(p.worked) && typeof p.worked.problem === 'string' && Array.isArray(p.worked.steps)) { r.worked = [...(r.worked ?? []), p.worked].slice(0, 4); applied++ }
+    else if (p.op === 'addWorked' && plainObj(p.worked) && typeof p.worked.problem === 'string' && Array.isArray(p.worked.steps)) { // the same problem again is a corrected solution: it takes the old one's place
+      const key = (x: any) => String(x?.problem ?? '').trim().slice(0, 160)
+      const at = (r.worked ?? []).findIndex((x: any) => key(x) && key(x) === key(p.worked))
+      if (at >= 0) r.worked[at] = p.worked; else r.worked = [...(r.worked ?? []), p.worked].slice(0, 4)
+      applied++
+    }
     else if (p.op === 'addPractical') { // fills only what is empty; never replaces
       const pr = plainObj(r.practical) ? r.practical : null
       if (pr) {

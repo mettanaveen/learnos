@@ -4,6 +4,7 @@ import { gradeMcq, gradeNumber, isUndone, parseNumber } from './grade.ts'
 import { convert, checkUnits } from './units.ts'
 
 const num = (n: number | null | undefined): Item => ({ id: 'i', kind: 'core', type: 'number', prompt: '', answerNumber: n, referenceAnswer: '', hints: [], afterwards: '' })
+const base = num
 const mcq = (i?: number): Item => ({ id: 'i', kind: 'core', type: 'mcq', prompt: '', options: ['a', 'b', 'c'], correctIndex: i, referenceAnswer: '', hints: [], afterwards: '' })
 
 describe('parseNumber', () => {
@@ -40,12 +41,14 @@ describe('gradeNumber', () => {
     expect(gradeNumber({ ...num(25), answerUnit: '%' } as Item, '0.25 %')).toBe(false)
   })
   it('tolerance edge: exactly 1% passes, just outside fails', () => {
+    const num = (n: number): Item => ({ ...base(n), skill: 'calc' }) // the margin is for calculated values
     expect(gradeNumber(num(100), '101')).toBe(true)
     expect(gradeNumber(num(100), '99')).toBe(true)
     expect(gradeNumber(num(100), '101.01')).toBe(false)
     expect(gradeNumber(num(100), '98.99')).toBe(false)
   })
   it('tolerance is relative for negatives too', () => {
+    const num = (n: number): Item => ({ ...base(n), skill: 'calc' }) // the margin is for calculated values
     expect(gradeNumber(num(-100), '-101')).toBe(true)
     expect(gradeNumber(num(-100), '-102')).toBe(false)
     expect(gradeNumber(num(-100), '100')).toBe(false)

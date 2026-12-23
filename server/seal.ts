@@ -1,3 +1,4 @@
+import { writePrivate } from './privatefile.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -65,8 +66,8 @@ function save(retry = true) {
   while (s.size > MAX_KEYS) s.delete(s.keys().next().value!)
   try {
     const tmp = file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(s)))
-    try { const old = fs.readFileSync(file, 'utf8'); JSON.parse(old); fs.writeFileSync(file + '.bak', old) } catch { /* first save, or the current file is damaged: keep the older backup */ }
+    writePrivate(tmp, JSON.stringify(Object.fromEntries(s)))
+    try { const old = fs.readFileSync(file, 'utf8'); JSON.parse(old); writePrivate(file + '.bak', old) } catch { /* first save, or the current file is damaged: keep the older backup */ }
     fs.renameSync(tmp, file)
   } catch (e: any) { // e.g. Windows EPERM while another program holds the file: the old file stays as it was, keys stay in memory
     if (retry) { console.error('[seal] could not save the key file; trying once more'); setTimeout(() => save(false), 500).unref() }

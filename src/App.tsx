@@ -41,6 +41,8 @@ import { HOSTED, apiHeaders } from './keys.ts'
 import { setCrashView } from './crash.ts'
 import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
+import { useNav } from './nav.ts'
+const You = lazy(() => import('./components/You.tsx'))
 import { notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
 import { EXAM_DATE_ASK_ID } from './engine/intakeasks.ts'
 import { parseDate } from './engine/intake.ts'
@@ -55,7 +57,7 @@ import { syncNow } from './clock.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 
-type View = { name: 'home' } | { name: 'mixed' } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
+type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
 const loading = <p className="muted" role="status">Loading…</p>
 
@@ -92,20 +94,12 @@ export default function App() {
   const [recentOpen, setRecentOpen] = useState(false)
   const [name, setName] = useState(() => localStorage.getItem('learnos.name') ?? '')
   const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { return JSON.parse(localStorage.getItem('learnos.recent') ?? '[]') } catch { return [] } })
-  const hist = useRef<View[]>([])
-  const prev = useRef<View>({ name: 'home' })
-  const goingBack = useRef(false)
-  const [canBack, setCanBack] = useState(false)
   useEffect(() => {
     localStorage.setItem('learnos.name', name)
   }, [name])
   useEffect(() => {
-    // remember where we were (for Back) and where we have been (for Recents)
-    if (goingBack.current) goingBack.current = false
-    else if (JSON.stringify(prev.current) !== JSON.stringify(view)) { hist.current.push(prev.current); hist.current = hist.current.slice(-30) }
-    prev.current = view
-    setCanBack(hist.current.length > 0)
-    if (view.name === 'home' || view.name === 'mixed') return
+    // where we have been, for Recents (Back is in nav.ts)
+    if (view.name === 'home' || view.name === 'you' || view.name === 'mixed') return
     const e = view.name === 'field' ? { courseId: '', field: view.field } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId }
     setRecent((r) => {
       const next = [e, ...r.filter((x) => !(x.courseId === e.courseId && x.conceptId === e.conceptId && x.field === e.field))].slice(0, 8)
@@ -116,15 +110,12 @@ export default function App() {
   useEffect(() => {
     // Save the exact view on every change, Home included: reload reopens here. Not before boot has restored the saved view, or it would overwrite it with Home.
     if (!ready) return
-    const e: Omit<Resume, 'at'> = view.name === 'home' || view.name === 'mixed' ? { view: 'home' } : view.name === 'field' ? { field: view.field } : view.name === 'book' ? { view: 'book', courseId: view.courseId } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId, ...(tabs[view.courseId] ? { tab: tabs[view.courseId] } : {}) }
+    const e: Omit<Resume, 'at'> = view.name === 'home' || view.name === 'mixed' ? { view: 'home' } : view.name === 'you' ? { view: 'you' } : view.name === 'field' ? { field: view.field } : view.name === 'book' ? { view: 'book', courseId: view.courseId } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId, ...(tabs[view.courseId] ? { tab: tabs[view.courseId] } : {}) }
     if (settingsOpen) e.settings = true
     try { localStorage.setItem('learnos.resume', JSON.stringify({ ...e, at: Date.now() })) } catch { /* ignore */ }
     putResume(e).then((rec) => notePatch({ resume: rec })).catch(() => {})
   }, [view, tabs, settingsOpen, ready])
   const [focus, setFocus] = useState(false) // full screen cannot survive a reload, so neither does focus
-  useEffect(() => {
-    paneRef.current?.scrollTo(0, 0)
-  }, [view])
   useEffect(() => {
     localStorage.setItem('learnos.focus', focus ? '1' : '0')
   }, [focus])
@@ -621,9 +612,14 @@ export default function App() {
   useEffect(() => {
     const c = 'courseId' in view ? courses.find((x) => x.id === view.courseId) : undefined
     const k = view.name === 'card' ? c?.concepts.find((x) => x.id === view.conceptId) : undefined
-    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
+    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'you' ? 'You' : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
     document.title = t ? `${stripMath(t)} - learnos` : 'learnos'
   }, [view, courses, lost, settingsOpen])
+  const nav = useNav<View>({
+    view, home: { name: 'home' }, ready, shown: !showLog && !showLegal && !showShared && !lost, pane: paneRef,
+    open: (v) => { flush(); if (v.name === 'card') void openConcept(v.courseId, v.conceptId); else setView(v) }, // openConcept loads the lesson if it was locked when we left
+    exists: (v) => v.name === 'mixed' || resolveView(v, coursesRef.current).ok,
+  })
   if (showLog && debugOn()) return <Suspense fallback={loading}><DevLog /></Suspense>
   if (showLegal) return <Legal />
   if (showShared) return <SharedView />
@@ -640,16 +636,6 @@ export default function App() {
   setCrashView(view.name) // for the crash screen's bug report
   const gone = view.name === 'mixed' ? { ok: true as const } : resolveView(view, courses)
   const go = (v: View) => { flush(); setView(v) }
-  const back = () => {
-    // skip places that no longer exist (a hidden course)
-    let v = hist.current.pop()
-    while (v && (('courseId' in v && !findCourse(v.courseId)) || JSON.stringify(v) === JSON.stringify(prev.current))) v = hist.current.pop()
-    if (!v) return setCanBack(false)
-    goingBack.current = true
-    flush()
-    if (v.name === 'card') openConcept(v.courseId, v.conceptId) // loads the lesson if it was locked when we left
-    else setView(v)
-  }
   const recents: Recent[] = recent.flatMap((r): Recent[] => {
     if (r.field) return courses.some((c) => fieldOf(c) === r.field) ? [{ key: `f:${r.field}`, label: r.field, sub: 'Field', go: () => go({ name: 'field', field: r.field! }) }] : []
     const c = findCourse(r.courseId)
@@ -669,11 +655,11 @@ export default function App() {
         <nav aria-label="App">
           <button onClick={() => setSearchOpen(true)} aria-keyshortcuts="Control+K Meta+K">Search <kbd>Ctrl K</kbd></button>
           <button onClick={() => setArchiveOpen(true)}>Archive{archived.length > 0 ? ` (${archived.length})` : ''}</button>
-          <button aria-pressed={focus} onClick={toggleFocus} title="Full screen, one column, no reminders. Esc to leave.">{focus ? 'Leave focus' : 'Focus'}</button>
+          <button className="fsbtn" aria-pressed={focus} onClick={toggleFocus} title="Full screen, one column, no reminders. Esc to leave.">{focus ? 'Leave focus' : 'Focus'}</button>
         </nav>
       </header>
 
-      <main className="pane" id="main" tabIndex={-1} ref={paneRef}>
+      <main className="pane" id="main" tabIndex={-1} ref={paneRef} onScrollCapture={nav.onScrollCapture}>
       <UpdateNotice />
       <ServerBanner />
       <DiskNotice />
@@ -704,6 +690,8 @@ export default function App() {
           onDelete={removeForever}
         />
       )}
+
+      {status.configured && view.name === 'you' && <Suspense fallback={loading}><You courses={[...courses, ...archived]} evidence={evidence} name={name} onName={setName} onOpen={(cid, kid) => { if (findCourse(cid)) void openConcept(cid, kid); else setArchiveOpen(true) }} onHome={() => go({ name: 'home' })} /></Suspense>}
 
       {status.configured && view.name === 'mixed' && (
         <Suspense fallback={loading}><MixedReview courses={courses} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
@@ -806,7 +794,7 @@ export default function App() {
       </main>
 
       {status.configured && (
-        <Dock canBack={canBack} onBack={back} onHome={() => go({ name: 'home' })} recents={recents} open={recentOpen} onOpen={() => setRecentOpen(true)} onClose={() => setRecentOpen(false)} onSettings={() => setSettingsOpen(true)} />
+        <Dock canBack={nav.canBack} onBack={nav.back} onYou={() => go({ name: 'you' })} here={view.name} onHome={() => go({ name: 'home' })} recents={recents} open={recentOpen} onOpen={() => setRecentOpen(true)} onClose={() => setRecentOpen(false)} onSettings={() => setSettingsOpen(true)} />
       )}
       {settingsSeen && <Suspense fallback={null}><Settings open={settingsOpen} onClose={() => setSettingsOpen(false)} demo={demo} onDemo={(v) => { setDemo(v); saveDemo(v) }} name={name} onName={setName} onKeysChanged={refreshStatus}
         aiLine={status.configured ? `AI: ${status.provider}${status.models && status.models.length > 1 ? `, ${status.models.length} models with fallback` : status.model ? `, ${status.model}` : ''}.` : 'No key yet.'} /></Suspense>}

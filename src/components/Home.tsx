@@ -6,7 +6,6 @@ import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
 import { levelName } from '../engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
-import { classify } from '../engine/profile.ts'
 import AddLine from './AddLine.tsx'
 import { courseConcepts } from '../courseConcepts.ts'
 import OpenPack from './OpenPack.tsx'
@@ -78,7 +77,7 @@ export default function Home(p: Props) {
       <div className="wrap first">
         <div className="band"><h1>What do you want to learn?</h1></div>
         <AddLine starters courses={[]} onNewCourse={p.onNewCourse} onAddToCourse={p.onAddToCourse} />
-        <OpenPack />
+        <details className="fold"><summary>Open a study pack from someone else</summary><OpenPack /></details>
       </div>
     )
 
@@ -106,7 +105,7 @@ export default function Home(p: Props) {
           <section aria-labelledby="add-h">
             <h2 id="add-h" className="shelfh">Add a topic</h2>
             <AddLine courses={p.courses} onNewCourse={p.onNewCourse} onAddToCourse={p.onAddToCourse} />
-            <OpenPack />
+            <details className="fold"><summary>Open a study pack</summary><OpenPack /></details>
           </section>
           <section className="due" aria-labelledby="due-h">
             <h2 id="due-h" className="shelfh">Due for a look</h2>
@@ -126,7 +125,6 @@ export default function Home(p: Props) {
             {due.length > 5 && <p className="muted small">and {due.length - 5} more</p>}
             {exams.map((x) => <p key={x.c.id} className="muted small">{x.c.title}: Exam in {x.days} day{x.days === 1 ? '' : 's'} · {x.n} to review</p>)}
           </section>
-          <WhatIKnow courses={p.courses} evidence={p.evidence} onOpen={p.onOpenConcept} />
         </aside>
       </div>
     </div>
@@ -173,28 +171,5 @@ function Shelf({ field, courses, evidence, cfg, onOpenCourse, onOpenField, onRen
         })}
       </ul>
     </section>
-  )
-}
-
-// Across every course: what is understood, what is in progress, what is still new. The same sorting the lessons use to build on what you know.
-function WhatIKnow({ courses, evidence, onOpen }: { courses: Course[]; evidence: Evidence[]; onOpen: (courseId: string, conceptId: string) => void }) {
-  const rows = useMemo(() => classify(courses, evidence), [courses, evidence])
-  const groups = [['Understood', rows.filter((r) => r.standing === 'understood')], ['In progress', rows.filter((r) => r.standing === 'progress' || r.standing === 'struggling')], ['Not yet', rows.filter((r) => r.standing === 'new')]] as const
-  return (
-    <details className="known">
-      <summary className="shelfh">What I know</summary>
-      {groups.map(([label, list]) => (
-        <div key={label}>
-          <p className="small"><b>{label}</b> <span className="muted">{list.length}</span></p>
-          {label !== 'Not yet' && list.length > 0 && (
-            <ul className="plain">
-              {list.slice(0, 60).map((r) => (
-                <li key={r.conceptId}><button className="link small" onClick={() => onOpen(r.conceptId.split('.')[0], r.conceptId)}>{r.title}</button><span className="muted small"> · {r.course}</span></li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
-    </details>
   )
 }

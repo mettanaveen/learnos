@@ -1,3 +1,4 @@
+import { tighten, writePrivate } from './privatefile.ts'
 import { conceptImages, findRelevantSources, findSources, findStory } from './sources.ts'
 import { acceptRetry, dedupeItems, dropRepeatsByMeaning, openingOf } from './variety.ts'
 import { buildSourceQuery } from '../src/engine/sourceq.ts'
@@ -47,6 +48,7 @@ import { OUTLINE_SYSTEM, SYLLABUS_SYSTEM, conceptSystem, MORE_QUESTIONS_SYSTEM, 
 
 const root = process.cwd()
 const envFile = path.join(root, '.env.local')
+if (fs.existsSync(envFile)) tighten(envFile) // a key file made by an older version
 // Dev: the Vite plugin swaps in Vite's loadEnv (setDevEnv), so this file never imports vite and the production server can omit it.
 let devEnv: (root: string) => Record<string, string> = () => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
 export const setDevEnv = (f: (root: string) => Record<string, string>) => { devEnv = f }
@@ -1344,38 +1346,38 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
           if (body.provider === 'openrouter') {
             const model = clip(body.model, 300).trim().replace(/\s*,\s*/g, ',')
             if (!/^[A-Za-z0-9_\-.:/,]{3,300}$/.test(model)) throw new HttpError(400, 'BAD_MODEL', 'Enter the OpenRouter model names, like vendor/model-name, separated by commas.')
-            fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', key), 'OPENROUTER_MODEL', model), 'OPENROUTER_STRONG_MODEL', strong()))
-          } else if(body.provider==='groq'){const model=clip(body.model,100).trim()||'auto';if(!MODEL_RE.test(model)||model.includes(','))throw new HttpError(400,'BAD_MODEL','Enter a Groq model ID or auto.');fs.writeFileSync(envFile,setVar(setVar(setVar(read(),'GROQ_API_KEY',key),'GROQ_MODEL',model),'GROQ_STRONG_MODEL',strong()))
+            writePrivate(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', key), 'OPENROUTER_MODEL', model), 'OPENROUTER_STRONG_MODEL', strong()))
+          } else if(body.provider==='groq'){const model=clip(body.model,100).trim()||'auto';if(!MODEL_RE.test(model)||model.includes(','))throw new HttpError(400,'BAD_MODEL','Enter a Groq model ID or auto.');writePrivate(envFile, setVar(setVar(setVar(read(),'GROQ_API_KEY',key),'GROQ_MODEL',model),'GROQ_STRONG_MODEL',strong()))
           } else if (body.provider === 'nvidia') {
             const model = clip(body.model, 100).trim()
             if (model && !/^[A-Za-z0-9_\-.:/]{3,100}$/.test(model)) throw new HttpError(400, 'BAD_MODEL', 'Enter the NVIDIA model name, like nvidia/model-name.')
-            fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'NVIDIA_API_KEY', key), 'NVIDIA_MODEL', model || null), 'NVIDIA_STRONG_MODEL', strong()))
+            writePrivate(envFile, setVar(setVar(setVar(read(), 'NVIDIA_API_KEY', key), 'NVIDIA_MODEL', model || null), 'NVIDIA_STRONG_MODEL', strong()))
           } else if (body.provider === 'search') {
             if (!SEARCH_PROVIDERS.includes(body.service)) throw new HttpError(400, 'BAD_SERVICE', 'Pick Tavily, Brave Search or Exa.')
-            fs.writeFileSync(envFile, setVar(setVar(read(), 'SEARCH_PROVIDER', body.service), 'SEARCH_API_KEY', key))
+            writePrivate(envFile, setVar(setVar(read(), 'SEARCH_PROVIDER', body.service), 'SEARCH_API_KEY', key))
           } else if (body.provider === 'custom') {
             const model = clip(body.model, 300).trim()
             if (!MODEL_RE.test(model) || model.includes(',')) throw new HttpError(400, 'BAD_MODEL', 'Enter the model name exactly as the provider lists it.')
             const base = clip(body.base, 200).trim()
             try { checkBase(base, false) } catch (e) { throw new HttpError(400, 'BAD_BASE', (e as Error).message) }
-            fs.writeFileSync(envFile, setVar(setVar(setVar(setVar(read(), 'CUSTOM_API_KEY', key), 'CUSTOM_BASE_URL', base), 'CUSTOM_MODEL', model), 'CUSTOM_STRONG_MODEL', strong()))
+            writePrivate(envFile, setVar(setVar(setVar(setVar(read(), 'CUSTOM_API_KEY', key), 'CUSTOM_BASE_URL', base), 'CUSTOM_MODEL', model), 'CUSTOM_STRONG_MODEL', strong()))
           } else {
             const have = geminiKeys(env)
             if (have.includes(key)) throw new HttpError(409, 'DUPLICATE', 'That key is already added.')
-            fs.writeFileSync(envFile, setVar(have.length === 0 ? setVar(read(), 'GEMINI_API_KEY', key) : setVar(read(), 'GEMINI_API_KEYS', [...have.slice(1), key].join(',')), 'GEMINI_STRONG_MODEL', strong() ?? env.GEMINI_STRONG_MODEL ?? null))
+            writePrivate(envFile, setVar(have.length === 0 ? setVar(read(), 'GEMINI_API_KEY', key) : setVar(read(), 'GEMINI_API_KEYS', [...have.slice(1), key].join(',')), 'GEMINI_STRONG_MODEL', strong() ?? env.GEMINI_STRONG_MODEL ?? null))
           }
         } else if (body.action === 'remove') {
-          if (body.provider === 'openrouter') fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', null), 'OPENROUTER_MODEL', null), 'OPENROUTER_STRONG_MODEL', null))
-          else if(body.provider==='groq')fs.writeFileSync(envFile,['GROQ_API_KEY','GROQ_MODEL','GROQ_STRONG_MODEL'].reduce((t,k)=>setVar(t,k,null),read()))
-          else if (body.provider === 'nvidia') fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'NVIDIA_API_KEY', null), 'NVIDIA_MODEL', null), 'NVIDIA_STRONG_MODEL', null))
-          else if (body.provider === 'search') fs.writeFileSync(envFile, ['SEARCH_PROVIDER', 'SEARCH_API_KEY'].reduce((t, k) => setVar(t, k, null), read()))
-          else if (body.provider === 'custom') fs.writeFileSync(envFile, ['CUSTOM_API_KEY', 'CUSTOM_BASE_URL', 'CUSTOM_MODEL', 'CUSTOM_STRONG_MODEL'].reduce((t, k) => setVar(t, k, null), read()))
+          if (body.provider === 'openrouter') writePrivate(envFile, setVar(setVar(setVar(read(), 'OPENROUTER_API_KEY', null), 'OPENROUTER_MODEL', null), 'OPENROUTER_STRONG_MODEL', null))
+          else if(body.provider==='groq')writePrivate(envFile, ['GROQ_API_KEY','GROQ_MODEL','GROQ_STRONG_MODEL'].reduce((t,k)=>setVar(t,k,null),read()))
+          else if (body.provider === 'nvidia') writePrivate(envFile, setVar(setVar(setVar(read(), 'NVIDIA_API_KEY', null), 'NVIDIA_MODEL', null), 'NVIDIA_STRONG_MODEL', null))
+          else if (body.provider === 'search') writePrivate(envFile, ['SEARCH_PROVIDER', 'SEARCH_API_KEY'].reduce((t, k) => setVar(t, k, null), read()))
+          else if (body.provider === 'custom') writePrivate(envFile, ['CUSTOM_API_KEY', 'CUSTOM_BASE_URL', 'CUSTOM_MODEL', 'CUSTOM_STRONG_MODEL'].reduce((t, k) => setVar(t, k, null), read()))
           else {
             const keys = geminiKeys(env)
             const i = Number(body.index)
             if (!Number.isInteger(i) || i < 0 || i >= keys.length) throw new HttpError(400, 'BAD_INDEX', 'No such key.')
             keys.splice(i, 1)
-            fs.writeFileSync(envFile, setVar(setVar(setVar(read(), 'GEMINI_API_KEY', keys[0] ?? null), 'GEMINI_API_KEYS', keys.slice(1).join(',') || null), 'GEMINI_STRONG_MODEL', keys.length ? env.GEMINI_STRONG_MODEL ?? null : null))
+            writePrivate(envFile, setVar(setVar(setVar(read(), 'GEMINI_API_KEY', keys[0] ?? null), 'GEMINI_API_KEYS', keys.slice(1).join(',') || null), 'GEMINI_STRONG_MODEL', keys.length ? env.GEMINI_STRONG_MODEL ?? null : null))
           }
         }
         const now = getEnv()
@@ -1395,7 +1397,7 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
           if (!/^[A-Za-z0-9_\-.:/]{3,100}$/.test(model)) throw new HttpError(400, 'BAD_MODEL', 'Enter the OpenRouter model name, like vendor/model-name.')
           out = out.split(/\r?\n/).filter((l) => l && !l.startsWith('OPENROUTER_MODEL=')).join('\n') + `\nOPENROUTER_MODEL=${model}\n`
         }
-        fs.writeFileSync(envFile, out)
+        writePrivate(envFile, out)
         return send(200, { ok: true })
       }
       const h = findHandler(name)

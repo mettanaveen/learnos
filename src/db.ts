@@ -300,7 +300,7 @@ export const putProgress = (conceptId: string, state: CardState): Promise<Progre
 }
 
 // Where the learner is, kept in the database (not only localStorage) so it travels in the saved copy to the other device. updatedAt is stamped by the meta hook.
-export interface Resume { courseId?: string; conceptId?: string; field?: string; view?: 'home' | 'book' | 'mixed'; tab?: string; settings?: boolean; at: number }
+export interface Resume { courseId?: string; conceptId?: string; field?: string; view?: 'home' | 'you' | 'book' | 'mixed'; tab?: string; settings?: boolean; at: number }
 export async function getResume(): Promise<Resume | undefined> {
   const v = (await db.meta.get('resume').catch(() => undefined))?.value as Resume | undefined
   return v && typeof v === 'object' && typeof v.at === 'number' ? v : undefined

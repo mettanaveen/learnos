@@ -751,7 +751,7 @@ export default function ConceptCard(p: Props) {
           {rung.practical?.drill && <NumericDrill drill={rung.practical.drill} conceptId={p.conceptId} rung={rung.rung} evidence={p.evidence} onEvidence={p.onEvidence} />}
           {err && <p className="err">{err}</p>}
           <div className="row">
-            {!item && rung.thin && <p className="muted small">This step has only a few questions. Use Rebuild this lesson for more.</p>}
+            {!item && rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
             {item ? <button className="primary" onClick={() => setPhase('practice')}>Got it, try questions</button> : <button className="primary" onClick={() => setPhase('done')}>Back to the summary</button>}
             <button onClick={anotherWay} disabled={busy}>{busy ? 'Thinking…' : tried.length ? 'Another way again' : 'Explain another way'}</button>
           </div>
@@ -765,7 +765,7 @@ export default function ConceptCard(p: Props) {
             Question {idx + 1 - batchStart} of {items.length - batchStart} · {item.kind === 'transfer' ? 'new situation' : item.kind === 'why' ? 'explain why' : 'try it'} · <button className="link small" onClick={() => setPhase('explain')}>Show explanation</button>
           </div>
           <div>
-              {rung.thin && <p className="muted small">This step has only a few questions. Use Rebuild this lesson for more.</p>}
+              {rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
               {rushing && <p className="muted small">Slow down for one question: read it, then try before clicking a hint.</p>}
               {item.figure && <Figure figure={item.figure} stems={openStems} />}
               <p className="lead"><MathText text={item.prompt} /></p>
@@ -886,6 +886,7 @@ export default function ConceptCard(p: Props) {
           )}
         </>
       )}
+      <details className="fold lessonfix"><summary>Something wrong with this lesson?</summary>
       <div className="report">
         {reporting === 'closed' && <button type="button" className="link small" onClick={() => setReporting('open')}>Report a mistake</button>}
         {reporting === 'closed' && (rebuild === 'ask' ? (
@@ -907,6 +908,7 @@ export default function ConceptCard(p: Props) {
         )}
         {reporting === 'sent' && <p className="muted small">Saved on this device. Use Settings &gt; Your data to download your backup and send it to the maintainer if you want it reviewed.</p>}
       </div>
+      </details>
         </div>
         <aside className="margin" aria-label="Margin notes" ref={marginRef}>
           <div aria-live="polite">

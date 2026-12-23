@@ -253,6 +253,7 @@ export default function App() {
   const ensure = useCallback(
     async (course: Course, c: OutlineConcept, rungs: number[], force = false, asked: string[] = [], itemCount?: number, weak?: Weak, reteach?: Reteach): Promise<number> => {
       const key = `${c.id}:${rungs.join(',')}`
+      if (rungs.includes(0)) setLoadErr(({ [c.id]: _old, ...rest }) => rest) // working on it again: the old error goes at once
       if (!force && inflight.current.has(key)) return 0
       inflight.current.add(key)
       try {
@@ -293,10 +294,6 @@ export default function App() {
           if (!force && wanted.length) await countSteps(c.id)
           if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
           setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
-        })
-        setLoadErr((e) => {
-          const { [c.id]: _g, ...rest } = e
-          return rest
         })
         return added
       } catch (e: any) {

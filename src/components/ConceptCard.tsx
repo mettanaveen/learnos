@@ -420,7 +420,7 @@ export default function ConceptCard(p: Props) {
     return () => { live = false }
   }, [p.conceptId, p.pack])
 
-  if (p.loadError)
+  if (p.loadError && !p.loading)
     return (
       <div className="panel">
         <p className="err">{p.loadError}</p>

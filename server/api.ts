@@ -192,12 +192,37 @@ export function providerFor(env: Record<string, string>, kind?: string): string 
   return ROUTE_PROVIDERS.includes(want) ? provider({ ...env, LLM_PROVIDER: want }) : provider(env)
 }
 
-function parseJson(text: string): any {
-  let t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()
+// LaTeX that a weak model wrote with one backslash: JSON reads \frac as a form feed and \times as a tab, so the formula is silently broken.
+const TEX = /^(?:frac|forall|flat|times|theta|tau|tan|tanh|text|textbf|textit|textrm|to|top|triangle|tfrac|rho|right|rightarrow|Rightarrow|rangle|rm|beta|bar|binom|begin|boxed|bullet|big|bigg|bmod|because|nabla|neq|not|notin|nleq|ngeq)(?![A-Za-z])/
+const TEX_MATHS = /^(?:nu|ne|ni|neg|nmid)(?![A-Za-z])/ // also a new line before a word ("eg", "mid") or a symbol such as u, so only read as LaTeX inside maths
+function fixTex(t: string): string {
+  return t.replace(/"((?:[^"\\]|\\[\s\S])*)"/g, (whole, body: string, at: number) => {
+    if (!body.includes('\\')) return whole
+    let maths = /"latex"\s*:\s*$/.test(t.slice(Math.max(0, at - 20), at))
+    return '"' + body.replace(/\$|\\u[0-9a-fA-F]{4}|\\([\s\S])([A-Za-z]*)/g, (m, c?: string, rest = '') => {
+      if (m === '$') { maths = !maths; return m }
+      if (c === undefined || c === '\\' || c === '"' || c === '/') return m // a real \uXXXX, or already escaped
+      const word = c + rest
+      return TEX.test(word) || (maths && TEX_MATHS.test(word)) || !/[bfnrt]/.test(c) ? '\\' + m : m
+    }) + '"'
+  })
+}
+// The first complete {...} in a reply, ignoring braces inside strings; text or a second object after it is dropped.
+function firstObject(t: string): string {
   const a = t.indexOf('{')
-  const b = t.lastIndexOf('}')
-  if (a >= 0 && b > a) t = t.slice(a, b + 1)
-  return JSON.parse(t)
+  if (a < 0) return t
+  let depth = 0, inStr = false
+  for (let i = a; i < t.length; i++) {
+    const c = t[i]
+    if (inStr) { if (c === '\\') i++; else if (c === '"') inStr = false } else if (c === '"') inStr = true
+    else if (c === '{') depth++
+    else if (c === '}' && --depth === 0) return t.slice(a, i + 1)
+  }
+  return t.slice(a)
+}
+export function parseJson(text: string): any {
+  const t = text.trim().replace(/^<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/i, '').trim()
+  return JSON.parse(fixTex(firstObject(t)))
 }
 
 // ---- Gemini: several models, tried in order. A busy model (503/429) is skipped for a while. ----
@@ -407,7 +432,7 @@ async function rawCallInner(env: Record<string, string>, system: string, user: s
       503,
       quota ? 'QUOTA' : 'BUSY',
       quota
-        ? 'Your Gemini free quota is used up for now. The per-minute limit resets in about a minute and the daily one tomorrow. To keep going now, turn on billing for the key, or add an OpenRouter or NVIDIA key in Settings.'
+        ? 'Your Gemini free quota is used up for now. The per-minute limit resets in about a minute and the daily one tomorrow. To keep going now, turn on billing for the key, or add an OpenRouter, NVIDIA or Groq key in Settings.'
         : 'All Gemini models are busy right now (Google is at capacity). Try again in a minute.',
     )
   }
@@ -524,7 +549,7 @@ async function compatRun(p: 'openrouter' | 'nvidia' | 'groq', env: Record<string
     if (last && Date.now() > deadline) break
     try { return await compatCall(c.url, p, key, m, system, user, tier, c.extra, { deadline, H, info: infos.find((i) => i.id === m) }) } catch (e) { last = e }
   }
-  if (lastResort && !(last instanceof HttpError && (last.code === 'RATE' || last.code === 'TOKEN_LIMIT' || last.code === 'COST_CAP'))) throw new HttpError(503, 'NO_MODEL', `Could not list the ${p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} models for your key, and the built-in fallback model did not answer. Check the key and your connection, or set ${c.model} in .env.local to a model name.`)
+  if (lastResort && !(last instanceof HttpError && (last.code === 'RATE' || last.code === 'TOKEN_LIMIT' || last.code === 'COST_CAP'))) throw new HttpError(503, 'NO_MODEL', `Could not list the ${p === 'groq' ? 'Groq' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} models for your key, and the built-in fallback model did not answer. Check the key and your connection, or set ${c.model} in .env.local to a model name.`)
   throw last
 }
 
@@ -643,7 +668,7 @@ export function usableReply(task: SchemaKey, value: any): boolean {
     case 'repair': return Array.isArray(value.patches)
   }
 }
-async function askJson(system: string, user: string, tier: Tier = 'fast', o: { kind?: string; cap?: number; keepStrong?: boolean; schema?: SchemaKey } = {}): Promise<any> {
+async function askJson(system: string, user: string, tier: Tier = 'fast', o: { kind?: string; cap?: number; keepStrong?: boolean; schema?: SchemaKey; usable?: (v: any) => boolean } = {}): Promise<any> {
   const env = getEnv()
   const pol = policyNow(o.kind)
   // Outline, lessons and repair may use the stronger model (when the key's tier allows it); check, judge, same-question and bridge calls always use the cheapest.
@@ -651,10 +676,12 @@ async function askJson(system: string, user: string, tier: Tier = 'fast', o: { k
   const base = o.cap ?? TOKENS[tier]
   const sig = { cut: false }
   const run = (u: string, cap: number) => limited(() => rawCall(env, system, u, use, { kind: o.kind, cap, sig, schema: o.schema, strongOk: pol.strongModelAllowed }))
-  const first = await run(user, base)
+  // An empty reply is worth the same one retry as an unreadable one; every other failure is final.
+  const first = await run(user, base).catch((e) => { if (e instanceof HttpError && / returned (?:no answer|nothing)/.test(e.message)) return ''; throw e })
   const read = (text: string) => {
     const result = parseJson(text)
     if (o.schema && o.schema !== 'outline' && !usableReply(o.schema,result)) throw Error('Response does not match task')
+    if (o.usable && !o.usable(result)) throw Error('Response does not match task')
     return result
   }
   if (!sig.cut) try { return read(first) } catch { /* retry below */ }
@@ -711,12 +738,13 @@ export const overCap = (received: number, cap: number) => received > cap
 export const findHandler = (name: string) => (Object.hasOwn(handlers, name) ? handlers[name] : undefined)
 // Errors a client may see on 5xx: our own fixed messages, never provider text (codes RETRY / LLM_ERROR carry it) or stacks.
 export const clientError = (e: any): { status: number; body: { error: string; code: string } } => {
+  if (e?.name === 'TimeoutError') return { status: 504, body: { error: 'The AI took too long to answer. Try again, or pick a faster model in Settings.', code: 'TIMEOUT' } }
   const http = e instanceof HttpError
   const status = http ? e.status : 500
   const code = http ? e.code : 'SERVER'
   if (status < 500 || (http && code !== 'RETRY' && code !== 'LLM_ERROR')) return { status, body: { error: e?.message ?? String(e), code } }
   log(`[error] ${code} ${status}: ${String(e?.stack ?? e?.message ?? e).slice(0, 500).replace(/\s+/g, ' ')}`)
-  return { status, body: { error: 'Something went wrong on the server. Try again in a moment.', code } }
+  return { status, body: { error: http ? 'The AI model did not answer properly. Try again, or pick a different model in Settings.' : 'Something went wrong on the server. Try again in a moment.', code } }
 }
 
 function readBody(req: IncomingMessage, cap: number): Promise<any> {
@@ -940,7 +968,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
         taught: tc?.block ?? '', weak: wk, retry: retryNote,
       })
       const instruction = b.assessment === true ? '\nIndependent practice assessment. Include a transfer item requiring a new scenario, changed constraints and an independently solvable answer. Avoid all previous prompts. Follow supplied outcomes. Keep answers in key fields only.' : ''
-      return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined })
+      return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined, usable: tc ? undefined : (v) => Array.isArray(v?.rungs) && v.rungs.length > 0 })
     }
     let raw = await ask({})
     if (Array.isArray(raw?.rungs)) {

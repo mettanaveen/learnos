@@ -297,6 +297,9 @@ export default function ConceptCard(p: Props) {
   useEffect(() => {
     if (result && window.matchMedia('(max-width: 999px)').matches) marginRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [result])
+  const resultRef = useRef<HTMLDivElement>(null)
+  // Check and Next vanish or are disabled when used, which drops the keyboard to the top of the page. Only then is focus put back: on the result, or on the new question.
+  useEffect(() => { if (phase === 'practice' && document.activeElement === document.body) (result ? resultRef.current : qRef.current)?.focus({ preventScroll: true }) }, [result, idx, phase])
   const shownAt = useRef(Date.now())
   const askedRef = useRef(new Set<string>()) // questions the learner has been shown on this card
   useEffect(() => { if (phase === 'practice') askedRef.current.add(`${rungNo}:${idx}`) }, [phase, rungNo, idx])
@@ -696,18 +699,19 @@ export default function ConceptCard(p: Props) {
       {phase === 'explain' && (
         <>
           <h1 className="h2">{p.conceptTitle}</h1>
-          {notes}
+          {!(diag && showDiag) && notes}
           {diag && showDiag && (
             <>
               <div className="example">
                 <b>Where it went wrong</b>
                 <p><MathText text={diag.pattern} /></p>
                 {trap && <p className="muted small">You hit this kind of trap before in {trap.course}: {trap.pattern}</p>}
-                {diag.beliefs?.map((b) => <p key={b}>You may think: <MathText text={b} /></p>)}
+                {diag.beliefs?.map((b) => <p key={b}><MathText text={/^you think\b/i.test(b) ? b.replace(/^you think/i, 'You may think') : `You may think: ${b}`} /></p>)}
                 {diag.breaks && <p className="muted small">Where that breaks: <MathText text={diag.breaks} /></p>}
               </div>
               {diag.reteach && !useHist && <Rich text={diag.reteach} />}
               {diag.reteach && !useHist && <button type="button" className="link small" onClick={() => setShowOrig(!showOrig)}>{showOrig ? 'Hide the original explanation' : 'Show the original explanation'}</button>}
+              {notes}
             </>
           )}
           {orig && rung.predict && <p className="lead"><MathText text={rung.predict} /></p>}
@@ -756,7 +760,8 @@ export default function ConceptCard(p: Props) {
 
       {phase === 'practice' && item && (
         <>
-          <div className="muted small" ref={qRef}>
+          <h1 className="sr">{p.conceptTitle}</h1>
+          <div className="muted small" ref={qRef} tabIndex={-1}>
             Question {idx + 1 - batchStart} of {items.length - batchStart} · {item.kind === 'transfer' ? 'new situation' : item.kind === 'why' ? 'explain why' : 'try it'} · <button className="link small" onClick={() => setPhase('explain')}>Show explanation</button>
           </div>
           <div>
@@ -915,7 +920,7 @@ export default function ConceptCard(p: Props) {
                 </ol>
               )}
               {result && (
-                <div className={`result ${result.ok ? 'good' : 'bad'}`}>
+                <div className={`result ${result.ok ? 'good' : 'bad'}`} ref={resultRef} tabIndex={-1}>
                   <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b> <MathText text={result.feedback ?? ''} />
                   {(result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
                 </div>
@@ -960,7 +965,7 @@ export default function ConceptCard(p: Props) {
             )}
             {side === 'why' && (
               <div className="origin">
-                <p><b>The lesson.</b> {p.pack.sources && p.pack.sources.length > 0 ? (() => { const g = groundCounts(p.pack); return `Written by AI from ${p.pack.sources.length} ${p.pack.sources.length === 1 ? 'source' : 'sources'}; ${g.cited} of ${g.parts} parts matched. Not checked by a teacher.` })() : 'Written by an AI model as a draft, not checked by a teacher.'} {p.pack.grounding && p.pack.grounding.length > 0 ? <>It was reframed for your level from these pages: {p.pack.grounding.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a></span>)}.</> : 'No web page was found for it, so it comes from the model\'s general knowledge.'} Numbers in worked examples and drills are calculated by the app, and answers are checked on the server.</p>
+                <p><b>The lesson.</b> {p.pack.sources && p.pack.sources.length > 0 ? (() => { const g = groundCounts(p.pack); return `Written by AI from ${p.pack.sources.length} ${p.pack.sources.length === 1 ? 'source' : 'sources'}; ${g.cited} of ${g.parts} parts have a related source. Not checked by a teacher.` })() : 'Written by an AI model as a draft, not checked by a teacher.'} {p.pack.grounding && p.pack.grounding.length > 0 ? <>It was reframed for your level from these pages: {p.pack.grounding.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a></span>)}.</> : 'No web page was found for it, so it comes from the model\'s general knowledge.'} Numbers in worked examples and drills are calculated by the app, and answers are checked on the server.</p>
                 {p.pack.web && p.pack.web.length > 0 && <p><b>From the web.</b> Live search results given to the lesson writer: {p.pack.web.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a> <span className="muted small">(fetched {g.fetched})</span></span>)}.</p>}
                 <p><b>The course plan.</b> {p.basis && p.basis.length > 0 ? <>Built from what these pages say a course like this contains: {p.basis.map((b, i) => <span key={b.url}>{i > 0 && ', '}<a href={b.url} target="_blank" rel="noopener noreferrer nofollow">{b.title || 'page'}</a></span>)}.</> : 'Planned by the AI model from its general knowledge of courses like this, and from any outline or notes you pasted.'}</p>
                 <p><b>Read more.</b> Encyclopedia articles come from Wikipedia, research papers from OpenAlex, and the pages you open come from the sites you choose. All have links, and none is rewritten by the AI.</p>

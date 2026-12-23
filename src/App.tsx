@@ -284,7 +284,7 @@ export default function App() {
             merged = { ...old, rungs: [...by.values()].sort((a, b) => a.rung - b.rung), buildsOn: [...new Set([...(old.buildsOn ?? []), ...(fresh.buildsOn ?? [])])].slice(0, 3), ...(old.assumptions || fresh.assumptions ? { assumptions: old.assumptions ?? fresh.assumptions } : {}), ...(fresh.grounded ? { ...mergeGrounding(old, fresh, wanted.map((r) => r.rung)), grounded: old.grounded ?? fresh.grounded } : {}) }
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
-          await putPack(merged).catch(() => {})
+          await putPack(merged).catch(() => setDbOk(false))
           setPacks((prev) => ({ ...prev, [c.id]: merged }))
         })
         await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
@@ -311,7 +311,7 @@ export default function App() {
       if (!old) return
       const merged: Pack = { ...old, ...(got ? { cites: got.cites, sources: got.sources } : {}), matchedAt: Date.now() }
       if (merged.grounded) merged.grounded = groundedOf(merged)
-      await putPack(merged).catch(() => {})
+      await putPack(merged).catch(() => setDbOk(false))
       setPacks((prev) => ({ ...prev, [conceptId]: merged }))
       const cur = coursesRef.current.find((x) => x.id === course.id)
       if (cur && wantsBookAsk(merged) && ![...(cur.pendingAsks ?? []), ...(cur.clarifications ?? []).map((x) => ({ id: x.askId }))].some((a) => a.id === BOOK_ASK_ID)) {

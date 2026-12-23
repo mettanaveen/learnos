@@ -2,6 +2,7 @@
 // Every assertion is about structure and safety invariants, never about content quality.
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { pickProfile } from '../src/engine/profile.ts'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 process.env.LEARNOS_IP_RATE = '100000'
 process.env.LEARNOS_USER_CAP = '100000'
@@ -242,5 +243,38 @@ describe('journey 10: keys never leak', () => {
     expect([e1.status, e2.status].every((s) => s >= 400)).toBe(true)
     for (const t of [...seen, ...logs]) expect(t).not.toContain(FAKE_KEY)
     expect(seen.length).toBeGreaterThan(5)
+  })
+})
+
+describe('a first lesson in the wrong shape gets one retry', () => {
+  it.each(['text', 'empty'])('%s, then good', async (how) => {
+    const course = await newCourse(FIXTURES[0].query)
+    const count = () => fake.calls.filter((c) => c.kind === 'concept').length
+    await api('/concept', lessonBody(course))
+    const normal = count()
+    let n = 0
+    if (how === 'empty') fake.script = ['empty']
+    else fake.tweak = (kind, json) => (kind === 'concept' && n++ === 0 ? { ...json, rungs: 'x' } : json)
+    const r = await api('/concept', lessonBody(course))
+    expect(r.status).toBe(200)
+    expect(itemsOf(r.json).length).toBeGreaterThan(0)
+    expect(count()).toBe(2 * normal + 1)
+  })
+})
+
+describe('the mistake loop, end to end', () => {
+  it('a wrong answer is diagnosed, and its belief reaches the next lesson', async () => {
+    const course = await newCourse(FIXTURES[0].query)
+    const lesson = (await api('/concept', lessonBody(course))).json
+    const q = itemsOf(lesson).find((i) => i.type === 'mcq')
+    const wrong = q.options.findIndex((_: string, i: number) => i !== peekKey(q.keyId)!.correctIndex)
+    expect((await api('/grade', { keyId: q.keyId, choice: wrong })).json.ok).toBe(false)
+    const diag = (await api('/diagnose', { intent: course.intent, concept: course.concepts[0].title, rung: 0, attempts: [{ itemId: q.keyId, prompt: q.prompt, learnerAnswer: q.options[wrong], correct: false, hints: 0 }], openIds: [q.keyId], shown: [] })).json
+    expect(fake.calls.at(-1)!.kind).toBe('diagnose')
+    expect(diag.beliefs).toEqual(['You think the middle step can be skipped.'])
+    const rows = [0, 1].map((i) => ({ conceptId: String(i), title: course.concepts[i].title, course: course.title, field: 'F', standing: 'progress' as const, last: 1 }))
+    const profile = pickProfile(rows, [{ conceptId: '0', updatedAt: 1, state: { diag } }], { conceptId: '1', title: course.concepts[1].title, field: 'F' })
+    await api('/concept', lessonBody(course, 1, profile))
+    expect(fake.calls.filter((c) => c.kind === 'concept').at(-1)!.user).toContain('You think the middle step can be skipped.')
   })
 })

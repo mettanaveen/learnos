@@ -54,12 +54,16 @@ export function rungMastered(all: Evidence[], conceptId: string, rung: number, c
 }
 
 // "Passed" opens the next step of the SAME lesson right away (Notice, then Name, then Explain...). Mastery still needs spaced evidence.
+// The answers a pass is judged on: wrong ones stay in the count; a right one counts only with few hints and only once per item.
+function counted(all: Evidence[], conceptId: string, rung: number, cfg: DepthConfig): Evidence[] {
+  const seen = new Set<string>()
+  return all.filter((e) => e.conceptId === conceptId && e.rung === rung).sort((a, b) => a.at - b.at)
+    .filter((e) => !e.correct || (e.hintsUsed < cfg.maxHintForCredit && !seen.has(e.itemId) && !!seen.add(e.itemId)))
+}
+
 export function rungPassed(all: Evidence[], conceptId: string, rung: number, cfg: DepthConfig = DEFAULT_CONFIG): boolean {
   if (rungMastered(all, conceptId, rung, cfg)) return true
-  // wrong answers stay in the count; a right one counts only with few hints and only once per item
-  const seen = new Set<string>()
-  const mine = all.filter((e) => e.conceptId === conceptId && e.rung === rung).sort((a, b) => a.at - b.at)
-    .filter((e) => !e.correct || (e.hintsUsed < cfg.maxHintForCredit && !seen.has(e.itemId) && !!seen.add(e.itemId)))
+  const mine = counted(all, conceptId, rung, cfg)
   // 75% of the last answers is not enough alone: also 3 distinct right answers (few hints), one of them a transfer or a why
   const right = mine.filter((e) => e.correct)
   return suggestNext(mine) === 'next' && right.length >= 3 && right.some((e) => e.kind === 'transfer' || e.kind === 'why')
@@ -114,6 +118,7 @@ export function showSlowDown(all: Evidence[], conceptId: string, phase: string):
 
 // "Cleared" opens the next concept without the one-day wait. It is stricter than a few lucky answers: 3 distinct correct first answers on the
 // first rung, each earning credit 1 - 0.35 per hint (never below 0), total credit at least 2.3, and at least one unhinted transfer or why among them.
+// The latest answers must also reach the pass rate: without that, guessing one in four opened the next topic for about 9 in 10 guessers within 20 questions.
 // Mastery (with the spacing check) still comes later.
 export const HINT_COST = 0.35
 export const CLEAR_CREDIT = 2.3
@@ -127,7 +132,7 @@ export function conceptCleared(all: Evidence[], conceptId: string, cfg: DepthCon
   }
   const items = [...best.values()]
   const credit = items.reduce((n, e) => n + Math.max(0, 1 - HINT_COST * e.hintsUsed), 0)
-  return items.length >= 3 && credit >= CLEAR_CREDIT - 1e-9 && items.some((e) => e.hintsUsed === 0 && (e.kind === 'transfer' || e.kind === 'why'))
+  return suggestNext(counted(all, conceptId, 0, cfg)) === 'next' && items.length >= 3 && credit >= CLEAR_CREDIT - 1e-9 && items.some((e) => e.hintsUsed === 0 && (e.kind === 'transfer' || e.kind === 'why'))
 }
 
 // Why a concept is locked: the prerequisites not yet cleared. A concept the learner has already started is never locked again.

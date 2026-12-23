@@ -159,8 +159,13 @@ class Reader {
 }
 
 // "1,5" is 1.5 only when that is the one comma and no '.' is used; thousands groups ("1,000") are dropped first; any other comma between digits is unreadable.
+const FRACTION: Record<string, string> = { '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅛': '1/8' }
 function normalize(s: string): string | null {
-  let t = s.slice(0, MAX_TYPED).replace(/[−–—]/g, '-').replace(/\s+/g, ' ').replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+  let t = s.slice(0, MAX_TYPED).replace(/[−–—]/g, '-').replace(/\s+/g, ' ')
+    .replace(/(?<=[\d)])[⁺⁻⁰¹²³⁴-⁹]+/g, (x) => '^' + [...x].map((c) => (c === '⁻' ? '-' : c === '⁺' ? '+' : '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c))).join('')) // 10³
+    .replace(/(\d?)\s?([½⅓⅔¼¾⅕⅛])/g, (_, d, f) => (d ? d + ' ' : '') + FRACTION[f]) // 2½
+    .replace(/(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d\/]| \d)/g, (x) => x.replace(/ /g, '')) // 1 000
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
   const commas = t.match(/\d,\d/g)
   if (commas) { if (commas.length === 1 && !t.includes('.')) t = t.replace(/(\d),(\d)/, '$1.$2'); else return null }
   return t
@@ -221,6 +226,7 @@ const MONEY: [RegExp, string][] = [
 ]
 const moneyOf = (t: string): string[] | null => MONEY.find(([re]) => re.test(t))?.[1].split(' ') ?? null
 
+const DEGREES = /^(?:°|deg(?:ree)?s?)$/i, RADIANS = /^rad(?:ian)?s?$/i
 // How the typed unit relates to the answer's: 'fits' (or none typed, or nothing to compare with), 'wrong' (another currency), 'unclear' (not a unit we can read).
 function typedUnit(unit: string, tu: string, typed: string): 'fits' | 'wrong' | 'unclear' {
   if (!unit || tu.toLowerCase() === unit.toLowerCase()) return 'fits'
@@ -229,6 +235,7 @@ function typedUnit(unit: string, tu: string, typed: string): 'fits' | 'wrong' | 
     const got = moneyOf(typed)
     return got ? (got.some((c) => money.includes(c)) ? 'fits' : 'wrong') : tu ? 'unclear' : 'fits'
   }
+  if ((DEGREES.test(unit) && RADIANS.test(tu)) || (RADIANS.test(unit) && DEGREES.test(tu)) || (DEGREES.test(unit) && DEGREES.test(tu))) return 'fits'
   if (!tu || leadingUnit(tu) || !dimOf(unit)) return 'fits' // two readable units are converted and compared in gradeNumber
   return /^(?:°|deg(?:ree)?s?)$/i.test(tu) && /^(?:°|deg)/i.test(unit) ? 'fits' : 'unclear' // "20 degrees" for °C
 }
@@ -260,7 +267,9 @@ export function gradeNumber(item: Item, typed: string): boolean {
   if (r.scale === 1 && au.scale !== 1) cands.push(r.value / au.scale) // "5000000000" for "5 billion dollars"
   if (pct) cands = Math.abs(cands[0]) >= 1 ? [cands[0], cands[0] / 100] : [cands[0] / 100] // "25%" is 25 or 0.25; "0.25%" is only 0.0025
   let converted = false
-  if (lu && au.unit && !pct) {
+  if (DEGREES.test(au.unit) && RADIANS.test(tu)) { cands = cands.map((g) => (g * 180) / Math.PI); converted = true } // angles: neither word is in the unit table
+  else if (RADIANS.test(au.unit) && DEGREES.test(tu)) { cands = cands.map((g) => (g * Math.PI) / 180); converted = true }
+  if (lu && au.unit && !pct && !converted) {
     const c = cands.map((g) => convert(g, lu, au.unit, diff)) // the typed unit to the answer unit
     if (c.every((x) => x !== null)) { converted = c.some((x, i) => Math.abs(x! - cands[i]) > 1e-9 * Math.abs(cands[i])); cands = converted ? (c as number[]) : cands }
     else if (dimOf(lu) && dimOf(au.unit) && tu.toLowerCase() !== au.unit.toLowerCase()) return false // both readable and unlike (s for m, mol for g): wrong

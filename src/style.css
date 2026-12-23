@@ -80,6 +80,7 @@ p { margin: 0 0 var(--s3); }
 .band { background: var(--band); color: var(--band-ink); padding: var(--s5) var(--s5) var(--s4); margin: var(--s2) 0 var(--s4); border-radius: var(--radius); }
 .band input { color: var(--ink); }
 .band h1 { margin: 0 0 var(--s2); padding-inline-start: var(--s3); border-inline-start: 2px solid var(--band-ink); }
+.band .muted { color: inherit; } /* the page's muted ink is unreadable on the dark band */
 .band p { margin: 0; color: var(--band-ink); opacity: 0.85; font: var(--type-help); }
 
 /* the page: one surface, hairline, never nested */

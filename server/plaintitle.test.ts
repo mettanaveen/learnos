@@ -9,6 +9,13 @@ describe('course title is the subject only', () => {
     ['Railway Control Systems and Train Protection', 'RWTH Aachen', 'Railway Control Systems and Train Protection'],
     ['Master Theorem and Recurrences', '', 'Master Theorem and Recurrences'], // a level word inside the subject stays
     ['Photosynthesis (Basic)', undefined, 'Photosynthesis'],
+    ['Indian Constitution', 'India', 'Indian Constitution'],
+    ['Limits', 'MIT', 'Limits'],
+    ['Mitosis and Meiosis', 'MIT', 'Mitosis and Meiosis'],
+    ['History of Rome', 'Rome', 'History of Rome'],
+    ['Elections in India', 'India', 'Elections in India'],
+    ['Linear Algebra in MIT', 'MIT', 'Linear Algebra'],
+    ['Linear Algebra, MIT', 'MIT', 'Linear Algebra'],
     ['RWTH Aachen', 'RWTH Aachen', 'RWTH Aachen'], // nothing left: keep the original rather than an empty name
   ])('%s', (title, place, want) => expect(plainTitle(title, place)).toBe(want))
 })

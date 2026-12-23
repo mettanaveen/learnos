@@ -18,7 +18,7 @@ export default function SourcesPanel({ sources, groundShare, query, linkOnly = t
   return (
     <details className="panel fold srcpanel">
       <summary>Sources ({sources.length})</summary>
-      {groundShare !== undefined && <p className="muted small">{Math.round(groundShare * 100)}% of the teaching parts are matched to a source.</p>}
+      {groundShare !== undefined && <p className="muted small">{Math.round(groundShare * 100)}% of the teaching parts have a related source. A related source is not proof that every sentence is right.</p>}
       {sources.length === 0 && <p className="muted small">No open source was found for this lesson.</p>}
       <ul className="srclist">
         {sources.map((s) => (

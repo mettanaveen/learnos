@@ -2,9 +2,10 @@ import type { Item } from '../src/types.ts'
 import { leaksAny } from '../src/engine/leak.ts'
 import { fmtNumber, gradeNumber, parseNumber } from '../src/engine/grade.ts'
 import { isClosed, isSolved, peekKey } from './seal.ts'
-import { validTag } from '../src/engine/errortags.ts'
+import { FALLBACK_PATTERN, validTag } from '../src/engine/errortags.ts'
 import { validMethod } from '../src/engine/methods.ts'
 import { DIAGNOSE_SYSTEM } from './prompts.ts'
+export { FALLBACK_PATTERN }
 
 // "Where did it go wrong": the pattern across a learner's wrong answers and a new explanation aimed at it.
 // Answer keys are looked up here by id; nothing the browser says about the right answer is used. The leak check against every still-open
@@ -13,7 +14,6 @@ const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n)
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
 type Ask = (system: string, user: string) => Promise<any>
 type Fence = (text: string, tag: string) => string
-export const FALLBACK_PATTERN = 'Look again at the steps you used on the questions you missed, and compare each step with the idea.'
 
 const keyText = (it: Item) => (it.type === 'mcq' ? it.options?.[it.correctIndex ?? -1] ?? '' : it.type === 'number' ? `${typeof it.answerNumber === 'number' ? fmtNumber(it.answerNumber) : it.answerNumber}${it.answerUnit ? ' ' + it.answerUnit : ''}` : it.referenceAnswer)
 

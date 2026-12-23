@@ -90,3 +90,20 @@ test('4 reload keeps plan, progress and masked keys; export then import', async 
   await page.waitForTimeout(1500)
   await shot(page, 'j4-import')
 })
+
+test('a keyboard learner is taken to the result, then to the next question', async ({ page }) => {
+  await newCourse(page)
+  await page.getByLabel('Exam date').fill(new Date(Date.now() + 73 * 864e5).toISOString().slice(0, 10))
+  const exam = page.getByText(/Exam in \d+ days/)
+  await expect(exam).toBeVisible()
+  expect(await exam.evaluate((e) => getComputedStyle(e).color === getComputedStyle(e.parentElement!).color)).toBe(true) // light ink on the dark band
+  await exam.scrollIntoViewIfNeeded()
+  await shot(page, 'exam-band')
+  await openFirstLesson(page)
+  await answer(page, 'right', false)
+  await page.getByRole('button', { name: 'Check' }).press('Enter')
+  await expect(page.locator('.result')).toBeFocused()
+  await page.getByRole('button', { name: 'Next' }).first().press('Enter')
+  await expect(page.getByText(/Question 2 of/)).toBeVisible()
+  expect(await page.evaluate(() => document.activeElement?.textContent)).toContain('Question 2 of')
+})

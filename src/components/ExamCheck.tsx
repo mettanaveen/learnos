@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { unitProblem } from '../engine/grade.ts'
+import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { getConcept, gradeItem } from '../api.ts'
 import { masteryProb } from '../engine/mastery.ts'
 import { getPack } from '../db.ts'
@@ -51,6 +51,7 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
   async function submit() {
     const unit = batch.map(q => q.item.type==='number' && unitProblem(q.item,q.answer??'')).find(Boolean) // asked before anything is graded
     if (unit) { warn(unit); return }
+    if (batch.some(q => q.item.type==='number' && q.answer?.trim() && parseNumber(q.answer)===null)) { warn('One answer is not a number the app can read. Type a plain number, for example 1200 or 1.2e3.'); return }
     wait(true); warn('')
     try {
       const marks:Mark[] = []

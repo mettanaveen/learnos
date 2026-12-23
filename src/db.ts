@@ -254,6 +254,8 @@ export const markCleared = (conceptId: string) => { rememberCleared(conceptId); 
 // A test-out is marked tried BEFORE the first question shows, so leaving or reloading mid-check cannot be used to see questions for free.
 // (The old marker lived in localStorage; it is still honoured.)
 export const markTestOutTried = (conceptId: string) => db.meta.put({ key: `testout-tried:${conceptId}`, value: true })
+// The questions were retired before the check could be taken: it does not count as tried.
+export const undoTestOutTried = (conceptId: string) => { try { localStorage.removeItem(`learnos.testout.${conceptId}`) } catch { /* no localStorage */ } return db.meta.delete(`testout-tried:${conceptId}`) }
 export async function testOutTried(conceptId: string): Promise<boolean> {
   try { if (localStorage.getItem(`learnos.testout.${conceptId}`) === '1') return true } catch { /* no localStorage */ }
   return !!(await db.meta.get(`testout-tried:${conceptId}`).catch(() => undefined))?.value

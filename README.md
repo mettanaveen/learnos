@@ -62,7 +62,7 @@ Keys are saved on your computer and sent only to the provider they belong to. Ru
 
 Your courses, notes and progress are saved on your own computer. There is no account.
 
-To write lessons and check answers, learnos sends your topic, answers, questions and any material you add to the AI provider you choose. Short search phrases also go to the services that find sources. Some free AI plans may use your text to improve their products, so do not enter private details. **Settings → What was sent** lists the calls.
+To write lessons and check answers, learnos sends your topic, answers, questions and any material you add to the AI provider you choose, or to your next saved provider if that one fails. Short search phrases also go to the services that find sources. Some free AI plans may use your text to improve their products, so do not enter private details. **Settings → What was sent** lists the AI and web search calls.
 
 ## Licence and bugs
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const store: Record<string, string> = {}
 vi.stubGlobal('localStorage', { getItem: (k: string) => store[k] ?? null })
-const rows = { courses: [{ id: 'a', title: 'Calculus', subject: 'Maths', concepts: [{ id: 'a.x', title: 'Derivatives' }] }, { id: 'b', title: 'Bread', subject: 'Baking', concepts: [{ id: 'b.y', title: 'Yeast' }] }], evidence: [], progress: [{ conceptId: 'a.x', updatedAt: 1, state: { diag: { pattern: 'Mixes up the sign' } } }] }
+const rows = { courses: [{ id: 'a', title: 'Calculus', subject: 'Maths', concepts: [{ id: 'a.x', title: 'Derivatives' }] }, { id: 'b', title: 'Mechanics', subject: 'Maths', concepts: [{ id: 'b.y', title: 'Speed' }] }], evidence: [], progress: [{ conceptId: 'a.x', updatedAt: 1, state: { diag: { pattern: 'Mixes up the sign' } } }] }
 vi.mock('./db.ts', () => ({ courseIdOf: (id: string) => id.split('.')[0], db: Object.fromEntries(['courses', 'evidence', 'progress'].map((k) => [k, { toArray: async () => (rows as any)[k] }])) }))
 const { loadProfile } = await import('./profile.ts')
 

@@ -1,6 +1,7 @@
 import { skillEvidence } from './skillEvidence.ts'
 import type { CardState, Course, Evidence } from '../types.ts'
 import { fieldOf } from '../types.ts'
+import { FALLBACK_PATTERN } from './errortags.ts'
 import { inProtection, topMastered } from './depth.ts'
 import { masteryProb } from './mastery.ts'
 
@@ -53,7 +54,10 @@ export function pickProfile(rows: Row[], states: { conceptId: string; state: Pic
   const gaps = rows.filter(r => r.gaps?.length && (r.conceptId === cur.conceptId || rank(r).hit || rank(r).same))
     .sort((a,b) => Number(b.conceptId === cur.conceptId)-Number(a.conceptId === cur.conceptId) || b.last-a.last)
     .flatMap(r => r.gaps!.slice(0,2).map(g => clip(r.title,42) + ' · ' + g))
-  const patterns = states.filter((s) => s.state?.diag?.pattern).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, CAPS.patterns).map((s) => clip(s.state.diag!.pattern, CAPS.pattern))
+  // The belief found behind the wrong answers says more than the general note; only notes from this field or a related topic are sent.
+  const near = new Set(rows.filter((r) => { const x = rank(r); return r.conceptId === cur.conceptId || x.same || x.hit > 0 }).map((r) => r.conceptId))
+  const noteOf = (d: CardState['diag']) => d?.beliefs?.[0] ?? (d?.pattern === FALLBACK_PATTERN ? '' : d?.pattern ?? '')
+  const patterns = states.filter((s) => near.has(s.conceptId) && noteOf(s.state?.diag)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, CAPS.patterns).map((s) => clip(noteOf(s.state.diag), CAPS.pattern))
   const uniq = (a: string[]) => [...new Set(a)]
   return { known: uniq(pick('understood', CAPS.known)), struggling: uniq(pick('struggling', CAPS.struggling)), patterns: uniq([...gaps,...patterns]).slice(0,CAPS.patterns) }
 }

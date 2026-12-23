@@ -8,7 +8,8 @@ import { copiesTeaching, instancesOf } from '../src/engine/copycheck.ts'
 import { cleanFigure, figureText, figureRead, questionFigure } from '../src/engine/figure.ts'
 import { isRoute, pathAnswer, sameRoute } from '../src/engine/schematic.ts'
 import { screenRungs, vocabOf, hookUsesUntaught, type VocabCtx } from '../src/engine/vocab.ts'
-import { addMotive, answerFromLesson, checkCalc, cleanWorked, rankItems, rungDefects, rungNotes, skillOf, type Defect } from './sealmore.ts'
+import { evalCalc } from '../src/engine/calc.ts'
+import { addMotive, answerFromLesson, checkCalc, cleanWorked, rankItems, rungDefects, rungNotes, saysValue, skillOf, type Defect } from './sealmore.ts'
 import { CAPS } from './schemas.ts'
 import { fmtNumber, gradeMcq, gradeNumber, isUndone, parseNumber, WORK_IT_OUT } from '../src/engine/grade.ts'
 import { takeMarkers, copyDefects, finishSources, type Claim } from './citeseal.ts'
@@ -138,6 +139,11 @@ export function sealItem(raw: any): Record<string, unknown> | null {
     const c = checkCalc(raw, item.answerNumber!)
     if (c === null) return null
     if (typeof c === 'number') { item = { ...item, answerNumber: c }; calcOk = true }
+  }
+  if (item.type === 'mcq') { // a computed choice question: the keyed option must say the value its own calculation gives, else the key is wrong
+    const v = str(raw.calc) ? evalCalc(str(raw.calc)) : null
+    const keyed = item.options![item.correctIndex!]
+    if (v !== null && Number.isFinite(v) && /\d/.test(keyed) && !saysValue(keyed, v)) return null
   }
   item = sanitizeItem(item).item
   if (item.type === 'number' && fig?.kind === 'svg') { if (needsFig) return null; fig = null } // an AI-drawn picture never backs a number question, with or without a `read` field
@@ -321,9 +327,9 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
       return { v: (r?.verdict === 'correct' || r?.verdict === 'partly' ? r.verdict : 'incorrect') as Graded['verdict'], f: str(r?.feedback) }
     }
     let g = await ask()
-    // Second look, only when the first grade may be unfair: "wrong" yet sharing most key words with the reference (right in other words).
-    // It costs one more call only in that case; a failed or again-wrong recheck keeps the first grade.
-    if (g.v === 'incorrect' && overlapsReference(typed, item.referenceAnswer)) g = await ask().then((s) => (s.v === 'incorrect' ? g : s), () => g)
+    // Second look, only when the first grade may be unfair: a real sentence in the learner's OWN words. An answer that reuses the reference's words and
+    // was still marked wrong usually has them the wrong way round, so it gets none. One extra call, once per question; a failed or again-wrong recheck keeps the first grade.
+    if (g.v === 'incorrect' && !misses.has(keyId) && typed.split(/\s+/).length >= 6 && !overlapsReference(typed, item.referenceAnswer)) g = await ask().then((s) => (s.v === 'incorrect' ? g : s), () => g)
     verdict = g.v
     feedback = g.f
     if (verdict !== 'correct' && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]

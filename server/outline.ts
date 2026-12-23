@@ -315,14 +315,21 @@ const LEVEL = String.raw`(?:master'?s?|bachelor'?s?|phd|undergraduate|graduate|p
 export function plainTitle(title: string, place?: unknown): string {
   const p = typeof place === 'string' ? place.trim() : ''
   const short = p.replace(/\b(?:university|universität|universitat|college|institute|school)\b(?:\s+of)?/gi, ' ').replace(/\s+/g, ' ').trim()
-  let t = ` ${title} `
-  for (const v of [p, short]) if (v.length >= 3) t = t.split(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join(' ')
-  t = t.replace(/\((?:basic|medium|advanced|ultra)\)/gi, ' ')
-    .replace(new RegExp(String.raw`\(\s*${LEVEL}\s*\)`, 'gi'), ' ')
-    .replace(new RegExp(String.raw`\s${LEVEL}\s*$`, 'i'), ' ')
-    .replace(/\(\s*\)/g, ' ')
-    .replace(/\s+/g, ' ')
-  for (let prev = ''; prev !== t; ) { prev = t; t = t.replace(/[\s,:;–—-]+$/, '').replace(/\s(?:at|in|for|from)$/i, '') }
-  t = t.trim()
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const names = [p, short].filter((v) => v.length >= 3).map(esc).join('|')
+  // Only a place added at the END is cut, as a whole word: "Indian Constitution", "Limits" (MIT) and "History of Rome" are subjects.
+  // After "in" only a teaching institution is cut: "Elections in India" is about India.
+  const school = /universi|college|institut|school|\b[A-Z]{3,}\b/i.test(p.replace(/\b(?!universi|college|institut|school)[a-z]+\b/gi, (w) => (w === w.toUpperCase() ? w : '')))
+  const tail = names && new RegExp(String.raw`(?:\s*[,(:;–—-]\s*|\s+(?:at|from|for${school ? '|in' : ''})\s+)(?:the\s+)?(?:${names})(?:\s+${LEVEL})?\s*\)?\s*$`, 'i')
+  let t = title
+  for (let prev = ''; prev !== t; ) {
+    prev = t
+    t = t.replace(/\s*\((?:basic|medium|advanced|ultra)\)\s*$/i, '')
+      .replace(new RegExp(String.raw`\s*\(\s*${LEVEL}\s*\)\s*$`, 'i'), '')
+      .replace(new RegExp(String.raw`\s${LEVEL}\s*$`, 'i'), '')
+    if (tail) t = t.replace(tail, '')
+    t = t.replace(/[\s,:;–—-]+$/, '')
+  }
+  t = t.replace(/\s+/g, ' ').trim()
   return t.length >= 3 ? t : title.trim()
 }

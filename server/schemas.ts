@@ -1,6 +1,8 @@
 // Small flat JSON schemas for the short structured calls. The lesson call itself stays on JSON mode + the validator in seal.ts.
 // Gemini takes them as generationConfig.responseJsonSchema (with responseMimeType application/json); OpenRouter as response_format json_schema.
 // Anything a provider rejects falls back to plain JSON mode (see api.ts), so a schema can only help.
+import { STAGE_NAME } from '../src/engine/levels.ts'
+
 export type SchemaKey = 'outline' | 'check' | 'more' | 'compare' | 'repair'
 export interface SchemaDef { name: string; strict: boolean; schema: Record<string, unknown> }
 
@@ -20,7 +22,7 @@ export const SCHEMAS: Record<SchemaKey, SchemaDef> = {
     name: 'outline', strict: false,
     schema: obj({
       ok: { type: 'boolean' }, clarify: { type: ['string', 'null'] }, options: arr(str, CAPS.options),
-      intent: obj({ level: str, stage: str, subject: str, field: str, alsoFields: arr(str, 4), region: str, place: str, topic: str, goal: str }, ['level', 'subject'], true),
+      intent: obj({ level: str, stage: { type: 'string', enum: Object.keys(STAGE_NAME) }, subject: str, field: str, alsoFields: arr(str, 4), region: str, place: str, topic: str, goal: str }, ['level', 'subject'], true),
       title: str,
       questions: arr(obj({ id: str, ask: str, why: str, options: arr(str, 4), freeText: { type: 'boolean' } }, ['id', 'ask'], true), 3),
       assumed: arr(obj({ id: str, choice: str }, ['id', 'choice']), 12),

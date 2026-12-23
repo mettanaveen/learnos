@@ -40,6 +40,13 @@ describe('RebuildPlan', () => {
     openIt(); const f = screen.getByRole('textbox').closest('form')!; fireEvent.submit(f); fireEvent.submit(f)
     await waitFor(() => expect(getOutline).toHaveBeenCalled()); await new Promise((r) => setTimeout(r, 20)); expect(getOutline).toHaveBeenCalledTimes(1)
   })
+  it('sends the level the course already has, for a plan that names none', async () => {
+    getOutline.mockImplementation(() => new Promise(() => {}))
+    render(<RebuildPlan course={{ ...course, intent: { ...course.intent, stage: 'high' } }} evidence={[]} onChanged={() => {}} />)
+    openIt(); go()
+    await waitFor(() => expect(getOutline).toHaveBeenCalled())
+    expect(getOutline.mock.calls[0][4]).toMatchObject({ courseId: 'c1', stage: 'high' })
+  })
   it('a clarify or an error changes nothing', async () => {
     const changed = vi.fn()
     render(<RebuildPlan course={course} evidence={[]} onChanged={changed} />)

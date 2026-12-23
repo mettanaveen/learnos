@@ -161,6 +161,15 @@ describe('journey 5: rate limit falls back and cools', () => {
   })
 })
 
+describe('journey 5b: a level in other words', () => {
+  it('"high school" is read as "high" by the server too, so a school course is still asked for its country', async () => {
+    fake.tweak = (k, j) => (k === 'outline' ? { ...j, intent: { ...j.intent, stage: 'High school' } } : j)
+    const r = await api('/outline', { query: 'Anything' })
+    expect(r.json.intent.stage).toBe('high')
+    expect(r.json.asks?.length).toBeGreaterThan(0)
+  })
+})
+
 describe('journey 6: More questions', () => {
   it('never reveals earlier answers and does not repeat', async () => {
     const course = await newCourse(FIXTURES[4].query)

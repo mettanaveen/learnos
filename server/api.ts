@@ -25,6 +25,7 @@ import { cleanSyllabus, syllabusBlock, earliestExamDate, type Syllabus as WireSy
 import { answersBlock, cleanAnswers, cleanAssumed, BEST } from './ask.ts'
 import { NO_SOURCE_ASK_ID, noSourceAsk, weakSources } from './nosource.ts'
 import { modelAsks, mergeAsks, regionAsk, fieldAsk, notationAsk, defConflictAsk, capCodeAsks, syllabusConflict, droppedSyllabus, mapSyllabus } from './triggers.ts'
+import { stageOf } from '../src/engine/levels.ts'
 import { splitTopics } from '../src/engine/topics.ts'
 import { logCall, recentCalls } from './calllog.ts'
 import { SHARE_MAX, putShared, removeShared, listShared, getShared, guestCfg, setGuestCfg } from './share.ts'
@@ -945,6 +946,8 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     const shown = list ? list.items.map((i) => `${'  '.repeat(i.level - 1)}${i.number ? i.number + ' ' : ''}${i.title}`).join('\n') : material
     const about = list && list.context.length ? '\n<<<ABOUT\n' + fence(list.context.join('\n'), 'ABOUT') + '\nABOUT>>>' : ''
     const out = await askOutline(OUTLINE_SYSTEM, JSON.stringify({ learnerTyped: query, chosenDepth: depth }) + learnedBlock(learned, fence) + previousBlock(previous, fence) + (sy ? syllabusBlock(sy, fence) : '') + answersBlock(answers, fence) + (material ? '\n<<<MATERIAL\n' + fence(shown, 'MATERIAL') + '\nMATERIAL>>>' : '') + about + (found ? '\n<<<RESEARCH\n' + fence(found.modules, 'RESEARCH') + '\nRESEARCH>>>' : '') + (web.length ? '\n<<<WEB\n' + fence(web.slice(0, 6).map((h) => `${h.title}: ${h.snippet}`).join('\n\n'), 'WEB') + '\nWEB>>>' : ''), lessonCall(als.getStore()?.bestLessons ?? true).tier, { keepStrong: lessonCall(als.getStore()?.bestLessons ?? true).keepStrong, schema: 'outline', round })
+    const stage = isObj(out.intent) ? stageOf(out.intent.stage) : null
+    if (stage) out.intent.stage = stage // "high school" becomes "high", so the checks below know it
     const asked = (blocking: boolean) => modelAsks(out.questions, answers, round, 'outline', blocking)
     if (!Array.isArray(out.concepts) || !out.concepts.length) {
       const asks = asked(true) // no plan came back, only questions: they block

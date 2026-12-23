@@ -48,6 +48,7 @@ export interface Outline {
   examDate?: string // earliest exam date in the description
   asks?: Ask[] // questions the planner needs answered (blocking ones come with no concepts)
   assumed?: { id: string; choice: string }[] // what the planner chose for the questions the learner left to its judgement
+  held?: unknown // ok is false only because no level was named: the finished plan, to go on with once the learner has said it
 }
 
 export interface Basis { title: string; url: string }

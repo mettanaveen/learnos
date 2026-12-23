@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useEffect } from 'react'
-import type { Ask, Clarification, Course, Depth, Outline } from '../types.ts'
-import { DEPTHS } from '../engine/levels.ts'
+import type { Ask, Clarification, Course, Depth, Outline, Stage } from '../types.ts'
+import { DEPTHS, STAGE_NAME } from '../engine/levels.ts'
 import { ApiError, findSyllabus, readUrl, getOutline, readSyllabus, type Candidate } from '../api.ts'
 import AskPanel from './AskPanel.tsx'
 import { parseDate, type Syllabus as WireSyllabus } from '../engine/intake.ts'
@@ -32,7 +32,7 @@ interface Props {
 const norm = (s: string) => s.trim().toLowerCase()
 
 type Step = 'idle' | 'intake' | 'find' | 'review' | 'ask'
-type Last = { query: string; typed?: string; depth: Depth | ''; material?: string; syllabus?: WireSyllabus; confirmed?: string[]; codeAsks?: Ask[]; provId?: string }
+type Last = { query: string; typed?: string; depth: Depth | ''; material?: string; syllabus?: WireSyllabus; confirmed?: string[]; codeAsks?: Ask[]; provId?: string; answers?: Record<string, string>; asked?: Ask[] }
 type Prog = { file: string; page: number; pages: number; fileIndex: number; files: number }
 const nf = (n: number) => n.toLocaleString('en-US')
 
@@ -77,14 +77,16 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
   }, [step])
 
   // One plan request. Blocking questions open the dialog before any plan is made; answers go back with the same request.
-  async function plan(l: Last, answers?: Record<string, string>, asked: Ask[] = []) {
-    last.current = l
+  async function plan(l: Last, answers?: Record<string, string>, asked: Ask[] = [], level?: { held: unknown; stage: Stage }) {
+    last.current = { ...l, answers, asked }
     setErr('')
+    setClar(null)
     setBusy(true)
     try {
-      const o = await getOutline(l.query, l.depth, l.material, undefined, { ...(l.syllabus ? { syllabus: l.syllabus, confirmed: l.confirmed } : {}), ...(answers ? { answers } : {}) })
+      const o = await getOutline(l.query, l.depth, l.material, undefined, { ...(l.syllabus ? { syllabus: l.syllabus, confirmed: l.confirmed } : {}), ...(answers ? { answers } : {}), ...level })
       if (o.ok === false) {
         if (o.asks?.length && !answers) { setAsks(o.asks); setStep('ask'); return }
+        setStep('idle') // the dialog would cover the notice
         return setClar(o)
       }
       setStep('idle')
@@ -105,6 +107,14 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
     } finally {
       setBusy(false)
     }
+  }
+
+  // The plan is there and only the level is missing: no new request.
+  function withLevel(stage: Stage) {
+    const l = last.current
+    if (!l || busy) return
+    const code = examDateAsk(exam, [l.typed ?? l.query, l.material ?? ''])
+    void plan({ ...l, codeAsks: l.codeAsks ?? (code ? [code] : undefined) }, l.answers, l.asked, { held: clar?.held, stage })
   }
 
   // Inside a course: read the link or files, keep only the outline, and open the compare flow for this course.
@@ -403,8 +413,9 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
       {err && <p className="err" role="alert">{err}</p>}
       {clar && (
         <div className="notice" role="status">
-          <p>{clar.clarify ?? 'Say a little more about what you want to learn.'}</p>
+          <p>{clar.held ? 'Your plan is ready. What level is it for?' : clar.clarify ?? 'Say a little more about what you want to learn.'}</p>
           <div className="row">
+            {!!clar.held && (Object.keys(STAGE_NAME) as Stage[]).map((s) => <button key={s} onClick={() => withLevel(s)}>{STAGE_NAME[s]}</button>)}
             {clar.options.map((o) => (
               <button key={o} onClick={() => { setQ(o); submit(o) }}>{o}</button>
             ))}

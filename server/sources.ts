@@ -34,7 +34,7 @@ import { rankRelevant, type ConceptRef, type CourseCtx, type Relevance } from '.
 
 export interface SourceContext { concept: ConceptRef; course: CourseCtx }
 
-import { UA } from './find/cache.ts' // one fixed client name for every outside request (Wikimedia needs a contact URL in it: see the TODO in grounding.ts)
+import { UA } from './find/cache.ts' // one fixed client name for every outside request (Wikimedia needs a contact URL in it)
 const cache = new Map<string, { at: number; v: Sources }>()
 const HOUR = 3_600_000
 

@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { db, exportAll, importAll, TABLES, validateBackup } from './db.ts'
+import { db, exportAll, importAll, moveOldLocal, TABLES, validateBackup } from './db.ts'
 import { learnOffset, loadOffset, offsetValue } from './clock.ts'
 import { mergeBackups } from './merge.ts'
 import { HOSTED } from './keys.ts'
@@ -146,6 +146,7 @@ export async function restoreFromDisk(): Promise<boolean> {
 export async function syncOnStart(): Promise<boolean> {
   if (HOSTED) return false
   try {
+    if (await moveOldLocal().catch(() => false)) markDirty()
     const m = await fetchMeta()
     if (m && !m.exists && !(await isEmpty())) markDirty() // nothing saved on the computer yet: the first save is due
     return await syncNow()

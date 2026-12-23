@@ -6,8 +6,8 @@ Everything finished so far is on `main`, including the former `checks-v1` and `c
 
 ## Next
 
-- Account A: #58 (Settings checkboxes), then a new walk through the app as a first-time learner
-- Account B: nothing assigned here
+- Account B: open `account-b` issues, bugs first (#64)
+- Account A: reviews, merges, and new issues from different views (#53)
 
 ## Not verified by anyone yet
 

@@ -432,6 +432,7 @@ kbd { font: var(--fs-xs) var(--font-ui); opacity: 0.7; margin-inline-start: var(
 .symbols dd { margin: 0; }
 .derive, .factors { margin: var(--s2) 0; padding-inline-start: var(--s5); }
 .derive li, .factors li { margin-bottom: var(--s2); }
+.whystep textarea { display: block; width: 100%; box-sizing: border-box; margin: var(--s1) 0 var(--s2); }
 
 .contents li button.locked { color: var(--muted); }
 .contents li button.locked .dot { border-style: dashed; }

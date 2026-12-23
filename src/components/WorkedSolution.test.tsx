@@ -29,3 +29,28 @@ describe('WorkedSolution carry-through', () => {
     expect(screen.queryByText('What if a step is off?')).toBeNull()
   })
 })
+describe('one step asks why before it shows the reason', () => {
+  const s3 = { ...w, steps: [{ do: 'Read the numbers.', why: '' }, { do: 'Find the area.', why: 'Rows times columns.' }, { do: 'Multiply by the rate.', why: 'Each unit costs the same.' }] }
+  it('hides one reason and shows it on a press, also with an empty box; the other steps stay as they were', () => {
+    render(<WorkedSolution w={s3} n={0} />)
+    expect(screen.queryByText(/Rows times columns/)).toBeNull()
+    expect(screen.getByText(/Each unit costs the same/)).toBeTruthy()
+    expect(screen.getAllByText('Why does this step work?')).toHaveLength(1)
+    expect(screen.getByLabelText('Why does this step work?').closest('li')!.textContent).toContain('Find the area.')
+    fireEvent.click(screen.getByRole('button', { name: 'Show the reason' }))
+    expect(screen.getByText(/Rows times columns/)).toBeTruthy()
+    expect(document.activeElement?.textContent).toContain('Rows times columns')
+    expect(screen.queryByRole('button', { name: 'Show the reason' })).toBeNull()
+  })
+  it('keeps what was written next to the reason', () => {
+    render(<WorkedSolution w={s3} n={0} />)
+    fireEvent.change(screen.getByLabelText('Why does this step work?'), { target: { value: 'It is a rectangle.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show the reason' }))
+    expect((screen.getByLabelText('Why does this step work?') as HTMLTextAreaElement).value).toBe('It is a rectangle.')
+  })
+  it('asks nothing when a solution has no reason', () => {
+    render(<WorkedSolution w={{ ...w, steps: [{ do: 'Read the numbers.', why: '' }, { do: 'Add them.', why: ' ' }] }} n={0} />)
+    expect(screen.queryByText('Why does this step work?')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show the reason' })).toBeNull()
+  })
+})

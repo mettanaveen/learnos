@@ -1,6 +1,6 @@
 import Calculator from './Calculator.tsx'
 import { methodHistory } from '../engine/skillEvidence.ts'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Practical, Bridge, Depth, CardState, OutlineConcept, ConceptPack, Evidence, Diag, Intent, Item, Phase, Rung, Stroke, Worked, Ask, Clarification } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import Scratchpad from './Scratchpad.tsx'
@@ -93,17 +93,34 @@ type Result = { ok: boolean; feedback?: string; belief?: string; afterwards?: st
 // The working side of an idea: the formula, where it comes from, why it looks that way, what moves it, and one worked number.
 // Fading: the more you have shown, the less is handed over. The check here is practice only; it records nothing.
 // A fully worked solution: every step with its why, then the final answer written the way an exam expects.
+// The first step with a reason asks for it before showing it: thinking of the reason yourself teaches more than reading it. Never graded or kept.
 export function WorkedSolution({ w, n }: { w: Worked; n: number }) {
+  const asks = w.steps.findIndex((x) => x.why?.trim())
   return (
     <div className="example worked">
       <b>Worked solution{n > 0 ? ` ${n + 1}` : ''}</b>
       <p><MathText text={w.problem} /></p>
       {w.figure && <Figure figure={w.figure} />}
-      <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
+      <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{i === asks ? <WhyStep why={x.why} /> : x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
       <p><b>Answer: </b><MathText text={w.answer} />{w.unit && !w.answer.includes(w.unit) ? <> <MathText text={unitMath(w.unit)} /></> : null}</p>
       {w.unchecked && <p className="small" role="note">This answer does not match the app’s own calculation. Work it out yourself before you rely on it.</p>}
       <div className="writeas"><b>How to write it</b><p><MathText text={w.writeAs} /></p></div>
       {carrySteps(w) && <CarryPanel steps={carrySteps(w)!.computed} compute={(k, f) => carry(w, k, f)} />}
+    </div>
+  )
+}
+
+function WhyStep({ why }: { why: string }) {
+  const [shown, setShown] = useState(false)
+  const [typed, setTyped] = useState('')
+  const id = useId()
+  const reason = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (shown) reason.current?.focus({ preventScroll: true }) }, [shown]) // the button is gone: the keyboard goes on to the reason
+  return (
+    <div className="whystep">
+      <label htmlFor={id} className="small">Why does this step work?</label>
+      <textarea id={id} rows={2} maxLength={300} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Your own words. Not graded or saved." />
+      {shown ? <div className="muted small" ref={reason} tabIndex={-1}>Why: <MathText text={why} /></div> : <button type="button" onClick={() => setShown(true)}>Show the reason</button>}
     </div>
   )
 }
@@ -752,7 +769,7 @@ export default function ConceptCard(p: Props) {
           {useHist && newest ? <Versions now={newest} before={before} figures={rung.figures} legacy={rung.figure} /> : (!diag || !showDiag || !diag.reteach || showOrig) && <Rich text={shownExplain} figures={orig ? rung.figures : undefined} legacy={orig ? rung.figure : undefined} stems={openStems} after={tryAfter} />}
           {rung.terms?.some((t) => t.term && t.plain) ? <details className="small"><summary>Words in this lesson</summary><ul className="plain">{rung.terms.filter((t) => t.term && t.plain).map((t) => <li key={t.term}><b>{t.term}</b>: <MathText text={t.plain} /></li>)}</ul></details> : null}
           {orig && <ConceptImages query={buildSourceQuery(p.sourceTerm || p.conceptTitle, p.intent.subject, p.intent.field)} concept={{ title: p.conceptTitle, term: p.sourceTerm }} course={{ courseTitle: p.intent.topic, subject: p.intent.subject, field: p.intent.field, level: p.intent.level }} />}
-          {orig && rung.worked?.map((w, i) => <WorkedSolution key={i} w={w} n={i} />)}
+          {orig && rung.worked?.map((w, i) => <WorkedSolution key={`${i}-${w.problem}`} w={w} n={i} />)}
           {orig && rung.example && (
             <div className="example">
               <b>Think of it like this: </b>

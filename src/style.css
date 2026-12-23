@@ -301,7 +301,8 @@ input.tick { width: 16px; height: 16px; min-height: 0; flex: none; accent-color:
 .shell > .top button:disabled { color: var(--band-ink); opacity: 0.7; border-style: dashed; cursor: not-allowed; background: transparent; }
 .shell > .top button[aria-pressed="true"] { background: var(--band-ink); color: var(--band); }
 kbd { font: var(--fs-xs) var(--font-ui); opacity: 0.7; margin-inline-start: var(--s2); }
-.pane { grid-area: pane; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s5) var(--s4) var(--s6); scroll-padding-block-start: var(--s4); }
+/* positioned, so hidden labels inside it scroll with it and do not make the page behind it taller */
+.pane { grid-area: pane; position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--s5) var(--s4) var(--s6); scroll-padding-block-start: var(--s4); }
 .shell > .foot { grid-area: foot; margin: 0; padding: var(--s1) var(--s4); min-height: 36px; align-items: center; background: var(--paper); }
 .wrap { --gutter: 24px; max-width: 1200px; margin: 0 auto; }
 .g12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s5); align-items: start; }

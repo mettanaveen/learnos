@@ -24,6 +24,8 @@ test('home, course, lesson and You fit a phone, and the main action is on the fi
   expect(await fits(page)).toEqual(ok); expect(await small(page)).toEqual([]); expect(await axe(page)).toEqual([]); await shot(page, 'phone-lesson')
   await answer(page, 'wrong')
   await expect(page.getByText('Not quite yet.')).toBeInViewport(); await page.waitForTimeout(500); await shot(page, 'phone-wrong')
+  await page.getByRole('button', { name: 'Try again' }).tap() // the choices are one tap away, not a scroll hunt
+  await expect(page.getByText(/^a larger /).first()).toBeInViewport()
   await page.getByRole('button', { name: 'You', exact: true }).tap()
   await page.getByLabel('Name').fill('Asha')
   await expect(page.getByRole('heading', { name: 'Asha' })).toBeVisible()

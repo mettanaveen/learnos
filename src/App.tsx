@@ -112,8 +112,9 @@ export default function App() {
     if (!ready) return
     const e: Omit<Resume, 'at'> = view.name === 'home' || view.name === 'mixed' ? { view: 'home' } : view.name === 'you' ? { view: 'you' } : view.name === 'field' ? { field: view.field } : view.name === 'book' ? { view: 'book', courseId: view.courseId } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId, ...(tabs[view.courseId] ? { tab: tabs[view.courseId] } : {}) }
     if (settingsOpen) e.settings = true
-    try { localStorage.setItem('learnos.resume', JSON.stringify({ ...e, at: Date.now() })) } catch { /* ignore */ }
-    putResume(e).then((rec) => notePatch({ resume: rec })).catch(() => {})
+    const at = Date.now()
+    try { localStorage.setItem('learnos.resume', JSON.stringify({ ...e, at })) } catch { /* ignore */ }
+    putResume({ ...e, at }).then((rec) => notePatch({ resume: rec })).catch(() => {})
   }, [view, tabs, settingsOpen, ready])
   const [focus, setFocus] = useState(false) // full screen cannot survive a reload, so neither does focus
   useEffect(() => {

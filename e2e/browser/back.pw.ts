@@ -5,7 +5,7 @@ import { newCourse, openFirstLesson } from './flow.ts'
 
 test.beforeEach(async ({ page }) => { await setup(page); await page.setViewportSize({ width: 1280, height: 600 }) })
 const top = (page: Page) => page.locator('#main').evaluate((e) => Math.round(e.scrollTop))
-const down = async (page: Page, y: number) => { await page.locator('#main').evaluate((e, v) => { e.scrollTop = v }, y); await page.waitForTimeout(100); return top(page) }
+const down = async (page: Page, y: number) => { await expect.poll(() => page.locator('#main').evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(y); await page.locator('#main').evaluate((e, v) => { e.scrollTop = v }, y); await page.waitForTimeout(100); return top(page) }
 
 test('the app Back and the browser Back both return to the same line; Forward works too', async ({ page }) => {
   await newCourse(page)

@@ -20,7 +20,7 @@ import { toStored } from './engine/syllabusmap.ts'
 import { sanitizeItem } from './engine/leak.ts'
 import { validMethod } from './engine/methods.ts'
 import type { Taught } from './engine/taught.ts'
-import { gradeMcq, gradeNumber, isUndone, WORK_IT_OUT } from './engine/grade.ts'
+import { gradeMcq, gradeNumber, isUndone, numberSlip, WORK_IT_OUT } from './engine/grade.ts'
 import { HOSTED, apiHeaders, hostedKeys } from './keys.ts'
 import { cleanCites, cleanSources } from './engine/sourceclean.ts'
 import { groundedOf } from './engine/grounding.ts'
@@ -365,13 +365,13 @@ export const checkText = async (question: string, referenceAnswer: string, learn
 }
 
 // Grades one question. Sealed items are graded on the server; older saved lessons still carry their key and are graded here.
-export async function gradeItem(item: Item, a: { choice?: number | null; answer?: string }): Promise<{ ok: boolean; feedback: string; afterwards: string; reference?: string }> {
+export async function gradeItem(item: Item, a: { choice?: number | null; answer?: string }): Promise<{ ok: boolean; feedback: string; afterwards: string; reference?: string; belief?: string }> {
   if (item.keyId) {
     const r = await post<any>('grade', { keyId: item.keyId, choice: a.choice ?? null, answer: a.answer ?? '' })
-    return { ok: r?.ok === true, feedback: str(r?.feedback), afterwards: str(r?.afterwards), reference: str(r?.reference) }
+    return { ok: r?.ok === true, feedback: str(r?.feedback), afterwards: str(r?.afterwards), reference: str(r?.reference), ...(str(r?.belief) ? { belief: str(r.belief).slice(0, 140) } : {}) }
   }
   if (item.type === 'mcq') return { ok: gradeMcq(item, a.choice ?? -1), feedback: '', afterwards: '' }
-  if (item.type === 'number') { const ok = gradeNumber(item, a.answer ?? ''); return { ok, feedback: !ok && isUndone(a.answer ?? '') ? WORK_IT_OUT : '', afterwards: '' } } // same message as the server grader
+  if (item.type === 'number') { const ok = gradeNumber(item, a.answer ?? ''); return { ok, feedback: ok ? '' : isUndone(a.answer ?? '') ? WORK_IT_OUT : numberSlip(item, a.answer ?? ''), afterwards: '' } } // same message as the server grader
   const r = await checkText(item.prompt, item.referenceAnswer, a.answer ?? '')
   return { ok: r.verdict === 'correct', feedback: r.feedback, afterwards: '' }
 }

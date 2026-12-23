@@ -16,7 +16,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [gone, setGone] = useState(false) // the server no longer has this question's key: it is skipped, not counted
-  const [result, setResult] = useState<{ ok: boolean; afterwards: string } | null>(null)
+  const [result, setResult] = useState<{ ok: boolean; afterwards: string; hint: string } | null>(null)
   const [right, setRight] = useState(0)
   const [skipped, setSkipped] = useState(0)
   const uid = useId()
@@ -42,15 +42,17 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     setBusy(true); setErr('')
     let ok = false
     let afterwards = ''
+    let hint = ''
     try {
       const g = await gradeItem(item, { choice, answer })
       ok = g.ok
+      hint = ok ? '' : g.belief ? `A common reason for this choice: ${g.belief}` : g.feedback
       afterwards = item.keyId ? g.afterwards : ok ? item.afterwards : '' // same release rule as the lesson: sealed ones come from the server only when due
     } catch (e: any) { if (e?.code === 'KEY_GONE') { setGone(true); setSkipped((n) => n + 1); setErr('This question was retired, so it does not count.') } else setErr(e.message); setBusy(false); return }
     setBusy(false)
     onEvidence({ itemId: item.id, conceptId: m.conceptId, rung: m.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     if (ok) setRight((r) => r + 1)
-    setResult({ ok, afterwards })
+    setResult({ ok, afterwards, hint })
   }
   function next() { setResult(null); setAnswer(''); setChoice(null); setErr(''); setGone(false); setI(i + 1) }
 
@@ -81,7 +83,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
       {result ? (
         <>
           <div className={`result ${result.ok ? 'good' : 'bad'}`} role="status">
-            <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b>
+            <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b> {result.hint && <MathText text={result.hint} />}
             {result.afterwards && <div className="after"><MathText text={result.afterwards} /></div>}
           </div>
           <button className="primary" onClick={next}>{i + 1 >= items.length ? 'Finish' : 'Next'}</button>

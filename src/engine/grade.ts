@@ -277,3 +277,15 @@ export function gradeNumber(item: Item, typed: string): boolean {
   const count = isCount(item, au.unit) && !converted
   return cands.some((got) => (want === 0 ? Math.abs(got) < 1e-9 : count && Number.isInteger(got) ? got === want : Math.abs(got - want) / Math.abs(want) <= 0.01))
 }
+
+// What a wrong number looks like, said as something to check. It never says the rest of the answer is right, so it gives nothing away.
+export function numberSlip(item: Item, typed: string): string {
+  const want = item.answerNumber
+  if (!want || parseNumber(typed) === null) return ''
+  const like = (n: number) => gradeNumber({ ...item, answerNumber: n }, typed)
+  if (like(-want)) return 'Check the sign: should this come out positive or negative?'
+  if ([1, 2, 3, 6, 9].some((p) => like(want * 10 ** p) || like(want / 10 ** p)) || [60, 3600].some((k) => like(want * k) || like(want / k))) return 'Check the units and the powers of ten.'
+  if (like(want * 2) || like(want / 2)) return 'Check whether something was counted twice, or left halved.'
+  if (like(1 / want)) return 'Check which number is divided by which.'
+  return ''
+}

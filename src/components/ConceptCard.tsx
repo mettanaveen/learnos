@@ -85,7 +85,7 @@ interface Props {
   cameFrom?: { id: string; title: string } // set when the learner was sent here by the 3-strike breaker: say why, and offer the way back
 }
 
-type Result = { ok: boolean; feedback?: string; afterwards?: string; reference?: string } | null
+type Result = { ok: boolean; feedback?: string; belief?: string; afterwards?: string; reference?: string } | null
 
 // The working side of an idea: the formula, where it comes from, why it looks that way, what moves it, and one worked number.
 // Fading: the more you have shown, the less is handed over. The check here is practice only; it records nothing.
@@ -543,6 +543,7 @@ export default function ConceptCard(p: Props) {
     setErr(null)
     let ok = false
     let feedback: string | undefined
+    let belief: string | undefined
     let afterwards = ''
     let reference = ''
     try {
@@ -550,6 +551,7 @@ export default function ConceptCard(p: Props) {
       const g = await gradeItem(item, { choice, answer })
       ok = g.ok
       feedback = g.feedback || undefined
+      belief = g.belief
       // older saved lessons still hold the explanation locally; sealed ones get it from the server only when it is due
       afterwards = item.keyId ? g.afterwards : ok || wrongs + 1 >= 2 ? item.afterwards : ''
       reference = item.keyId ? g.reference ?? '' : ok || wrongs + 1 >= 2 ? (item.type === 'mcq' ? item.options?.[item.correctIndex ?? -1] ?? '' : item.type === 'number' ? `${typeof item.answerNumber === 'number' ? fmtNumber(item.answerNumber) : ''}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer) : ''
@@ -566,8 +568,15 @@ export default function ConceptCard(p: Props) {
     if (wrongs === 0 && !result && !seen) {
       p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     }
-    setResult({ ok, feedback, afterwards, reference })
+    // a first miss always leaves something to work with: the likely idea behind it, the grader's note, or the first hint
+    if (!ok && wrongs === 0 && !feedback && !belief) feedback = openHint()
+    setResult({ ok, feedback, belief, afterwards, reference })
     if (!ok) setWrongs((w) => w + 1)
+  }
+
+  function openHint(): string {
+    setHints((h) => Math.max(h, 1))
+    return hints ? 'Look at the hint again, then try once more.' : 'Here is a hint. Try once more.'
   }
 
   function next() {
@@ -924,6 +933,15 @@ export default function ConceptCard(p: Props) {
               {result && (
                 <div className={`result ${result.ok ? 'good' : 'bad'}`} ref={resultRef} tabIndex={-1}>
                   <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b> <MathText text={result.feedback ?? ''} />
+                  {result.belief && (
+                    <div className="belief">
+                      <p className="muted small">A common reason for this choice:</p>
+                      <p><MathText text={result.belief} /></p>
+                      {wrongs < 2 && <p>If that was your idea, test it against the question and choose again.</p>}
+                      {wrongs < 2 && <button className="link" onClick={() => setResult({ ...result, belief: undefined, feedback: openHint() })}>That’s not what I thought</button>}
+                    </div>
+                  )}
+                  {!result.ok && wrongs < 2 && <button className="retry" onClick={() => { qRef.current?.focus({ preventScroll: true }); qRef.current?.scrollIntoView({ block: 'start' }) }}>Try again</button>}
                   {(result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
                 </div>
               )}

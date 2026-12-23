@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import type { Course, Evidence } from '../types.ts'
-import type { Row } from '../engine/profile.ts'
-import { cardText, youOf } from '../engine/you.ts'
+import { cardText, youOf, type Skill } from '../engine/you.ts'
+import { agoText } from '../engine/review.ts'
+import { levelName } from '../engine/levels.ts'
 
 const AIM = 'learnos.aim'
 interface Props { courses: Course[]; evidence: Evidence[]; name: string; onName: (v: string) => void; onOpen: (courseId: string, conceptId: string) => void; onHome: () => void }
@@ -15,9 +16,9 @@ export default function You({ courses, evidence, name, onName, onOpen, onHome }:
   const copy = async () => {
     try { await navigator.clipboard.writeText(cardText(name, aim, y)); setMsg('Copied. Paste it wherever you like.') } catch { setMsg('This browser did not allow copying.') }
   }
-  const list = (rows: Row[]) => (
+  const list = (rows: Skill[]) => (
     <ul className="plain youlist">
-      {rows.map((r) => <li key={r.conceptId}><button className="link" onClick={() => onOpen(r.conceptId.split('.')[0], r.conceptId)}>{r.title}</button> <span className="muted small">{r.course}</span></li>)}
+      {rows.map((r) => <li key={r.conceptId}><button className="link" onClick={() => onOpen(r.conceptId.split('.')[0], r.conceptId)}>{r.title}</button> <span className="muted small">{r.top >= 0 ? `Reached ${levelName(r.top)}, step ${r.step} of ${r.steps}. ` : ''}{r.right ? `Last right ${agoText(r.right)}.` : r.course}</span></li>)}
     </ul>
   )
   return (
@@ -34,6 +35,13 @@ export default function You({ courses, evidence, name, onName, onOpen, onHome }:
         {y.can.length ? y.can.map(([field, rows]) => <div key={field}><h3 className="shelfh">{field}</h3>{list(rows)}</div>)
           : <p className="muted">Nothing here yet. Answer the questions in a lesson and what you understand appears here.</p>}
       </section>
+      {y.again.length > 0 && (
+        <section aria-labelledby="again-h">
+          <h2 id="again-h">Check again</h2>
+          <p className="muted small">You had these, but your latest answer missed. One right answer moves it back up.</p>
+          {list(y.again)}
+        </section>
+      )}
       {y.turned.length > 0 && (
         <section aria-labelledby="turn-h">
           <h2 id="turn-h">You changed your mind</h2>

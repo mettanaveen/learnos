@@ -305,11 +305,13 @@ export async function getResume(): Promise<Resume | undefined> {
   const v = (await db.meta.get('resume').catch(() => undefined))?.value as Resume | undefined
   return v && typeof v === 'object' && typeof v.at === 'number' ? v : undefined
 }
-export async function putResume(e: Omit<Resume, 'at'>): Promise<MetaRec> {
+// `at` is when the learner got there, not when the write got its turn: a slow write for the page just left must never look newer than the page they are on.
+export async function putResume({ at = Date.now(), ...e }: Omit<Resume, 'at'> & { at?: number }): Promise<MetaRec> {
   const old = await db.meta.get('resume').catch(() => undefined)
   const o = old?.value as Resume | undefined
   if (old && o && o.courseId === e.courseId && o.conceptId === e.conceptId && o.field === e.field && o.view === e.view && o.tab === e.tab && !!o.settings === !!e.settings) return old // the same place: no write, so nothing to sync
-  const rec: MetaRec = { key: 'resume', value: { ...e, at: Date.now() }, updatedAt: syncNow() }
+  if (old && o && o.at > at && o.at <= Date.now()) return old // a later place is already saved (a time in the future is a wrong clock, and is replaced)
+  const rec: MetaRec = { key: 'resume', value: { ...e, at }, updatedAt: syncNow() }
   await db.meta.put(rec)
   return rec
 }

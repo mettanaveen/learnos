@@ -12,7 +12,7 @@ import { screenRungs, vocabOf, hookUsesUntaught, type VocabCtx } from '../src/en
 import { evalCalc } from '../src/engine/calc.ts'
 import { addMotive, answerFromLesson, checkCalc, cleanWorked, rankItems, rungDefects, rungNotes, saysValue, skillOf, type Defect } from './sealmore.ts'
 import { CAPS } from './schemas.ts'
-import { fmtNumber, gradeMcq, gradeNumber, isUndone, parseNumber, WORK_IT_OUT } from '../src/engine/grade.ts'
+import { fmtNumber, gradeMcq, gradeNumber, isUndone, numberSlip, parseNumber, WORK_IT_OUT } from '../src/engine/grade.ts'
 import { takeMarkers, copyDefects, finishSources, type Claim } from './citeseal.ts'
 import type { Source } from './find/types.ts'
 
@@ -306,7 +306,14 @@ export function sealConcept(result: any, taught?: string, seed = '', ctx: SealCt
   return result
 }
 
-export interface Graded { ok: boolean; verdict: 'correct' | 'partly' | 'incorrect'; feedback: string; afterwards: string; reference: string }
+export interface Graded { ok: boolean; verdict: 'correct' | 'partly' | 'incorrect'; feedback: string; afterwards: string; reference: string; belief?: string }
+
+// The idea that usually leads to this wrong choice. Withheld when it would point at the right one.
+function beliefOf(item: Item, choice: unknown): string {
+  const b = Number.isInteger(choice) && choice !== item.correctIndex ? str(item.optionWhy?.[choice as number]).trim() : ''
+  const tells = /\b(actually|in fact|in reality|the truth|instead of|rather than|when it|but it|correct|right answer)\b/i
+  return b && !tells.test(b) && !leaksAny(b, [item]) && !overlapsReference(b, item.referenceAnswer) && !overlapsReference(b, str(item.options?.[item.correctIndex ?? -1])) ? b : ''
+}
 
 // `check` grades free text (the model); everything else is decided here. The explanation after the answer is released only on a right
 // answer or after two misses counted here, so a learner cannot ask for it early.
@@ -319,7 +326,7 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
   else if (item.type === 'number') {
     const typed = str(answer).slice(0, 200) // a number never needs more; cut before any parsing
     verdict = parseNumber(typed) !== null && gradeNumber(item, typed) ? 'correct' : 'incorrect'
-    if (verdict !== 'correct' && isUndone(typed)) feedback = WORK_IT_OUT // an undone calculation is never credited, right value or not, so this reveals nothing
+    if (verdict !== 'correct') feedback = isUndone(typed) ? WORK_IT_OUT : numberSlip(item, typed) // an undone calculation is never credited, right value or not, so this reveals nothing
   }
   else {
     const typed = str(answer).slice(0, 800)
@@ -343,5 +350,6 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
   if (item.type === 'text' && !ok && n < 2 && feedback && overlapsReference(feedback, item.referenceAnswer)) feedback = SAFE_HINTS[1] // the grader quoted the reference before it is due
   const due = ok || n >= 2 // after a right answer or 2 misses the learner gets the full solution: the reference answer and the explanation
   const reference = !due ? '' : item.type === 'mcq' ? str(item.options?.[item.correctIndex ?? -1]) : item.type === 'number' ? `${fmtNumber(item.answerNumber as number)}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer
-  return { ok, verdict, feedback, afterwards: due ? item.afterwards : '', reference }
+  const belief = !ok && item.type === 'mcq' ? beliefOf(item, choice) : ''
+  return { ok, verdict, feedback, afterwards: due ? item.afterwards : '', reference, ...(belief ? { belief } : {}) }
 }

@@ -35,6 +35,10 @@ test('2 first lesson: wrong then right, feedback shown, sealed answer never in D
   await answer(page, 'wrong') // wrong
   await expect(page.getByText('Not quite yet.')).toBeVisible()
   await expect(page.getByText('Yes, that works.')).toHaveCount(0)
+  await expect(page.getByText('Mixes up the direction.')).toBeVisible() // the likely idea behind this choice, on the first miss
+  await page.getByRole('button', { name: 'That’s not what I thought' }).click()
+  await expect(page.getByText('Mixes up the direction.')).toHaveCount(0)
+  await expect(page.locator('ol.hints li')).toHaveCount(1) // a hint takes its place
   expect(await dom()).not.toContain('Because a larger') // a wrong try still reveals nothing
   await shot(page, 'j2-wrong')
   await answer(page, 'right') // right

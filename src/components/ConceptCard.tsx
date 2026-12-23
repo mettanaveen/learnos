@@ -77,7 +77,7 @@ interface Props {
   courseConcepts?: OutlineConcept[]
   prereqs: { id: string; title: string }[]
   onGoTo: (conceptId: string, back?: { id: string; title: string }) => void
-  asks?: Ask[] // questions the lesson writer wants answered (shown as "Check these"; the lesson is already here)
+  asks?: Ask[] // questions the lesson writer wants answered (one closed line until opened; the lesson is already here)
   assumed?: Clarification[] // what was assumed for this lesson, shown muted with a Change link
   onAnswerAsks?: (asks: Ask[], answers: Record<string, string>) => Promise<void>
   onChangeAssumption?: (c: Clarification, answer: string) => void
@@ -242,7 +242,7 @@ export default function ConceptCard(p: Props) {
   const notes = (
     <>
       <Assumptions items={p.assumed ?? []} notes={p.pack?.assumptions} onChange={p.onChangeAssumption} />
-      {p.onAnswerAsks && !!p.asks?.length && <CheckThese asks={p.asks} onAnswer={p.onAnswerAsks} />}
+      {p.onAnswerAsks && !!p.asks?.length && <CheckThese fold asks={p.asks} onAnswer={p.onAnswerAsks} />}
     </>
   )
   const rungs = useMemo(() => [...(p.pack?.rungs ?? [])].sort((a, b) => a.rung - b.rung), [p.pack])

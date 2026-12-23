@@ -6,6 +6,7 @@
 import dns from 'node:dns/promises'
 import https from 'node:https'
 import net from 'node:net'
+import { defaultTreeAdapter, html as spec, parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { UA } from '../find/cache.ts'
 
 const MAX_BYTES = 1_500_000
@@ -143,28 +144,17 @@ const get: Getter = (u, accept, signal, typeOk) => {
   })
 }
 
-const decode = (s: string) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-
-// Remove <tag ...> ... </tag> blocks with plain index searches, so unclosed tags cost nothing extra (linear, no regex backtracking).
-function dropBlocks(html: string, tag: string): string {
-  const low = html.toLowerCase()
-  let out = ''
-  let i = 0
-  for (;;) {
-    const s = low.indexOf('<' + tag, i)
-    if (s < 0) break
-    const e = low.indexOf('</' + tag, s)
-    if (e < 0) break // unclosed: keep the rest as it is
-    out += html.slice(i, s) + ' '
-    const close = low.indexOf('>', e)
-    i = close < 0 ? html.length : close + 1
-  }
-  return out + html.slice(i)
-}
-
-// Hidden text is where prompt injections live: drop elements a person cannot see (with their children) before extracting text.
-const HIDDEN = /\shidden(?=[\s=>/])|aria-hidden\s*=\s*["']?true/i
-const HIDDEN_CSS = /display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d]*[1-9])|opacity\s*:\s*0(?![.\d]*[1-9])|(?:left|top|right|text-indent|margin-left)\s*:\s*-\d{3,}|(?:width|height)\s*:\s*0(?:px|em|%)?\s*(?:;|"|'|$)|clip\s*:\s*rect\(\s*0|clip-path\s*:\s*inset\(\s*(?:100|50)%|(?:^|[\s;"'])color\s*:\s*transparent/i
+// Hidden text is where prompt injections live: elements a person cannot see are dropped with their children while the parsed tree is read.
+// Not covered: external stylesheets, scripts, anything that needs layout (covered text, tiny boxes set by a class), and in <style> anything
+// beyond display and visibility set by a plain tag, .class or #id selector (or a list of them). So .a.b, .a .b, [attr], *, :pseudo and nested
+// rules are ignored, as are @-rules other than @media all/screen and @layer. When two plain rules disagree the usual order decides
+// (!important, then id, class, tag, then the later one); a complex selector that shows the element again is not seen, so its text stays dropped.
+// A <style> beyond MAX_HTML (or MAX_NODES, below) is not seen either.
+const DROP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'iframe', 'title', // never page text
+  'datalist', 'noembed', 'noframes', 'audio', 'video', 'canvas', 'rp', 'annotation', 'annotation-xml']) // browsers do not draw what is inside these
+const FRAME = new Set(['nav', 'header', 'footer', 'aside', 'form']) // visible, but not the page's own text
+const LINE = new Set(['p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'br'])
+const HIDDEN_CSS = /display\s*:\s*none|font-size\s*:\s*0(?![.\d]*[1-9])|opacity\s*:\s*0(?![.\d]*[1-9])|(?:left|top|right|text-indent|margin-left)\s*:\s*-\d{3,}|(?:width|height)\s*:\s*0(?:px|em|%)?\s*(?:;|"|'|$)|clip\s*:\s*rect\(\s*0|clip-path\s*:\s*inset\(\s*(?:100|50)%|(?:^|[\s;"'])color\s*:\s*transparent/i
 // Text coloured like its own background (inline styles only) cannot be read either.
 const WHITE = /^(?:#f{3}(?:f{3})?|white|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\)|#f{3}f{3}f{2})$/i
 function sameColour(sty: string): boolean {
@@ -173,42 +163,155 @@ function sameColour(sty: string): boolean {
   const bg = get(/background(?:-color)?\s*:\s*([^;"']+)/i)
   return !!fg && !!bg && (fg.toLowerCase() === bg.toLowerCase() || (WHITE.test(fg) && WHITE.test(bg)))
 }
-const VOID = /^(br|hr|img|input|meta|link|source|area|base|col|embed|param|track|wbr)$/i
-function dropHidden(html: string): string {
-  const open = /<([a-z][a-z0-9]*)\b[^>]*>/gi
-  let out = ''
-  let i = 0
-  let m: RegExpExecArray | null
-  while ((m = open.exec(html))) {
-    const t = m[0]
-    const sty = decode(t.match(/style\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+)/i)?.[1] ?? '')
-    if (!HIDDEN.test(t) && !HIDDEN_CSS.test(sty) && !sameColour(sty)) continue
-    let end = m.index + t.length
-    if (!VOID.test(m[1]) && !t.endsWith('/>')) {
-      const re = new RegExp(`<(/?)${m[1]}\\b[^>]*>`, 'gi')
-      re.lastIndex = end
-      let depth = 1
-      let x: RegExpExecArray | null
-      end = html.length // unclosed: the rest is treated as hidden
-      while ((x = re.exec(html))) {
-        depth += x[1] ? -1 : 1
-        if (depth === 0) { end = x.index + x[0].length; break }
-      }
+
+// CSS made safe to cut at { } ; and commas: comments gone, strings and url() emptied, escapes resolved (an escaped sign becomes a private-use
+// character, so "\{" cannot pass for a brace; plain() turns it back), spaces collapsed.
+const CSS_NOISE = /\/\*[\s\S]*?(?:\*\/|$)|<!--|-->|"(?:[^"\\\n]|\\[\s\S])*"?|'(?:[^'\\\n]|\\[\s\S])*'?|url\((?!\s*["'])[^)]*\)?|\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi
+const cleanCss = (css: string) => css.replace(CSS_NOISE, (m, hex?: string, ch?: string) => {
+  if (m[0] !== '\\') return m[0] === '"' || m[0] === "'" ? '""' : /^u/i.test(m) ? 'url()' : ' '
+  const n = hex ? parseInt(hex, 16) : ch!.codePointAt(0)!
+  const c = n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd'
+  return n < 128 && !/[\w-]/.test(c) ? String.fromCharCode(0xe000 + n) : c
+}).replace(/\s+/g, ' ')
+const plain = (s: string) => s.replace(/[\ue000-\ue07f]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xe000))
+
+// What a set of declarations says about display and visibility. `w` is the weight: a higher or equal one replaces it.
+interface Said { v: string; w: number }
+interface Look { display?: Said; visibility?: Said }
+const VALUE = { display: /^(?:none|contents|block|flow-root|list-item|ruby|math|(?:inline-)?(?:block|flex|grid|table)|inline|table-[a-z-]+|-webkit-(?:inline-)?box|inherit|initial|unset|revert|revert-layer)$/, visibility: /^(?:visible|hidden|collapse|inherit|initial|unset|revert|revert-layer)$/ }
+const INLINE = 5e8 // a style attribute beats every selector
+const IMPORTANT = 1e9
+function say(look: Look, prop: 'display' | 'visibility', s?: Said) {
+  if (s && s.w >= (look[prop]?.w ?? 0)) look[prop] = s
+}
+function declare(look: Look, decl: string) {
+  const at = decl.indexOf(':')
+  const prop = decl.slice(0, Math.max(at, 0)).trim().toLowerCase()
+  if (prop !== 'display' && prop !== 'visibility') return
+  const [v, bang] = decl.slice(at + 1).toLowerCase().split('!', 2).map((x) => x.trim())
+  if (VALUE[prop].test(v) && (bang === undefined || bang === 'important')) say(look, prop, { v, w: bang ? IMPORTANT : 0 }) // a browser ignores a value it does not know
+}
+
+interface Rules { by: Map<string, Look>; n: number } // by '.class', '#id' or tag; n counts rules, for "the later one wins"
+const SIMPLE = /^([.#]?)((?:[\w-]|[^ -~])+)$/ // [^ -~]: any non-ASCII character, allowed in names
+const RANK: Record<string, number> = { '': 0, '.': 1e8, '#': 2e8 }
+// One pass over a stylesheet. Each open { is a frame: a group that may hold rules, or one rule with its declarations.
+function readCss(css: string, rules: Rules, fold: (s: string) => string) {
+  const stack: { group: boolean; sel: string; look: Look }[] = []
+  const close = () => {
+    const f = stack.pop()
+    if (!f || !f.sel || (!f.look.display && !f.look.visibility)) return
+    rules.n++
+    let depth = 0
+    const sel = f.sel.replace(/[()[\],]/g, (c) => (c === ',' ? (depth > 0 ? ' ' : c) : ((depth += c === '(' || c === '[' ? 1 : -1), c))) // only commas outside brackets split the list
+    for (const one of sel.split(',')) {
+      const m = SIMPLE.exec(one.trim())
+      if (!m) continue
+      const key = m[1] ? m[1] + fold(plain(m[2])) : m[2].toLowerCase()
+      if (key === 'html' || key === 'body') continue // pages hide themselves until a script runs; the reader still wants them
+      const look = rules.by.get(key) ?? {}
+      for (const p of ['display', 'visibility'] as const) { const s = f.look[p]; say(look, p, s && { v: s.v, w: s.w + RANK[m[1]] + rules.n }) }
+      rules.by.set(key, look)
     }
-    out += html.slice(i, m.index) + ' '
-    i = open.lastIndex = end
   }
-  return out + html.slice(i)
+  let from = 0
+  css = cleanCss(css)
+  for (const m of css.matchAll(/[{};]/g)) {
+    const part = css.slice(from, m.index).trim()
+    from = m.index + 1
+    const top = stack.at(-1)
+    if (m[0] === '{') {
+      const open = !top || top.group
+      const at = part[0] === '@'
+      stack.push({ group: open && at && /^@(?:media (?:only )?(?:all|screen)|layer(?: [\w.-]+)?)$/i.test(part), sel: open && !at ? part : '', look: {} })
+    } else {
+      if (top?.sel) declare(top.look, part)
+      if (m[0] === '}') close()
+    }
+  }
+  if (stack.at(-1)?.sel) declare(stack.at(-1)!.look, css.slice(from)) // the end of the sheet closes whatever is open
+  while (stack.length) close()
+}
+
+// parse5 follows the browsers' own rules, so unclosed and misnested tags land where a browser would put them. Those rules can also turn a small
+// page into millions of elements (every open <b> is repeated in each new <p>), so building stops at MAX_NODES; what was built by then is read.
+const MAX_NODES = 200_000
+class Enough extends Error {}
+function parsePage(html: string): Tree.Document {
+  let made = 0
+  let doc = defaultTreeAdapter.createDocument()
+  const treeAdapter: typeof defaultTreeAdapter = {
+    ...defaultTreeAdapter,
+    createDocument: () => (doc = defaultTreeAdapter.createDocument()),
+    createElement: (tag, ns, attrs) => { if (++made > MAX_NODES) throw new Enough(); return defaultTreeAdapter.createElement(tag, ns, attrs) },
+  }
+  try { return parse(html, { treeAdapter, sourceCodeLocationInfo: true }) } catch (e) { if (e instanceof Enough) return doc; throw e }
+}
+
+const attr = (el: Tree.Element, name: string) => el.attrs.find((a) => a.name === name)?.value
+const rawText = (el: Tree.Element) => el.childNodes.map((c) => (c.nodeName === '#text' ? (c as Tree.TextNode).value : '')).join('')
+// Loops, not recursion, here and below: a page can be nested deeper than the call stack allows. Template contents are not childNodes, so they are never visited.
+function* elements(doc: Tree.Document): Generator<Tree.Element> {
+  const todo: Tree.Node[] = [doc]
+  for (let n = todo.pop(); n; n = todo.pop()) {
+    if ('tagName' in n) yield n
+    if ('childNodes' in n) for (let i = n.childNodes.length - 1; i >= 0; i--) todo.push(n.childNodes[i])
+  }
+}
+
+// gone: dropped with everything inside. shown: visibility, which children inherit but may set again (undefined = inherit).
+interface Sight { gone: boolean; shown?: boolean }
+function sight(el: Tree.Element, rules: Rules, fold: (s: string) => string): Sight {
+  if (attr(el, 'hidden') !== undefined || attr(el, 'popover') !== undefined || attr(el, 'aria-hidden')?.trim().toLowerCase() === 'true') return { gone: true }
+  if (el.tagName === 'dialog' && attr(el, 'open') === undefined) return { gone: true }
+  const sty = cleanCss(attr(el, 'style') ?? '')
+  if (sty && (HIDDEN_CSS.test(sty) || sameColour(sty))) return { gone: true }
+  const look: Look = {}
+  const keys = [el.tagName, ...(attr(el, 'class') ?? '').split(/\s+/).map((c) => '.' + fold(c)), '#' + fold(attr(el, 'id') ?? '')]
+  if (rules.by.size) for (const k of keys) { const r = rules.by.get(k); say(look, 'display', r?.display); say(look, 'visibility', r?.visibility) }
+  if (sty) {
+    const own: Look = {}
+    for (const d of sty.split(';')) declare(own, d)
+    for (const p of ['display', 'visibility'] as const) { const s = own[p]; say(look, p, s && { v: s.v, w: s.w + INLINE }) }
+  }
+  const v = look.visibility?.v
+  return { gone: look.display?.v === 'none', shown: v === 'hidden' || v === 'collapse' ? false : v === 'visible' || v === 'initial' ? true : undefined }
 }
 
 export function mainText(htmlIn: string): { title: string; text: string } {
-  const html = htmlIn.slice(0, MAX_HTML)
-  const title = decode((html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim())
-  let h = dropHidden(html.replace(/<!--[\s\S]*?-->/g, ' '))
-  for (const t of ['script', 'style', 'noscript', 'template', 'svg', 'nav', 'header', 'footer', 'aside', 'form', 'iframe']) h = dropBlocks(h, t)
-  const a = h.search(/<(article|main)\b/i)
-  const text = decode(h.slice(a >= 0 ? a : 0).replace(/<\/(p|div|li|h[1-6]|tr|br)>/gi, '\n').replace(/<[^>]+>/g, ' ')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
-  return { title, text }
+  const doc = parsePage(htmlIn.slice(0, MAX_HTML))
+  const fold = doc.mode === 'quirks' ? (s: string) => s.toLowerCase() : (s: string) => s // without a doctype, class and id names ignore case
+  const rules: Rules = { by: new Map(), n: 0 }
+  let title: string | undefined
+  for (const el of elements(doc)) {
+    if (el.tagName === 'title' && el.namespaceURI === spec.NS.HTML) title ??= rawText(el).replace(/\s+/g, ' ').trim()
+    if (el.tagName === 'style' && el.namespaceURI !== spec.NS.MATHML && /^(?:text\/css)?$/i.test(attr(el, 'type') ?? '') && /^\s*(?:all|screen)?\s*$/i.test(attr(el, 'media') ?? '')) readCss(rawText(el), rules, fold)
+  }
+  const seen = new Map<Tree.Element['attrs'], Sight>() // copies the parser makes of one tag share its attribute list, so each list is judged once
+  let out: string[] = []
+  let started = false
+  const todo: { n: Tree.Node | string; shown: boolean }[] = [{ n: doc, shown: true }]
+  for (let t = todo.pop(); t; t = todo.pop()) {
+    const { n } = t
+    let { shown } = t
+    if (typeof n === 'string') { out.push(n); continue }
+    if (n.nodeName === '#text') { if (shown) out.push((n as Tree.TextNode).value); continue }
+    if (!('childNodes' in n)) continue
+    if ('tagName' in n) {
+      out.push(' ') // every tag parts words, inline ones too, so "10<sup>6</sup>" never reads as 106
+      // An unclosed <nav> or <form> would swallow the rest of the page, so only closed ones are left out.
+      if (DROP.has(n.tagName) || (FRAME.has(n.tagName) && n.sourceCodeLocation?.endTag)) continue
+      let s = seen.get(n.attrs)
+      if (!s) seen.set(n.attrs, (s = sight(n, rules, fold)))
+      if (s.gone) continue
+      shown = s.shown ?? shown
+      if (!started && shown && (n.tagName === 'article' || n.tagName === 'main')) { started = true; out = [] } // the page's own text starts here
+      todo.push({ n: LINE.has(n.tagName) ? '\n' : ' ', shown })
+    }
+    for (let i = n.childNodes.length - 1; i >= 0; i--) todo.push({ n: n.childNodes[i], shown })
+  }
+  const text = out.join('').replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+  return { title: title ?? '', text }
 }
 
 export async function readPage(input: string, io: Io = { lookup: (h) => dns.lookup(h, { all: true }), get }): Promise<Page> {

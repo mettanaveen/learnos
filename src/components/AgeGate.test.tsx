@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import axe from 'axe-core'
 import { useState } from 'react'
-import { AgeGate } from './Legal.tsx'
+import { AgeGate } from './AgeGate.tsx'
 
 // Mirrors the gate in App.tsx (localStorage 'learnos.age13'): the app renders only after consent.
 function Gated() {

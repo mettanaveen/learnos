@@ -4,7 +4,7 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 import Home from './components/Home.tsx'
 import Settings from './components/Settings.tsx'
-import { AgeGate } from './components/Legal.tsx'
+import { AgeGate } from './components/AgeGate.tsx'
 
 // Accessibility: axe-core over the first screens a learner meets. Serious and critical findings fail the test.
 // Disabled because jsdom has no layout engine and cannot answer them: color-contrast (needs rendered colours) and

@@ -13,4 +13,5 @@ Each account edits only its own section.
 ## Account B
 
 - Done: #35 to #42, #47, #50 to #52
-- Next, after its other work: #48, #31
+- Up for review: #48 (shelf matching) and #31 (smaller first load, and offline use of every screen). They can go in either order.
+- Next: nothing assigned in learnos

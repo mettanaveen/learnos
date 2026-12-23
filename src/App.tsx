@@ -25,7 +25,7 @@ const Stick = lazy(() => import('./components/Stick.tsx'))
 import type { Missing, Reteach, Weak } from './api.ts'
 import { getTeach, putTeach } from './db.ts'
 import { markRenewFailed, rebuildLesson, renewFailedAt, staleLesson } from './rebuild.ts'
-import ConceptCard from './components/ConceptCard.tsx'
+const ConceptCard = lazyNow(() => import('./components/ConceptCard.tsx')) // the biggest screen: fetched right after the first one shows
 const CourseView = lazy(() => import('./components/CourseView.tsx'))
 import Home from './components/Home.tsx'
 const Book = lazy(() => import('./components/Book.tsx'))
@@ -38,7 +38,8 @@ import type { Recent } from './components/Dock.tsx'
 const Setup = lazy(() => import('./components/Setup.tsx'))
 const Settings = lazy(() => import('./components/Settings.tsx'))
 import ArchiveDialog from './components/ArchiveDialog.tsx'
-import Legal, { AgeGate } from './components/Legal.tsx'
+import { AgeGate } from './components/AgeGate.tsx'
+const Legal = lazy(() => import('./components/Legal.tsx'))
 const FieldView = lazy(() => import('./components/FieldView.tsx'))
 import { setCrashView } from './crash.ts'
 import NotFound from './components/NotFound.tsx'
@@ -58,6 +59,7 @@ import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
+import { lazyNow } from './lazyNow.ts'
 
 type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
@@ -426,6 +428,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evidence, view])
 
+  // The lesson page: at once when a course or lesson is open, otherwise as soon as the first screen has had its turn.
+  const near = view.name === 'card' || view.name === 'course'
+  useEffect(() => {
+    if (near) return ConceptCard.preload()
+    if (!ready) return
+    const t = setTimeout(ConceptCard.preload, 300)
+    return () => clearTimeout(t)
+  }, [near, ready])
+
   // Background: deeper levels up to the stage ceiling, then the next concept's first level.
   useEffect(() => {
     if (view.name !== 'card') return
@@ -624,7 +635,7 @@ export default function App() {
     exists: (v) => v.name === 'mixed' || v.name === 'stick' || resolveView(v, coursesRef.current).ok,
   })
   if (showLog && debugOn()) return <Suspense fallback={loading}><DevLog /></Suspense>
-  if (showLegal) return <Legal />
+  if (showLegal) return <Suspense fallback={loading}><Legal /></Suspense>
   if (showShared) return <SharedView />
   if (lost) return <div className="shell"><main className="wrap"><NotFound onHome={() => { history.replaceState(null, '', '/'); setLost(false) }} /></main></div>
   if (!adult) return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
@@ -757,7 +768,7 @@ export default function App() {
           {lockedNow.length > 0 ? (
             <Suspense fallback={loading}><Overview course={course} conceptId={cardConcept.id} unmet={lockedNow} evidence={evidence} onEvidence={onEvidence} canTest={(id) => !lockedIds.has(id)} loadItems={(id) => loadRung0(course, id)} onGo={(id) => openConcept(course.id, id)} onCourse={() => go({ name: 'course', courseId: course.id })} /></Suspense>
           ) : !cardLoaded(initial, cardConcept.id) ? loading : (
-          <ConceptCard
+          <Suspense fallback={loading}><ConceptCard
             key={cardConcept.id}
             intent={course.intent}
             conceptId={cardConcept.id}
@@ -792,7 +803,7 @@ export default function App() {
             onRenew={() => renewConcept(course, cardConcept)}
             onHome={() => { flush(); setView({ name: 'home' }) }}
             onCourse={() => { flush(); setView({ name: 'course', courseId: course.id }) }}
-          />
+          /></Suspense>
           )}
         </>
       )}

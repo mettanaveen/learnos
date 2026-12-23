@@ -243,6 +243,9 @@ export function sendPatch(): void {
 }
 
 // Save about a second after each change, and whenever the page is hidden or closed. Coming back to the page checks for newer progress from the other device.
+// A change outside the database (a report, the name) is saved like any other; without this the next copy from another device would take its place.
+let outside = () => {}
+export const changedOutside = () => outside()
 export function startAutosave(): () => void {
   if (HOSTED) return () => {}
   let t: number | undefined
@@ -250,12 +253,14 @@ export function startAutosave(): () => void {
   const now = () => { window.clearTimeout(t); if (isDirty()) { sendPatch(); void saveToDisk() } }
   const hide = () => { if (document.visibilityState === 'hidden') now() }
   Dexie.on('storagemutated', later)
+  outside = later
   const show = () => { if (document.visibilityState === 'visible') void syncNow() }
   document.addEventListener('visibilitychange', hide)
   document.addEventListener('visibilitychange', show)
   window.addEventListener('pagehide', now)
   if (isDirty()) later() // changes from an earlier visit that never reached the computer
   return () => {
+    outside = () => {}
     window.clearTimeout(t)
     Dexie.on('storagemutated').unsubscribe(later)
     document.removeEventListener('visibilitychange', hide)

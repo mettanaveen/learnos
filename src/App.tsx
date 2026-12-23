@@ -47,7 +47,7 @@ import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
 import { useNav } from './nav.ts'
 const You = lazy(() => import('./components/You.tsx'))
-import { notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
+import { changedOutside, notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
 import { EXAM_DATE_ASK_ID } from './engine/intakeasks.ts'
 import { parseDate } from './engine/intake.ts'
 import { mergeGrounding, wantsBookAsk, bookAsk, BOOK_ASK_ID, groundedOf } from './engine/grounding.ts'
@@ -125,7 +125,9 @@ function Main() {
   const [name, setName] = useState(() => localStorage.getItem('learnos.name') ?? '')
   const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { return JSON.parse(localStorage.getItem('learnos.recent') ?? '[]') } catch { return [] } })
   useEffect(() => {
+    if ((localStorage.getItem('learnos.name') ?? '') === name) return
     localStorage.setItem('learnos.name', name)
+    changedOutside()
   }, [name])
   useEffect(() => {
     // where we have been, for Recents (Back is in nav.ts)

@@ -25,7 +25,8 @@ function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean):
   from.forEach((t, i) => {
     if (out.some((x) => x.id === t.id) || !wanted(t)) return
     const before = from.slice(0, i).reverse().find((x) => out.some((y) => y.id === x.id))
-    const pos = before ? out.findIndex((x) => x.id === before.id) + 1 : out.length
+    let pos = before ? out.findIndex((x) => x.id === before.id) + 1 : out.length
+    while (out[pos] && out[pos].id < t.id && !from.some((x) => x.id === out[pos].id)) pos++ // added at the same place in both: the same order on every device
     const prereqs = list(t.prereqs).filter((p) => out.slice(0, pos).some((x) => x.id === p))
     out.splice(pos, 0, { ...t, prereqs: prereqs.length || !pos ? prereqs : [out[pos - 1].id] })
   })
@@ -65,14 +66,18 @@ export function mergeCourse(a: Rec, b: Rec, win: Rec, cap: (t: number) => number
   return out
 }
 
-// An edit that had to wait (the browser refused it at `at`), while the course was changed again elsewhere: each field takes the later change, and lists keep what both added.
-export function applyLate<C extends Rec>(stored: C, base: C, next: C, at: number): C {
+// An edit stored perhaps only now, because the browser refused it at first; `when` holds the time each field was changed. If the course was changed again elsewhere meanwhile: each field takes the later change, and lists keep what both added.
+export function applyLate<C extends Rec>(stored: C, base: C, next: C, when: Record<string, number>, now: number): C {
   const over = applyEdit(stored, base, next) as Rec, under = applyEdit(next, base, stored) as Rec, out: Rec = { ...over }
-  for (const f of Object.keys({ ...over, ...under })) if (f !== 'at' && f !== 'updatedAt' && timeOf(stored, f) > at) setOr(out, f, under[f])
+  for (const f of Object.keys({ ...over, ...under })) if (f !== 'at' && f !== 'updatedAt' && timeOf(stored, f) > (when[f] ?? now) && timeOf(stored, f) <= now) setOr(out, f, under[f])
   const changed = Object.keys({ ...stored, ...out }).filter((f) => JSON.stringify(out[f]) !== JSON.stringify(stored[f]))
-  const stamp = stampEdit(changed, stored, at)
-  return (stamp ? { ...out, updatedAt: Math.max(stampOf(stored), at), at: Object.fromEntries(Object.entries(stamp.at).map(([f, t]) => [f, Math.max(t, timeOf(stored, f))])) } : out) as C
+  const stamp = stampEdit(changed, stored, now)
+  if (!stamp) return out as C
+  const at = Object.fromEntries(Object.keys(stamp.at).map((f) => [f, changed.includes(f) ? Math.max(when[f] ?? now, timeOf(stored, f)) : stamp.at[f]]))
+  return { ...out, updatedAt: Math.max(stampOf(stored), ...Object.values(at)), at } as Rec as C
 }
+// The fields `next` changed, all at `now`.
+export const changedNow = (base: Rec, next: Rec, now: number): Record<string, number> => Object.fromEntries(Object.keys({ ...base, ...next }).filter((f) => JSON.stringify(base[f]) !== JSON.stringify(next[f])).map((f) => [f, now]))
 
 // `next` was made from `base`, but `stored` may have changed since (another tab): only the difference between the two is written.
 export function applyEdit<C extends Rec>(stored: C, base: C, next: C): C {
@@ -87,6 +92,7 @@ export function applyEdit<C extends Rec>(stored: C, base: C, next: C): C {
     else if (f === 'clarifications' || f === 'pendingAsks') {
       const known = new Set([...list(base[f]), ...list(next[f])].map(askKey))
       const all = [...list(next[f]), ...list(stored[f]).filter((x) => !known.has(askKey(x)))]
+      if (f === 'clarifications') all.sort((x, y) => (x.at ?? 0) - (y.at ?? 0)) // the order mergeCourse gives them
       setOr(out, f, all.length ? all : undefined)
     } else setOr(out, f, next[f])
   }

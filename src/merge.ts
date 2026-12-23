@@ -13,6 +13,7 @@ import { mergeProject } from './projects.ts'
 import { mergeTeach } from './engine/teachlog.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
+const REPORTS = 'learnos.reports'
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
 export { stampOf }
 export const SKEW_MS = 5 * 60_000 // a stamp later than now + this is a wrong clock: it counts as now + this
@@ -23,7 +24,7 @@ const newer = (a: Rec, b: Rec, now = syncNow()) => (cap(stampOf(b), now) > cap(s
 
 function mergeMeta(a: Rec, b: Rec, now: number): Rec {
   const k = String(a.key)
-  if (UNION_FLAGS.some((p) => k.startsWith(p))) return a.value ? a : b
+  if (UNION_FLAGS.some((p) => k.startsWith(p))) return a.value && b.value ? newer(a, b, now) : a.value ? a : b
   if (k.startsWith('tried:') && Array.isArray(a.value) && Array.isArray(b.value)) return { ...newer(a, b, now), value: [...new Set([...a.value, ...b.value])].sort() }
   if (k.startsWith('teach:')) { const w = newer(a, b, now); return { ...w, value: mergeTeach(w.value, (w === a ? b : a).value) } }
   if (k.startsWith('exam:')) return { ...newer(a, b, now), value: mergeExam(a.value, b.value) } // results from both devices count
@@ -117,6 +118,8 @@ export function mergeBackups<B extends Backup>(mine: B, disk: B, now = syncNow()
   applyTombstones(tables, now)
   const gone = new Set((tables.tombstones as unknown as Tombstone[]).filter((t) => t.kind === 'course').map((t) => t.id))
   const local: Record<string, string> = { ...disk.local, ...mine.local }
+  const reports = [mine, disk].flatMap((b) => { try { const l = JSON.parse(b.local[REPORTS] ?? '[]'); return Array.isArray(l) ? (l as Rec[]).filter((r) => r?.id) : [] } catch { return [] } }) // typed by the learner: those of both devices stay
+  if (reports.length) local[REPORTS] = JSON.stringify([...new Map(reports.map((r) => [r.id, r])).values()].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).slice(-200))
   if (gone.size) { // settings of a deleted course (its own keys, its recent-list entries) stay deleted
     for (const k of Object.keys(local)) { const m = /^learnos\.course:([^:]+)(:|$)/.exec(k); if (m && gone.has(m[1])) delete local[k] }
     try { const r = JSON.parse(local['learnos.recent'] ?? 'null'); if (Array.isArray(r)) local['learnos.recent'] = JSON.stringify(r.filter((e) => !gone.has(e?.courseId))) } catch { /* not a list: leave it */ }

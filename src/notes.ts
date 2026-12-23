@@ -6,7 +6,6 @@ import type { CardState, Stroke } from './types.ts'
 
 export type Versions = Record<string, number>
 type Ink = Record<string, Stroke[]>
-type Kept = Pick<CardState, 'note' | 'noteV' | 'ink' | 'inkV'>
 const KEEP = 40 // windows remembered per text; forgetting the oldest can only keep a text twice, never lose one
 const thisWindow = Math.random().toString(36).slice(2, 10)
 
@@ -30,54 +29,59 @@ export function edited(v: Versions | undefined, before: string | Ink, by = thisW
   return Object.fromEntries(Object.entries(next).sort((a, b) => b[1] - a[1]).slice(0, KEEP))
 }
 
+// Texts written side by side are shown one after the other, and each keeps its own versions, so going on with one of them replaces that one only. An edit of the whole makes it one text again.
+export type Part = { t: string; v: Versions }
+export interface Text { t: string; v?: unknown; parts?: unknown }
 const holds = (big: string, small: string) => big.startsWith(small) || `\n${big}\n`.includes(`\n${small}\n`)
-const joinNotes = (first: string, second: string) => (holds(first, second) ? first : holds(second, first) ? second : `${first}\n\n${second}`)
+const whole = (parts: Part[]) => parts.filter((p) => !parts.some((q) => q !== p && holds(q.t, p.t))).map((p) => p.t).join('\n\n') // a text that another one already holds is not shown twice
+const partsOf = (x: Text): Part[] => {
+  const own = Array.isArray(x.parts) ? (x.parts.filter((p) => isRec(p) && typeof p.t === 'string' && isRec(p.v)) as Part[]) : []
+  return own.length && whole(own) === x.t ? own : blank(x.t) ? [] : [{ t: x.t, v: versionsOf(x.t, x.v) }]
+}
+const samePart = (p: Part, q: Part) => p.t === q.t && covers(p.v, q.v) && covers(q.v, p.v)
+export function mergeText(a: Text, b: Text): { t: string; v: Versions; parts?: Part[] } {
+  const va = versionsOf(a.t, a.v), vb = versionsOf(b.t, b.v), pa = partsOf(a), pb = partsOf(b)
+  const left = (from: Part[], other: Part[], seen: Versions) => from.filter((p) => other.some((q) => samePart(p, q)) || !covers(seen, p.v))
+  const all = [...left(pa, pb, vb), ...left(pb, pa, va)].sort((p, q) => last(p.v) - last(q.v) || (p.t < q.t ? -1 : p.t > q.t ? 1 : 0))
+  const parts: Part[] = []
+  for (const p of all) { const same = parts.find((q) => q.t === p.t); if (same) same.v = union(same.v, p.v); else parts.push({ ...p }) }
+  const v = union(va, vb)
+  return { t: whole(parts), v, ...(parts.length > 1 || (parts.length && !covers(parts[0].v, v)) ? { parts } : {}) }
+}
 const joinInk = (first: Ink, second: Ink): Ink => {
   const out = { ...first }
   for (const [q, strokes] of Object.entries(second)) { const have = new Set((out[q] ?? []).map((s) => JSON.stringify(s))); out[q] = [...(out[q] ?? []), ...strokes.filter((s) => !have.has(JSON.stringify(s)))] }
   return out
 }
-function pick<T extends string | Ink>(a: T, av: unknown, b: T, bv: unknown, join: (first: T, second: T) => T, keepWritten: boolean): { value: T; v: Versions } {
+export function mergeInk(a: Ink, av: unknown, b: Ink, bv: unknown): { value: Ink; v: Versions } {
   const va = versionsOf(a, av), vb = versionsOf(b, bv), v = union(va, vb)
-  if (keepWritten && blank(a) !== blank(b)) return { value: blank(a) ? b : a, v }
   if (covers(va, vb) && !covers(vb, va)) return { value: a, v }
   if (covers(vb, va) && !covers(va, vb)) return { value: b, v }
   if (blank(a) || blank(b)) return { value: blank(a) ? b : a, v }
   const aFirst = last(va) - last(vb) || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1) // the same order on every device
-  return { value: JSON.stringify(a) === JSON.stringify(b) ? a : aFirst < 0 ? join(a, b) : join(b, a), v }
+  return { value: JSON.stringify(a) === JSON.stringify(b) ? a : aFirst < 0 ? joinInk(a, b) : joinInk(b, a), v }
 }
-export const mergeText = (a: string, av: unknown, b: string, bv: unknown) => pick(a, av, b, bv, joinNotes, false)
-export const mergeInk = (a: Ink, av: unknown, b: Ink, bv: unknown) => pick(a, av, b, bv, joinInk, false)
-function combine(win: Kept, lose: Kept, keepWritten: boolean): Kept {
-  const n = pick(noteOf(win.note), win.noteV, noteOf(lose.note), lose.noteV, joinNotes, keepWritten)
-  const i = pick(inkOf(win.ink), win.inkV, inkOf(lose.ink), lose.inkV, joinInk, false)
-  return { ...(blank(n.value) && win.note === undefined ? {} : { note: n.value }), ...(Object.keys(n.v).length ? { noteV: n.v } : {}), ...(blank(i.value) && win.ink === undefined ? {} : { ink: i.value }), ...(Object.keys(i.v).length ? { inkV: i.v } : {}) }
+// `win` with the notes and drawings of both.
+function combine(win: CardState, lose: CardState): CardState {
+  const n = mergeText({ t: noteOf(win.note), v: win.noteV, parts: win.noteParts }, { t: noteOf(lose.note), v: lose.noteV, parts: lose.noteParts })
+  const i = mergeInk(inkOf(win.ink), win.inkV, inkOf(lose.ink), lose.inkV)
+  const { noteParts: _old, ...out } = win
+  return { ...out, ...(blank(n.t) && win.note === undefined ? {} : { note: n.t }), ...(Object.keys(n.v).length ? { noteV: n.v } : {}), ...(n.parts ? { noteParts: n.parts } : {}), ...(blank(i.value) && win.ink === undefined ? {} : { ink: i.value }), ...(Object.keys(i.v).length ? { inkV: i.v } : {}) }
 }
 
 // This window saves a lesson that another window of this browser may have saved since: the place is this window's, notes and drawings follow their versions.
-// `before` is the note this window saved last. When both texts were kept, it stands in the stored note as a part of its own, and only that part is replaced.
-export function foldNotes(mine: CardState, stored: CardState, before = ''): CardState {
-  const out = { ...mine, ...combine(mine, stored, false) }
-  const note = foldText(noteOf(mine.note), mine.noteV, noteOf(stored.note), stored.noteV, before)
-  if (note !== noteOf(out.note)) out.note = note
-  return out
-}
-export function foldText(now: string, nowV: unknown, stored: string, storedV: unknown, before = ''): string {
-  const out = mergeText(now, nowV, stored, storedV).value, part = `\n\n${before}\n\n`, all = `\n\n${stored}\n\n`
-  if (before.trim() && out !== now && all.includes(part) && !covers(versionsOf(stored, storedV), versionsOf(now, nowV))) return all.replace(part, () => (now.trim() ? `\n\n${now}\n\n` : '\n\n')).slice(2, -2)
-  return out
-}
+export const foldNotes = (mine: CardState, stored: CardState): CardState => combine(mine, stored)
 // A save that had to wait, while the lesson was saved again elsewhere: the later place stays, this one gives its notes and drawings, and a draft where there is none.
-export function foldLate(mine: CardState, stored: CardState, before = ''): CardState {
-  const { note, noteV, ink, inkV } = foldNotes(mine, stored, before)
-  return { ...(mergeStates(stored, mine) as CardState), ...(note === undefined ? {} : { note }), ...(noteV ? { noteV } : {}), ...(ink ? { ink } : {}), ...(inkV ? { inkV } : {}) }
-}
+export const foldLate = (mine: CardState, stored: CardState): CardState => combine(mergeDrafts(stored, mine) as unknown as CardState, mine)
 
-// The same lesson saved on two devices: the newer row gives the place. Between devices a written note is never replaced by an empty one, and a draft stays
+// The same lesson saved on two devices: the newer row gives the place. A note that was never written replaces nothing; one that was emptied replaces only the text it was made from. A draft stays
 // while the newer row is at the same question with nothing written there.
 export function mergeStates(win: unknown, lose: unknown): unknown {
   if (!isRec(win) || !isRec(lose)) return win
-  const out = { ...win, ...combine(win, lose, true) } as Record<string, any>
+  return combine(mergeDrafts(win, lose) as unknown as CardState, lose as unknown as CardState)
+}
+function mergeDrafts(win: Record<string, any>, lose: Record<string, any>) {
+  const out = { ...win }
   if (win.rung === lose.rung) {
     if (typeof lose.guess === 'string' && lose.guess.trim() && win.guess === '') out.guess = lose.guess
     if (typeof lose.answerDraft === 'string' && lose.answerDraft.trim() && win.answerDraft === '' && win.idx === lose.idx && !win.result) out.answerDraft = lose.answerDraft

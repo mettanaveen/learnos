@@ -4,10 +4,10 @@ import { conceptCleared } from './engine/depth.ts'
 import { mergeTeach, parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
 import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
-import { foldLate, foldNotes, foldText } from './notes.ts'
-import { applyEdit, applyLate, stampEdit, stampOf } from './courses.ts'
+import { foldLate, foldNotes } from './notes.ts'
+import { applyEdit, applyLate, changedNow, stampEdit } from './courses.ts'
 import { mergePack, type PackRow } from './packs.ts'
-import { mergeProject, PROJECT_TEXTS } from './projects.ts'
+import { mergeProject } from './projects.ts'
 import { dropUnsaved, keepTrying, unsaved } from './saving.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
@@ -49,7 +49,12 @@ db.version(3).stores({}).upgrade((tx) => tx.table('courses').toCollection().modi
 let stamping = true
 const stampOn = (t: 'courses' | 'meta') => {
   db.table(t).hook('creating', (_k, obj: { updatedAt?: number }) => { if (stamping && obj.updatedAt === undefined) obj.updatedAt = syncNow() })
-  db.table(t).hook('updating', (mods: object, _k, old: object) => (!stamping || Object.keys(mods).some((f) => f === 'updatedAt' || (t === 'courses' && /^at(\.|$)/.test(f))) ? undefined : t === 'courses' ? stampEdit(Object.keys(mods), old, syncNow()) : { updatedAt: syncNow() }))
+  // Dexie lists what differs between the two rows: a field that is missing now as undefined (a row put without its old stamp still needs one), and every list, also one with the same content.
+  db.table(t).hook('updating', (mods: object, _k, old: object) => {
+    const real = Object.entries(mods).filter(([f, v]) => v !== undefined || !/^(updatedAt|at)$/.test(f)).filter(([f, v]) => JSON.stringify(Dexie.getByKeyPath(old, f)) !== JSON.stringify(v)).map(([f]) => f)
+    if (!stamping || real.some((f) => f === 'updatedAt' || (t === 'courses' && /^at(\.|$)/.test(f)))) return undefined
+    return t === 'courses' ? stampEdit(real, old, syncNow()) : { updatedAt: syncNow() }
+  })
 }
 stampOn('courses')
 stampOn('meta')
@@ -141,7 +146,7 @@ export async function importAll(json: unknown, opts: { keepStamps?: boolean; mer
       b.tables.meta = b.tables.meta.filter((r) => !localOnly(r))
       for (const t of TABLES) {
         await db.table(t).clear()
-        await db.table(t).bulkAdd(!opts.keepStamps && STAMPED.includes(t) ? b.tables[t].map((r) => ({ ...r, updatedAt: now })) : b.tables[t])
+        await db.table(t).bulkAdd(!opts.keepStamps && STAMPED.includes(t) ? b.tables[t].map(({ at: _at, ...r }) => ({ ...r, updatedAt: now })) : b.tables[t]) // `at`, the times of single fields, is older than the restore
       }
       if (own.length) await db.table('meta').bulkAdd(own)
     })
@@ -222,7 +227,6 @@ export function courseMetaKeys(keys: string[], courseId: string, conceptIds: str
 }
 
 export async function deleteCourse(id: string): Promise<void> {
-  dropUnsaved((k) => courseIdOf(k.slice(k.indexOf(':') + 1)) === id)
   await db.transaction('rw', [db.courses, db.evidence, db.packs, db.progress, db.projects, db.meta, db.tombstones], async () => {
     await db.tombstones.put({ kind: 'course', id, deletedAt: syncNow() })
     const c = await db.courses.get(id)
@@ -240,6 +244,7 @@ export async function deleteCourse(id: string): Promise<void> {
     if (cur?.courseId === id) await db.meta.delete('cursor')
     await db.courses.delete(id)
   })
+  dropUnsaved((k) => courseIdOf(k.slice(k.indexOf(':') + 1)) === id)
   try {
     const { remove, recent } = scrubLocal(Object.keys(localStorage), localStorage.getItem('learnos.recent'), id)
     remove.forEach((k) => localStorage.removeItem(k))
@@ -248,18 +253,19 @@ export async function deleteCourse(id: string): Promise<void> {
 }
 // `base` is the course `c` was made from: only the difference is written, so what another tab added meanwhile stays. Returns the course as it is stored now,
 // or nothing when it was deleted meanwhile. updatedAt is stamped by the courses hook.
-// `at`: when the edit was made, if it had to wait: a later change of the same field stays.
-export const putCourse = (c: Course, base?: Course, at?: number): Promise<Course | undefined> => db.transaction('rw', db.courses, db.tombstones, async () => {
+// `when`: the time each field was changed; a later change of the same field stays.
+export const putCourse = (c: Course, base?: Course, when?: Record<string, number>): Promise<Course | undefined> => db.transaction('rw', db.courses, db.tombstones, async () => {
   const old = await db.courses.get(c.id)
   if (!old && base && (await db.tombstones.get(['course', c.id]))) return undefined
-  const next: Course = old ? (base ? (at !== undefined && laterSave(stampOf(old), at) ? applyLate(old, base, c, at) : applyEdit(old, base, c)) : { ...c, updatedAt: old.updatedAt, at: old.at }) : { ...c }
+  const next: Course = old ? (base ? (when ? applyLate(old, base, c, when, syncNow()) : applyEdit(old, base, c)) : { ...c, updatedAt: old.updatedAt, at: old.at }) : { ...c }
   await db.courses.put(next)
   return next
 })
 // Never rejects: a refused edit is shown and tried again. An edit made meanwhile goes along, so it is counted from the last course that was stored.
 export const saveCourse = (next: Course, from: Course, saved: (c: Course) => void) => {
-  const key = `course:${next.id}`, base = unsaved<{ base: Course }>(key)?.base ?? from, at = syncNow()
-  return keepTrying(key, { base }, async () => { const c = await putCourse(next, base, at); if (c) saved(c) })
+  const key = `course:${next.id}`, waiting = unsaved<{ base: Course; when: Record<string, number> }>(key), base = waiting?.base ?? from
+  const when = { ...waiting?.when, ...changedNow(from, next, syncNow()) }
+  return keepTrying(key, { base, when }, async () => { const c = await putCourse(next, base, when); if (c) saved(c) })
 }
 export const touchCourse = (id: string, conceptId?: string) =>
   db.courses.update(id, { lastActiveAt: Date.now(), ...(conceptId ? { lastConceptId: conceptId } : {}) })
@@ -363,17 +369,16 @@ export const replacePack = (pack: ConceptPack, rungs: number[], at = syncNow()):
 export async function getProgress(conceptId: string): Promise<CardState | null> {
   return unsaved<CardState>(`progress:${conceptId}`) ?? (await db.progress.get(conceptId))?.state ?? null
 }
-const sent = new Map<string, string>() // the text this window saved last, per lesson and per text of a project
 export const putProgress = (conceptId: string, state: CardState, at = syncNow()): Promise<ProgressRec> => {
   const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: at }
   return db.transaction('rw', [db.progress, db.tombstones], async () => {
     const old = await db.progress.get(conceptId)
     if (!old && (await goneSince(conceptId, at))) return rec
-    if (old && laterSave(old.updatedAt, at)) { rec.state = foldLate(state, old.state, sent.get(conceptId)); rec.updatedAt = old.updatedAt } // refused at first, and the learner went on in another tab: that place stays
-    else if (old) rec.state = foldNotes(state, old.state, sent.get(conceptId)) // another tab may have written a note this one has not seen
+    if (old && laterSave(old.updatedAt, at)) { rec.state = foldLate(state, old.state); rec.updatedAt = old.updatedAt } // refused at first, and the learner went on in another tab: that place stays
+    else if (old) rec.state = foldNotes(state, old.state) // another tab may have written a note this one has not seen
     await db.progress.put(rec)
     return rec
-  }).then((r) => { sent.set(conceptId, state.note ?? ''); return r })
+  })
 }
 // Never rejects: a refused save is shown and tried again with the time it was written at, and getProgress gives this state meanwhile.
 export const saveProgress = (conceptId: string, state: CardState, saved: (rec: ProgressRec) => void) => {
@@ -418,12 +423,10 @@ export async function getCourseProgress(courseId: string): Promise<Record<string
 
 export const listProjects = (courseId: string) => db.projects.where('courseId').equals(courseId).reverse().sortBy('updatedAt')
 // What another tab changed in this project meanwhile stays (see projects.ts).
-export const putProject = (p: Project): Promise<void> => db.transaction('rw', db.projects, async () => {
+export const putProject = (p: Project): Promise<string> => db.transaction('rw', db.projects, async () => {
   const old = await db.projects.get(p.id)
-  const next = old ? (mergeProject(p, old, laterSave(old.updatedAt, p.updatedAt) ? old : p) as Project) : { ...p, updatedAt: syncNow() }
-  if (old) for (const f of PROJECT_TEXTS) if (next[f] !== undefined) next[f] = foldText(p[f] ?? '', p.v?.[f], old[f] ?? '', old.v?.[f], sent.get(`${p.id}.${f}`))
-  await db.projects.put(next)
-}).then(() => { for (const f of PROJECT_TEXTS) sent.set(`${p.id}.${f}`, p[f] ?? '') })
+  return db.projects.put(old ? (mergeProject(p, old, laterSave(old.updatedAt, p.updatedAt) ? old : p) as Project) : { ...p, updatedAt: syncNow() })
+})
 export const deleteProject = (id: string) => db.transaction('rw', [db.projects, db.tombstones], async () => {
   await db.tombstones.put({ kind: 'project', id, deletedAt: syncNow() })
   await db.projects.delete(id)
@@ -438,7 +441,7 @@ export const setIdeas = (courseId: string, ideas: Idea[]) => db.meta.put({ key: 
 const takeOld = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
 const dropOld = (key: string) => { try { localStorage.removeItem(key) } catch { /* no localStorage */ } }
 const changeExam = (courseId: string, change: (log: ExamLog) => ExamLog, stamp?: (marks: Mark[]) => number): Promise<Mark[]> => db.transaction('rw', db.meta, async () => {
-  const next = change(parseExam((await db.meta.get(`exam:${courseId}`))?.value))
+  const next = parseExam(change(parseExam((await db.meta.get(`exam:${courseId}`))?.value)))
   await db.meta.put({ key: `exam:${courseId}`, value: next, ...(stamp ? { updatedAt: stamp(next.marks) } : {}) })
   return next.marks
 })

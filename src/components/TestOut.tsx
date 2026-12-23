@@ -1,3 +1,4 @@
+import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 import { useEffect, useId, useState } from 'react'
 import type { Evidence, Item } from '../types.ts'
@@ -88,6 +89,7 @@ export default function TestOut({ conceptId, title, evidence, loadItems, onEvide
   return (
     <div className="testout">
       <p className="muted small">Question {i + 1} of {items.length}. No hints here, and the first answer counts.</p>
+      {item.figure && <Figure key={item.id} figure={item.figure} stems={[item.prompt]} />}
       <p><MathText text={item.prompt} /></p>
       {item.type === 'mcq' && (
         <fieldset><legend className="sr">Choose one</legend>

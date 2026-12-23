@@ -54,3 +54,16 @@ it('a grading failure keeps the answer and records nothing', async () => {
   await waitFor(() => expect(screen.getByText('Offline')).toBeTruthy())
   expect(onEvidence).not.toHaveBeenCalled(); expect((screen.getByLabelText('A') as HTMLInputElement).checked).toBe(true)
 })
+it('a retired question is not offered again: the next saved one, then a new one', async () => {
+  m.items = [item('r1', 'Retired one'), item('r2', 'Retired two')]
+  m.grade.mockRejectedValue(Object.assign(new Error('expired'), { code: 'KEY_GONE' }))
+  m.made.mockResolvedValue({ rungs: [{ rung: 1, items: [item('n', 'Written now')] }] })
+  const { onEvidence } = go()
+  const answer = async (prompt: string) => { await screen.findByText(prompt); fireEvent.click(screen.getByLabelText('A')); fireEvent.click(screen.getByText('Check')) }
+  const first = (await screen.findByText(/^Retired (one|two)$/)).textContent!
+  await answer(first)
+  await answer(first === 'Retired one' ? 'Retired two' : 'Retired one')
+  await screen.findByText('Written now')
+  expect(m.made.mock.calls[0][5]).toEqual(expect.arrayContaining(['Retired one', 'Retired two'])) // still told not to repeat them
+  expect(onEvidence).not.toHaveBeenCalled()
+})

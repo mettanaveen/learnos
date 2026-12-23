@@ -2,8 +2,9 @@
 import type { ConceptPack, Course } from '../types.ts'
 import { listPacks } from '../db.ts'
 
-// Errors that mean the key itself is out of room: carrying on would only fail again.
-const LIMIT = new Set(['RATE', 'RATE_LIMIT', 'DAILY_CAP', 'TOKEN_LIMIT', 'NO_KEY', 'NO_MODEL', 'RETRY'])
+// Errors that every further lesson would meet too: a passing limit, then those whose own message says what to do.
+const LIMIT = new Set(['RATE', 'RATE_LIMIT', 'RETRY'])
+const STOP = new Set(['QUOTA', 'KEY_REFUSED', 'NO_CREDIT', 'DAILY_CAP', 'TOKEN_LIMIT', 'COST_CAP', 'NO_KEY', 'NO_MODEL', 'OFFLINE', 'UNREACHABLE'])
 
 // Before p24 the app could overwrite a right worked answer with a wrong one; the original text is gone, so only a refresh repairs it.
 const oldWorked = (p: ConceptPack) => !(Number(/^p(\d+)$/.exec(p.meta?.promptVersion ?? '')?.[1]) >= 24) && p.rungs?.some((r) => r.worked?.some((w) => w.calc))
@@ -40,6 +41,7 @@ export default function RebuildCourse({ course, rebuildOne, repair }: { course: 
       try { await rebuildOne(k.id); done++ } catch (e: any) {
         bad.push(k.title)
         if (LIMIT.has(e?.code)) { end = `Your AI key hit its limit. Try again later; ${done} of ${list.length} done.`; break }
+        if (STOP.has(e?.code)) { end = `${e.message} ${done} of ${list.length} done.`; break }
       }
       i++
     }

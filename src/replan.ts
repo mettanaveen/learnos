@@ -22,7 +22,7 @@ export async function replanCourse(course: Course, evidence: Evidence[], q: stri
   const { passed, started } = await courseProgress(course, evidence)
   const status = (id: string) => (passed.has(id) ? 'passed' : started(id) ? 'started' : 'new') as 'passed' | 'started' | 'new'
   const answers = { ...answersOf(course.clarifications, 'outline'), ...(o.answers ?? {}) } // the learner's earlier answers go with every re-plan
-  const out = await getOutline(q, course.depth, undefined, course.concepts.map((k) => ({ id: k.id, title: k.title, status: status(k.id) })), { courseId: course.id, ...(course.syllabus ? { syllabus: toWire(course.syllabus) } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
+  const out = await getOutline(q, course.depth, undefined, course.concepts.map((k) => ({ id: k.id, title: k.title, status: status(k.id) })), { courseId: course.id, stage: course.intent?.stage, ...(course.syllabus ? { syllabus: toWire(course.syllabus) } : {}), ...(Object.keys(answers).length ? { answers } : {}) })
   if (o.cancelled?.()) return { cancelled: true } // cancelled meanwhile: change nothing
   if (out.ok === false) return { error: out.clarify || 'Say a little more about what you want to learn.' }
   const { concepts } = remapOutline(course.concepts, out.concepts, { courseId: course.id, isPassed: (id) => passed.has(id) || started(id) }) // started work stays visible too

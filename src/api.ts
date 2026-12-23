@@ -9,6 +9,7 @@ import { drillIsOwn } from './engine/drillown.ts'
 import { parseExplainBack, clipWords, type ExplainBack } from './engine/explainback.ts'
 import type { VarRange } from './engine/calc.ts'
 import type { Profile } from './engine/profile.ts'
+import { STAGE_NAME, stageOf } from './engine/levels.ts'
 import { validTag } from './engine/errortags.ts'
 import { LINK_KINDS, type ConceptLink, type EarlierLink } from './types.ts'
 import { loadLearned } from './profile.ts'
@@ -77,13 +78,6 @@ const T = 12000 // safety cap per teaching text field; real lessons are never cu
 const tx = (v: unknown) => str(v).slice(0, T)
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x)).filter(Boolean) : typeof v === 'string' && v ? [v] : [])
 
-const STAGES: Stage[] = ['primary', 'middle', 'high', 'undergrad', 'postgrad', 'professional']
-// Only the model's own stage counts; the app never guesses the learner's level.
-export function normalizeStage(v: unknown): Stage | null {
-  const s = str(v).toLowerCase().replace(/[^a-z]/g, '')
-  return STAGES.find((x) => s === x) ?? null
-}
-
 // Notes from earlier courses, sent only when there are some and the switch is on; the key is omitted otherwise.
 const learnedBody = async (t: LearnedTarget) => { const learned = await loadLearned(t); return learned.length ? { learned } : {} }
 const ctl = (s: string, n: number) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').trim().slice(0, n)
@@ -108,12 +102,15 @@ export function cleanAsks(v: unknown, step: Ask['step'] = 'outline'): Ask[] {
   }
   return out
 }
-export interface OutlineOpts { courseId?: string; syllabus?: WireSyllabus; answers?: Record<string, string>; confirmed?: string[] }
+export interface OutlineOpts { courseId?: string; syllabus?: WireSyllabus; answers?: Record<string, string>; confirmed?: string[]
+  held?: unknown // a plan that came back without a level (Outline.held): used instead of a new request
+  stage?: Stage // the level the learner chose or the course already has; counts only when the plan names none
+}
 export async function getOutline(query: string, depth?: string, material?: string, previous?: { id: string; title: string; status?: string }[], opts?: OutlineOpts): Promise<Outline> {
   const prev = previous?.slice(0, 64).map((p) => ({ id: p.id, title: p.title.slice(0, 200), status: p.status }))
   const sent = new Set(prev?.map((p) => p.id))
   const hasAnswers = !!opts?.answers && Object.keys(opts.answers).length > 0
-  const o = await post<any>('outline', { query, depth: depth || 'auto', ...(material ? { material } : {}), ...(prev ? { previous: prev } : {}), ...(opts?.syllabus ? { syllabus: opts.syllabus } : {}), ...(hasAnswers ? { answers: opts!.answers } : {}), ...(await learnedBody({ query })) })
+  const o = opts?.held as any ?? await post<any>('outline', { query, depth: depth || 'auto', ...(material ? { material } : {}), ...(prev ? { previous: prev } : {}), ...(opts?.syllabus ? { syllabus: opts.syllabus } : {}), ...(hasAnswers ? { answers: opts!.answers } : {}), ...(await learnedBody({ query })) })
   if (o?.ok === false) {
     const asks = cleanAsks(o.asks)
     return { ok: false, clarify: str(o.clarify) || null, options: strs(o.options).slice(0, 3), intent: o.intent, title: '', concepts: [], ...(asks.length ? { asks } : {}) }
@@ -122,9 +119,9 @@ export async function getOutline(query: string, depth?: string, material?: strin
   // concept ids are scoped to this course so progress never leaks between topics
   const courseId = opts?.courseId ?? Date.now().toString(36)
   const used = new Set<string>()
-  const level = str(o.intent.level, 'general')
-  const stage = normalizeStage(o.intent.stage)
-  if (!stage) return { ok: false, clarify: 'Tell me your level, for example a class, a year, or beginner.', options: [], intent: o.intent, title: '', concepts: [] }
+  const own = stageOf(o.intent.stage), stage = own ?? opts?.stage // only the model's or the learner's word counts; the app never guesses the level
+  const level = str(o.intent.level) || (!own && stage ? STAGE_NAME[stage] : 'general')
+  if (!stage) return { ok: false, held: o, clarify: 'Tell me your level, for example a class, a year, or beginner.', options: [], intent: o.intent, title: '', concepts: [] }
   const concepts: OutlineConcept[] = o.concepts
     .filter((c: any) => c && str(c.title))
     .slice(0, 64)

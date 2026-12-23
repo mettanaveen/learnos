@@ -31,14 +31,14 @@ const call = (p: string, body: string) => new Promise<{ status: number; text: st
 
 export async function setup(page: Page, seed: Record<string, string> = {}, opts: { keyed?: boolean } = {}) {
   // the owner-mode key store (a file on the real server) is faked in memory; the list shows the key masked, like the real one
+  let groq: { key: string; model: string } | null = null
   let or: { key: string; model: string } | null = opts.keyed === false ? null : { key: 'sk-o…bQA', model: 'fake/alpha-free' }
-  const list = () => ({ gemini: [], openrouter: or, nvidia: null, custom: null, search: null })
+  const list = () => ({ gemini: [], openrouter: or, groq, nvidia: null, custom: null, search: null })
   await page.addInitScript((s) => { if (!sessionStorage.getItem('pw-seeded')) { sessionStorage.setItem('pw-seeded', '1'); localStorage.setItem('learnos.age13', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v) } }, seed)
   await page.route('**/api/**', async (route) => {
     const req = route.request(), p = new URL(req.url()).pathname.replace(/^\/api/, '')
-    if (p === '/keys') { const b = JSON.parse(req.postData() ?? '{}'); if (b.action === 'add' && b.provider === 'openrouter') or = { key: 'sk-o…' + String(b.key).slice(-3), model: b.model === 'auto' ? 'fake/alpha-free' : b.model }; if (b.action === 'remove') or = null; return route.fulfill({ json: list() }) }
-    if (p === '/config') { const b = JSON.parse(req.postData() ?? '{}'); or = { key: 'sk-o…' + String(b.key).slice(-3), model: 'fake/alpha-free' }; return route.fulfill({ json: { ok: true } }) }
-    if (p === '/status') return route.fulfill({ json: { configured: !!or, provider: or ? 'openrouter' : null, model: or ? 'fake/alpha-free' : null, models: ['fake/alpha-free'] } })
+    if (p === '/keys') { const b = JSON.parse(req.postData() ?? '{}'); if (b.action === 'test') return route.fulfill({ json: { ok: true, ms: 1200 } }); if (b.action === 'add' && b.provider === 'groq') groq = { key: 'gsk…' + String(b.key).slice(-3), model: b.model }; if (b.action === 'add' && b.provider === 'openrouter') or = { key: 'sk-o…' + String(b.key).slice(-3), model: b.model === 'auto' ? 'fake/alpha-free' : b.model }; if (b.action === 'remove') or = null; return route.fulfill({ json: list() }) }
+    if (p === '/status') return route.fulfill({ json: { configured: !!(or || groq), provider: or ? 'openrouter' : groq ? 'groq' : null, model: or || groq ? 'fake/alpha-free' : null, models: ['fake/alpha-free'] } })
         // the on-disk copy is faked as "none yet, saves accepted": the browser database (IndexedDB) stays the real working copy
     if (p === '/data' || p === '/datapatch') return route.fulfill({ json: req.method() === 'GET' ? { exists: false } : { ok: true, synced: true, savedAt: new Date().toISOString() } })
     if (p === '/guestcfg') return route.fulfill({ json: {} })

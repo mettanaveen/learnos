@@ -21,7 +21,7 @@ import { sanitizeItem } from './engine/leak.ts'
 import { validMethod } from './engine/methods.ts'
 import type { Taught } from './engine/taught.ts'
 import { gradeMcq, gradeNumber, isUndone, numberSlip, WORK_IT_OUT } from './engine/grade.ts'
-import { HOSTED, apiHeaders, hostedKeys } from './keys.ts'
+import { apiHeaders } from './keys.ts'
 import { cleanCites, cleanSources } from './engine/sourceclean.ts'
 import { groundedOf } from './engine/grounding.ts'
 import { localExtractsFor } from './engine/localextracts.ts'
@@ -70,11 +70,6 @@ export const getStatus = () =>
     if (!r.ok || !j || typeof j.configured !== 'boolean') throw new Error('Status unavailable') // a failed reply is never taken for "not set up"
     return j as Status
   })
-
-export const saveKey = async (key: string, provider: 'gemini' | 'openrouter', model?: string) => {
-  if (HOSTED) { hostedKeys({ action: 'add', key, provider, model }); return { ok: true as const } } // hosted: the key stays in this browser
-  return post<{ ok: true }>('config', { key, provider, model })
-}
 
 // ---- defensive coercion: the model's JSON is untrusted and must never crash the UI ----
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : d)

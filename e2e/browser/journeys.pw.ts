@@ -9,9 +9,9 @@ test.beforeEach(async ({ page }, info) => { bodies.length = 0; await setup(page,
 test('1 add a key in Settings, create a course, see the plan', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Provider').selectOption('openrouter') // first-run setup screen (no key yet)
-  await page.getByLabel('Model name').fill('fake/alpha-free')
   await page.getByLabel('API key').fill(FAKE_KEY_TEXT)
   await page.getByRole('button', { name: 'Save key' }).click()
+  await expect(page.getByText('The key works (1.2 s).')).toBeVisible()
   await page.getByRole('button', { name: 'Start learning' }).click()
   await page.getByRole('button', { name: 'Settings' }).click()
   const dlg = page.getByRole('dialog', { name: 'Settings' })
@@ -23,6 +23,18 @@ test('1 add a key in Settings, create a course, see the plan', async ({ page }) 
   await expect(page.getByText(`${TOPIC} - Foundations`).first()).toBeVisible()
   await expect(page.getByText(`${TOPIC} - Applications`).first()).toBeVisible()
   await shot(page, 'j1-plan')
+})
+
+test('1 b a learner whose only key is from Groq gets past the first screen', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Provider').selectOption('groq')
+  await expect(page.getByRole('link', { name: 'console.groq.com/keys' })).toHaveAttribute('href', 'https://console.groq.com/keys')
+  await page.getByLabel('API key').fill('gsk_FAKEKEY0123456789abcdefQA')
+  await page.getByRole('button', { name: 'Save key' }).click()
+  await page.getByRole('button', { name: 'Start learning' }).click()
+  await newCourse(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByText(/Groq key gsk…fQA · auto/)).toBeVisible()
 })
 
 test('2 first lesson: wrong then right, feedback shown, sealed answer never in DOM or network', async ({ page }) => {

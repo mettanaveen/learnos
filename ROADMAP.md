@@ -6,7 +6,7 @@ Everything finished so far is on `main`, including the former `checks-v1` and `c
 
 ## Next
 
-- Account A: remove references to deleted docs (#26); Groq and large requests (#20, once its behaviour is confirmed)
+- Account A: phone problems found by using the app: #56, #57, then #58
 - Account B, after its other work: shelf matching when a course is created (#48), smaller first load (#31)
 
 ## Not verified by anyone yet

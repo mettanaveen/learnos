@@ -46,7 +46,7 @@ The app opens at <http://localhost:8787>. To update later, run `git pull` and st
 
 ## Add your AI key
 
-Open **Settings** in the app, paste a key and press "Test this key". You need one of these:
+The first screen asks for a key and checks that it works. You can add or replace keys later in **Settings**. You need one of these:
 
 | Provider | Where to get a key |
 |---|---|
@@ -54,7 +54,7 @@ Open **Settings** in the app, paste a key and press "Test this key". You need on
 | OpenRouter | [openrouter.ai](https://openrouter.ai) |
 | NVIDIA | [build.nvidia.com](https://build.nvidia.com) |
 | Groq | [console.groq.com](https://console.groq.com) |
-| Any OpenAI-compatible service | Add it as a custom provider in Settings |
+| Any OpenAI-compatible service | Choose "Another provider" |
 
 Keys are saved on your computer and sent only to the provider they belong to. Run `npm run doctor` any time for a plain check of your setup.
 

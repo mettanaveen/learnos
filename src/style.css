@@ -91,7 +91,7 @@ p { margin: 0 0 var(--s3); }
 
 .row { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s4); align-items: center; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; }
-.stack { display: grid; gap: var(--s2); }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
 .inputrow { display: flex; gap: var(--s3); }
 .inputrow > input { flex: 1; min-width: 0; }
 .lbl { display: block; font-weight: 600; margin-bottom: var(--s2); font-family: var(--font-ui); font-size: var(--fs-sm); }

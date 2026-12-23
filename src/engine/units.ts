@@ -43,7 +43,11 @@ function symbol(s: string): Dim | null {
 // Reads "kg*m/s^2", "m s-1", "m·s^-2", "(m/s)^2". Returns null when anything is unknown.
 export const dimOf = (unit: string): Dim | null => unitOf(unit)?.slice(0, 7) ?? null // dimension only: km and m are the same
 export const scaleOf = (unit: string): number => 10 ** (unitOf(unit)?.[7] ?? 0) // how many SI units one of these is; 1 when unreadable
-const normUnit = (u: string) => u.trim().replace(/²/g, '^2').replace(/³/g, '^3').replace(/[⁻−]¹/g, '^-1').replace(/^deg(?:rees?)?\.?\s*([CF])$/, '°$1').replace(/^(?:deg(?:rees?)?\.?\s+)?(celsius|fahrenheit|kelvin)s?$/i, '$1').replace(/^[Δ∆]\s*/, '')
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+const normUnit = (u: string) => u.trim().replace(/μ/g, 'µ') // the Greek letter for the micro sign
+  .replace(/([⁻−-]?)([⁰¹²³⁴-⁹]+)/g, (_, neg, n) => '^' + (neg ? '-' : '') + [...n].map((c) => SUP.indexOf(c)).join('')) // s⁻²
+  .replace(/\s+squared\b/gi, '^2').replace(/\s+cubed\b/gi, '^3')
+  .replace(/^deg(?:rees?)?\.?\s*([CF])$/, '°$1').replace(/^(?:deg(?:rees?)?\.?\s+)?(celsius|fahrenheit|kelvin)s?$/i, '$1').replace(/^[Δ∆]\s*/, '')
 function unitOf(unit: string): Dim | null {
   const t = normUnit(unit).replace(/\s+per\s+/gi, '/')
   if (!t) return ZERO

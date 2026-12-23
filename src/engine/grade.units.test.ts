@@ -25,3 +25,15 @@ describe('typed units', () => {
     expect(unitProblem(q(5, 'km'), '5')).toBeNull()
   })
 })
+describe('commas and signs', () => {
+  it.each([[0.125, null, '0,125'], [0.5, null, '0,500'], [1234.567, null, '1234,567'], [100000, null, '1,00,000'], [1234567, null, '12,34,567'], [100000, '₹', '₹1,00,000'], [1000, null, '1,000'], [1234567.5, null, '1,234,567.5'], [1.5, null, '1,5'], [-5, 'USD', '-$5'], [-50, '€', '−€50'], [5, 'USD', '$5']])('%s %s accepts %s', (n, u, t) => expect(gradeNumber(q(n, u), t)).toBe(true))
+  it.each([[125, null, '0,125'], [1, null, '1,00,000'], [1234567, null, '1234,567'], [5, 'USD', '-$5']])('%s %s refuses %s', (n, u, t) => expect(gradeNumber(q(n, u), t)).toBe(false))
+  it('a price range is still unreadable', () => expect(gradeNumber(q(5, 'USD'), '$5-$10')).toBe(false))
+})
+describe('units written with powers, words or a Greek mu', () => {
+  it.each([[9.8, 'm/s^2', '9.8 m s⁻²'], [9.8, 'm/s²', '9.8 m·s⁻²'], [1000, 'kg/m^3', '1000 kg m⁻³'], [9.8, 'm/s^2', '9.8 metres per second squared'], [12, 'm^2', '12 metres squared'], [2, 'm³', '2 metres cubed'], [9.8, 'm s⁻²', '9.8 m/s^2'], [9.8, 'm s⁻²', '980 cm/s^2'], [5, 'm/s', '5 m s⁻¹'], [5, 'μm', '5 μm'], [5, 'μm', '5 µm'], [5, 'µm', '5 μm'], [5, 'μm', '5000 nm']])('%s %s accepts %s', (n, u, t) => {
+    expect(gradeNumber(q(n, u), t)).toBe(true)
+    expect(unitProblem(q(n, u), t)).toBeNull()
+  })
+  it.each([[9.8, 'm s⁻²', '9.8 km/s^2'], [5, 'μm', '5 mm'], [9.8, 'm/s^2', '9.8 m s⁻¹']])('%s %s refuses %s', (n, u, t) => expect(gradeNumber(q(n, u), t)).toBe(false))
+})

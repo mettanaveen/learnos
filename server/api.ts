@@ -197,15 +197,24 @@ export function providerFor(env: Record<string, string>, kind?: string): string 
 // LaTeX that a weak model wrote with one backslash: JSON reads \frac as a form feed and \times as a tab, so the formula is silently broken.
 const TEX = /^(?:frac|forall|flat|times|theta|tau|tan|tanh|text|textbf|textit|textrm|to|top|triangle|tfrac|rho|right|rightarrow|Rightarrow|rangle|rm|beta|bar|binom|begin|boxed|bullet|big|bigg|bmod|because|nabla|neq|not|notin|nleq|ngeq)(?![A-Za-z])/
 const TEX_MATHS = /^(?:nu|ne|ni|neg|nmid)(?![A-Za-z])/ // also a new line before a word ("eg", "mid") or a symbol such as u, so only read as LaTeX inside maths
+// Does the $ or $$ at `pos` start maths? Only when its partner follows. A price ("$5 to $10") or a shell variable has none: a closing $ follows a non-space and has no digit after it.
+function closes(body: string, pos: number, d: string): boolean {
+  if (body[pos - 1] === '\\') return false // \$ is a plain dollar sign
+  if (d === '$$') return body.indexOf('$$', pos + 2) > 0
+  let e = body.indexOf('$', pos + 1)
+  while (e > 0 && body[e - 1] === '\\') e = body.indexOf('$', e + 1)
+  return e > 0 && !/\s/.test(body[e - 1]) && !/[\d$]/.test(body[e + 1] ?? '')
+}
 function fixTex(t: string): string {
   return t.replace(/"((?:[^"\\]|\\[\s\S])*)"/g, (whole, body: string, at: number) => {
     if (!body.includes('\\')) return whole
-    let maths = /"latex"\s*:\s*$/.test(t.slice(Math.max(0, at - 20), at))
-    return '"' + body.replace(/\$|\\u[0-9a-fA-F]{4}|\\([\s\S])([A-Za-z]*)/g, (m, c?: string, rest = '') => {
-      if (m === '$') { maths = !maths; return m }
+    const latex = /"latex"\s*:\s*$/.test(t.slice(Math.max(0, at - 20), at))
+    let open = '' // the delimiter of the maths we are inside: $, $$ or none
+    return '"' + body.replace(/\$\$?|\\u[0-9a-fA-F]{4}|\\([\s\S])([A-Za-z]*)/g, (m: string, c: string | undefined, rest = '', pos: number) => {
+      if (m[0] === '$') { if (open) { if (m === open && body[pos - 1] !== '\\') open = '' } else if (closes(body, pos, m)) open = m; return m }
       if (c === undefined || c === '\\' || c === '"' || c === '/') return m // a real \uXXXX, or already escaped
       const word = c + rest
-      return TEX.test(word) || (maths && TEX_MATHS.test(word)) || !/[bfnrt]/.test(c) ? '\\' + m : m
+      return TEX.test(word) || ((latex || open) && TEX_MATHS.test(word)) || !/[bfnrt]/.test(c) ? '\\' + m : m
     }) + '"'
   })
 }
@@ -664,7 +673,7 @@ export function usableReply(task: SchemaKey, value: any): boolean {
   if (!value || Array.isArray(value) || typeof value !== 'object') return false
   switch (task) {
     case 'check': return ['correct', 'partly', 'incorrect'].includes(value.verdict) && typeof value.feedback === 'string'
-    case 'more': return Array.isArray(value.rungs) && value.rungs.some((r: any) => Array.isArray(r?.items) && r.items.length)
+    case 'more': return Array.isArray(value.rungs) && value.rungs.some((r: any) => Array.isArray(r?.items)) // an empty list is a valid answer: nothing new to add
     case 'outline': return true // outlineProblem handles clarifications and its own retry
     case 'compare': return Array.isArray(value.covered) && Array.isArray(value.missing)
     case 'repair': return Array.isArray(value.patches)
@@ -994,7 +1003,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     }
     const builds = keepBuildsOn(raw?.buildsOn, profile.known) // only titles that were really sent
     const seed = learnedSeed(learned) // learned results count as taught for the term check
-    const seal = (x: any) => sealConcept(x, tc?.text, seed, sealCtx)
+    const seal = (x: any) => sealConcept(structuredClone(x), tc?.text, seed, sealCtx) // a copy: sealing takes the answer keys out, and a repair needs the unsealed lesson
     let rawFinal = raw
     let out = seal(raw)
     // Defects the seal found: one targeted repair call (add or replace only, never shorter teaching) before any whole-rung regeneration.

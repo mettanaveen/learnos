@@ -16,6 +16,15 @@ describe('replies from weaker models', () => {
     expect(parseJson(JSON.stringify(good))).toEqual(good)
     expect(parseJson('{"a":"\\u00e9"}').a).toBe('é')
   })
+  it.each([
+    ['a price, then a line break', 'cost is $5\ne.g. rent'],
+    ['a shell variable, then a line break', '$total = 5;\ni = 2'],
+    ['two prices, then a line break', 'from $5 to $10\nu is the unit'],
+  ])('a dollar sign that is not maths leaves line breaks alone: %s', (_n, text) => expect(parseJson(JSON.stringify({ a: text })).a).toBe(text))
+  it('reads one-backslash LaTeX inside $$...$$, and stops at the closing sign', () => {
+    expect(parseJson('{"a":"$$E=h\\nu$$"}').a).toBe('$$E=h\\nu$$')
+    expect(parseJson('{"a":"$h\\nu$ here\\ne.g. light"}').a).toBe('$h\\nu$ here\ne.g. light')
+  })
   it('ignores a think block and text with braces after the JSON', () => {
     expect(parseJson('<think>use {x}</think>\n{"a":"}"} Hope {this} helps')).toEqual({ a: '}' })
     expect(parseJson('\`\`\`json\n{"a":1}\n\`\`\`')).toEqual({ a: 1 })

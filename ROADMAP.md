@@ -4,25 +4,21 @@ Issues are the live list. This file gives the order and the reasons.
 
 ## 1. Land the finished work (#24)
 
-`main` <- `checks-v1` (PR #11) <- `claude/practical-cerf-iu0dwp`. Bug fixes for the stack go into `claude/practical-cerf-iu0dwp` first.
+PR #49 brings the whole stack to `main` and completes PR #11. Fix #32 first, because it loses learner data.
 
-## 2. Finish the review
+## 2. Open bugs in the stack
 
-- Fixed and merged into the stack: #12 to #17 and #21
-- PR open, waiting for Account B's review: #18, #19, #22, #23 (PR #44)
-- Account B: review saved data, sealed answers and navigation (#27)
+- Account B: #32 first, then #33 and #34
 - Account A: #20, once Groq's behaviour is confirmed
 
-## 3. Safer to change
+## 3. After the stack is on `main`
 
-- Done: CI runs lint and browser tests (#28)
-- Real HTML parser in the web reader (#29, Account B)
+- Account B: use shelf matching when a course is created (#48); smaller first load (#31)
+- Account A: remove references to deleted docs (#26)
 
-## 4. Better to use
+## Done on 23 December 2026
 
-- Compare with another course from a file (#25, Account A, PR #45 waiting for review)
-- Similar field names share a shelf: the function is on `main` (#30); calling it (#48) waits for step 1
-- Smaller first load (#31, waits for step 1)
+#12 to #19, #21 to #23, #25, #27 to #30.
 
 ## Not verified by anyone yet
 

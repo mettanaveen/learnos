@@ -83,3 +83,20 @@ test('only the pane scrolls: the page behind it is never taller than the screen'
   await expect(page.getByLabel('Name')).toBeVisible(); expect(await extra(), 'You').toEqual(still)
   await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeInViewport({ ratio: 1 })
 })
+
+test('after "Next" the new question is at the top of the screen, and after the last one the summary is', async ({ page }) => {
+  await newCourse(page); await openFirstLesson(page)
+  const top = async (what: string) => { await page.waitForTimeout(500); return page.evaluate((w) => { const pane = document.querySelector('#main')!.getBoundingClientRect(); const e = [...document.querySelectorAll('#main *')].find((x) => x.textContent!.startsWith(w) && x.getBoundingClientRect().height)!; return Math.round(e.getBoundingClientRect().top - pane.top) }, what) }
+  const total = Number(/of (\d+)/.exec(await page.getByText(/Question 1 of/).innerText())![1])
+  for (let n = 1; n <= total; n++) {
+    await answer(page, 'right')
+    await page.getByRole('button', { name: 'Next', exact: true }).tap()
+    const what = n < total ? `Question ${n + 1} of` : 'Good work so far'
+    await expect(page.getByText(what).first()).toBeInViewport({ ratio: 1 })
+    const y = await top(what)
+    expect(y, what).toBeGreaterThanOrEqual(0); expect(y, what).toBeLessThan(120)
+    if (n === 1 || n === total) await shot(page, `phone-next-${n}`)
+  }
+  await page.getByRole('button', { name: /more questions/i }).first().tap() // new questions from the summary start at the top too
+  await expect(page.getByText(/Question 1 of/)).toBeInViewport({ ratio: 1 })
+})

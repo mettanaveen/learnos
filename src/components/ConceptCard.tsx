@@ -583,6 +583,7 @@ export default function ConceptCard(p: Props) {
     resetItem()
     if (idx + 1 >= items.length) setPhase('done')
     else setIdx(idx + 1)
+    toQuestion() // on a phone the page is still down at the notes
   }
 
   async function more(count?: number) {
@@ -601,6 +602,7 @@ export default function ConceptCard(p: Props) {
       setIdx(start)
       setPhase('practice')
       resetItem()
+      toQuestion()
     } catch (e: any) {
       setErr(e.message)
     } finally {
@@ -820,7 +822,7 @@ export default function ConceptCard(p: Props) {
       {phase === 'done' && (
         <>
           {srcOn && <SourcesPanel sources={p.pack.sources ?? []} groundShare={(() => { const g = groundCounts(p.pack); return g.parts ? g.cited / g.parts : 0 })()} query={p.conceptTitle} />}
-          <h1 className="h2">{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
+          <h1 className="h2" ref={qRef}>{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
           {mastered ? (
             <p className="body">
               You showed it on new questions, including a new situation and a “why”. That counts as understanding, not memorising.

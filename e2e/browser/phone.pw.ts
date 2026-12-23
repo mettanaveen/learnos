@@ -65,3 +65,21 @@ test('a question about the lesson stays one closed line, so each press shows the
   await page.getByRole('button', { name: 'Continue', exact: true }).tap()
   await expect(line).toHaveCount(0)
 })
+
+test('only the pane scrolls: the page behind it is never taller than the screen', async ({ page }) => {
+  const extra = () => page.evaluate(() => { window.scrollTo(0, 500); return { taller: document.documentElement.scrollHeight - innerHeight, moved: Math.round(scrollY) } })
+  const still = { taller: 0, moved: 0 }
+  await newCourse(page); expect(await extra(), 'course').toEqual(still)
+  await page.getByRole('button', { name: 'Start', exact: true }).last().tap()
+  await page.getByRole('button', { name: 'Start the lesson' }).tap()
+  await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows'); expect(await extra(), 'guess').toEqual(still)
+  await page.getByRole('button', { name: 'Show me the idea' }).tap()
+  await expect(page.getByRole('button', { name: 'Got it, try questions' })).toBeAttached(); expect(await extra(), 'idea').toEqual(still)
+  await page.getByRole('button', { name: 'Got it, try questions' }).tap()
+  await expect(page.getByText(/Question 1 of/)).toBeVisible(); expect(await extra(), 'question').toEqual(still)
+  await answer(page, 'wrong')
+  await expect(page.getByText('Not quite yet.')).toBeVisible(); expect(await extra(), 'feedback').toEqual(still)
+  await page.getByRole('button', { name: 'You', exact: true }).tap()
+  await expect(page.getByLabel('Name')).toBeVisible(); expect(await extra(), 'You').toEqual(still)
+  await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeInViewport({ ratio: 1 })
+})

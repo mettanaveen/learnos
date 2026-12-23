@@ -6,8 +6,8 @@ Everything finished so far is on `main`, including the former `checks-v1` and `c
 
 ## Next
 
-- Account A: phone problems found by using the app: #56, #57, then #58
-- Account B, after its other work: shelf matching when a course is created (#48), smaller first load (#31)
+- Account A: #58 (Settings checkboxes), then a new walk through the app as a first-time learner
+- Account B: nothing assigned here
 
 ## Not verified by anyone yet
 

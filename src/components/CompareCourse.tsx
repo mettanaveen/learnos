@@ -3,7 +3,9 @@ import type { Course } from '../types.ts'
 import { compareCourse } from '../api.ts'
 import type { Comparison, Missing } from '../api.ts'
 
-// Paste another course outline or syllabus. See what is already covered and what is missing, then add the missing topics where they fit.
+const CAP = 8000 // the server reads this much of an outline
+
+// Paste another course outline or syllabus, or load it from a file (read in the browser; only the text in the box is sent). See what is already covered and what is missing, then add the missing topics where they fit.
 export default function CompareCourse({ course, onAdd, initialText = '' }: { course: Course; onAdd: (picks: Missing[]) => Promise<void>; initialText?: string }) {
   const [text, setText] = useState(initialText)
   const [busy, setBusy] = useState(false)
@@ -11,7 +13,23 @@ export default function CompareCourse({ course, onAdd, initialText = '' }: { cou
   const [res, setRes] = useState<Comparison | null>(null)
   const [pick, setPick] = useState<Set<string>>(new Set())
   const [done, setDone] = useState('')
+  const [reading, setReading] = useState(false)
+  const [note, setNote] = useState('')
   const title = (id: string) => course.concepts.find((c) => c.id === id)?.title ?? ''
+  async function load(f: File) {
+    setErr(''); setNote(''); setDone('')
+    const ext = /\.(txt|md|pdf|pptx)$/i.exec(f.name)?.[1].toLowerCase()
+    if (!ext) return setErr('Use a .txt, .md, .pdf or .pptx file, or paste the text.')
+    setReading(true)
+    try {
+      const m = await import('../material.ts')
+      if (f.size > m.MAX_FILE) return setErr('Use a file under 20 MB, or paste the text.')
+      const r = ext === 'pdf' ? await m.readPdf(f) : ext === 'pptx' ? await m.readPptx(f) : { text: m.cleanMaterial(await f.text()), note: '' }
+      if (!r.text) return setErr('No text was found in that file. A scanned file has no text to read; paste the text instead.')
+      setText(r.text.slice(0, CAP)); setRes(null)
+      setNote(r.text.length > CAP ? 'Only the first part of the file fits. Check that the topic list is in the box, or paste just that part.' : r.note || 'Check the text, then compare.')
+    } catch { setErr('That file could not be read. Paste the text instead.') } finally { setReading(false) }
+  }
   async function run() {
     setBusy(true); setErr(''); setRes(null); setDone('')
     try {
@@ -27,10 +45,17 @@ export default function CompareCourse({ course, onAdd, initialText = '' }: { cou
   }
   return (
     <div className="compare">
-      <p className="muted small">Paste the topics of another course, a syllabus or a book’s contents. The app shows what you already cover and what is missing, and adds the missing topics in a sensible place.</p>
+      <p className="muted small">Paste the topics of another course, a syllabus or a book’s contents, or load a .txt, .md, .pdf or .pptx file. The app shows what you already cover and what is missing, and adds the missing topics in a sensible place.</p>
       <label className="sr" htmlFor="cmp">Other course outline</label>
-      <textarea id="cmp" rows={5} maxLength={8000} placeholder="Paste the other outline here" value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="row"><button className="primary" onClick={run} disabled={busy || text.trim().length < 20}>{busy ? 'Comparing…' : 'Compare'}</button></div>
+      <textarea id="cmp" rows={5} maxLength={CAP} placeholder="Paste the other outline here" value={text} onChange={(e) => setText(e.target.value)} />
+      <input type="file" accept=".txt,.md,.pdf,.pptx,text/plain,text/markdown,application/pdf" aria-label="Load the other outline from a file" disabled={busy || reading} onChange={(e) => {
+        const f = e.target.files?.[0]
+        e.target.value = ''
+        if (f) load(f)
+      }} />
+      {reading && <p className="small muted" role="status">Reading the file…</p>}
+      {note && <p className="small muted" role="status">{note}</p>}
+      <div className="row"><button className="primary" onClick={run} disabled={busy || reading || text.trim().length < 20}>{busy ? 'Comparing…' : 'Compare'}</button></div>
       {err && <p className="err" role="alert">{err}</p>}
       {done && <p className="notice" role="status">{done}</p>}
       {res && (

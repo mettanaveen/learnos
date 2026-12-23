@@ -2,23 +2,12 @@
 
 Issues are the live list. This file gives the order and the reasons.
 
-## 1. Land the finished work (#24)
+Everything finished so far is on `main`, including the former `checks-v1` and `claude/practical-cerf-iu0dwp` branches (PR #49, 23 December 2026).
 
-PR #49 brings the whole stack to `main` and completes PR #11. Fix #32 first, because it loses learner data.
+## Next
 
-## 2. Open bugs in the stack
-
-- Account B: #32 first, then #33 and #34
-- Account A: #20, once Groq's behaviour is confirmed
-
-## 3. After the stack is on `main`
-
-- Account B: use shelf matching when a course is created (#48); smaller first load (#31)
-- Account A: remove references to deleted docs (#26)
-
-## Done on 23 December 2026
-
-#12 to #19, #21 to #23, #25, #27 to #30.
+- Account A: remove references to deleted docs (#26); Groq and large requests (#20, once its behaviour is confirmed)
+- Account B, after its other work: shelf matching when a course is created (#48), smaller first load (#31)
 
 ## Not verified by anyone yet
 

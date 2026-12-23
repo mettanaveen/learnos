@@ -2,9 +2,13 @@
 
 A local-first learning app. The learner types a topic, brings their own AI key, and gets a course taught step by step. React and TypeScript in `src/`, an Express server in `server/`, data in the browser (Dexie).
 
+## One chat, one application
+
+This repository has its own chat and is complete on its own. Work only on this application here. If the owner only says "continue", do the steps below and carry on with the exact next step in `HANDOVER.md`.
+
 ## Start here
 
-1. Work out which account you are. Account A coordinates. Account B builds and reviews. If you were not told, ask the owner once.
+1. Work out which account you are. If you were not told: the owner's own chats are Account A. The other account is Account B.
 2. `git fetch origin`, then read `HANDOVER.md`. Read `MEMORY.md` or `ROADMAP.md` only when the task needs it.
 3. Look at the open issues with your label (`account-a` or `account-b`), then the open pull requests and branches.
 4. Continue unfinished work of your own before starting something new.

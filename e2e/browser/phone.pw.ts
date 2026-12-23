@@ -100,3 +100,15 @@ test('after "Next" the new question is at the top of the screen, and after the l
   await page.getByRole('button', { name: /more questions/i }).first().tap() // new questions from the summary start at the top too
   await expect(page.getByText(/Question 1 of/)).toBeInViewport({ ratio: 1 })
 })
+
+test('Settings: every checkbox has a line of its own', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings' }).tap()
+  const boxes = page.getByRole('dialog', { name: 'Settings' }).locator('label:has(> input[type="checkbox"])')
+  await expect(boxes.filter({ hasText: 'Saver mode' })).toBeVisible()
+  const at = await boxes.evaluateAll((els) => els.filter((e) => e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height, text: e.textContent } }))
+  expect(at.length).toBeGreaterThan(3)
+  for (let i = 1; i < at.length; i++) expect(at[i].top, `${at[i].text}`).toBeGreaterThanOrEqual(at[i - 1].bottom - 0.5)
+  expect(at.filter((a) => a.height < 44).map((a) => a.text)).toEqual([]) // easy to tap
+  await boxes.filter({ hasText: 'Saver mode' }).scrollIntoViewIfNeeded(); await shot(page, 'phone-settings')
+})

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 process.env.LEARNOS_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'learnos-dev-'))
 import { mergeBackups } from '../src/merge.ts'
+import { groundedOf } from '../src/engine/grounding.ts'
 import { COURSE, EVIDENCE, META, PACK, PROJECT, ROWS, STATE } from '../src/fields.fixture.ts'
 import { loadSnapshot } from './datafile.ts'
 import { closeTab, emptyDisk, newBrowser, openTab, reopen, use, type Browser, type Tab } from './devices.ts'
@@ -37,6 +38,7 @@ export function typedIn(tables: Rec, local: Rec): string[] {
 }
 
 const BLANK = { rung: 0, phase: 'practice', guess: '', explainShown: null, tried: [], idx: 0, batchStart: 0, hints: 0, answerDraft: '', choice: null, result: null, wrongs: 0, dismissed: [] }
+const counted = (p: Rec): any => (p.grounded ? { ...p, grounded: groundedOf(p as any) } : p)
 class World {
   browsers = [newBrowser('laptop'), newBrowser('tablet')]
   tabs: Tab[] = []
@@ -158,14 +160,14 @@ class World {
         const old: Rec | null = concept ? await app.getPack(concept.id) : null
         if (!concept || !old) return
         const at = old.meta.at, key = `${concept.id} ${at}`
-        if (s.what === 'match') return void (await app.savePack({ ...old, matchedAt: now, grounded: { parts: 1, cited: 1 }, sources: [{ id: 'S1', key: `k${now}` }], cites: [{ part: 'r0.e0', ids: ['S1'], how: 'matched', score: 1 }] } as any))
+        if (s.what === 'match') return void (await app.savePack(counted({ ...old, matchedAt: now, grounded: { parts: 1, cited: 1 }, sources: [{ id: 'S1', key: `k${now}` }], cites: [{ part: 'r0.e0', ids: ['S1'], how: 'matched', score: 1 }] })))
         if (s.what === 'explain') { const t = await app.getTeach(concept.id); await app.putTeach(concept.id, tab.teach.addVersion(t, { rung: 0, method: 'm', text: `X${now}`, at: now, why: '', from: 'another' })); return }
         if (s.what === 'more') { const q = pick(old.rungs as Rec[]), add = { id: `${concept.id}.${q.rung}.${now.toString(36)}.0`, prompt: 'more' }; this.questions.set(add.id, { id: concept.id, lesson: at, step: q.explanation }); const ok = await app.savePack({ ...old, rungs: old.rungs.map((x: Rec) => (x === q ? { ...x, items: [...x.items, add] } : x)) } as any); return lose(ok, [{ items: [add] }]) }
         if (s.what === 'rewrite') { const rungs = await lesson(old.rungs.map((x: Rec) => x.rung), now, `R${now}`); this.asked.set(`${concept.id} ${now}`, new Set(rungs.map((x) => x.rung))); return lose(await app.replacePack({ ...old, meta: { at: now }, rungs, sources: undefined, cites: undefined, grounded: undefined, matchedAt: undefined } as any, rungs.map((x) => x.rung)), rungs) }
         const from = Math.max(...old.rungs.map((x: Rec) => x.rung)) + 1
         if (from > 6) return
         const rungs = await lesson([from, from + 1].slice(0, 1 + Math.floor(r() * 2)), at, `E${now}`)
-        lose(await app.savePack({ ...old, rungs: [...old.rungs, ...rungs] } as any), rungs)
+        lose(await app.savePack(counted({ ...old, rungs: [...old.rungs, ...rungs] })), rungs)
         const asked = this.asked.get(key); asked?.add(from); asked?.add(from + 1)
         await app.markTried(concept.id, [from, from + 1])
         return

@@ -53,7 +53,7 @@ it('a lesson: questions and steps added elsewhere meanwhile stay, and so do the 
 })
 it('a lesson rewritten elsewhere meanwhile is not replaced by the older one, nor are its steps', async () => {
   const fresh = pack({ meta: { at: NOW + later }, rungs: [{ rung: 0, explanation: 'NEW', items: [] }] })
-  await waits(() => Promise.all([savePack(pack()), markTried('c.1', [3, 4])]), { ...packRow(fresh), meta: { key: 'tried:c.1', value: [0], updatedAt: NOW + later } })
+  await waits(() => Promise.all([savePack(pack()), markTried('c.1', [3, 4], NOW - 9)]), { ...packRow(fresh), meta: { key: 'tried:c.1', value: [0], updatedAt: NOW + later } })
   expect(store.packs.get('c.1').pack).toEqual(fresh); expect(store.meta.get('tried:c.1').value).toEqual([0])
 })
 it('a rewrite that waited is not lost to a small change of the old lesson', async () => {

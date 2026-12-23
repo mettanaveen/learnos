@@ -18,7 +18,7 @@ const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
 const tidy = (v: any): any => (Array.isArray(v) ? v.map(tidy) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, tidy(v[k])])) : v)
 
 export interface Step { what: string; tab: number; n: number } // n: the seed of the choices inside this step, so leaving steps out changes no other step
-const WHAT: [string, number][] = [['note', 14], ['draw', 6], ['place', 5], ['answer', 8], ['topic', 5], ['course', 5], ['ask', 3], ['plan', 1], ['lesson', 5], ['steps', 5], ['more', 6], ['match', 4], ['rewrite', 2], ['explain', 3], ['project', 14], ['aim', 2], ['exam', 3], ['ideas', 1], ['report', 2],
+const WHAT: [string, number][] = [['note', 14], ['draw', 6], ['place', 5], ['answer', 8], ['topic', 5], ['course', 5], ['ask', 3], ['plan', 1], ['lesson', 8], ['steps', 7], ['more', 9], ['match', 4], ['rewrite', 3], ['explain', 3], ['project', 14], ['aim', 2], ['exam', 3], ['ideas', 1], ['report', 2],
   ['delete course', 1], ['delete project', 1], ['backup', 2], ['restore', 1], ['full', 5], ['room', 8], ['offline', 4], ['online', 7], ['save', 12], ['sync', 12], ['save and type', 4], ['close', 5]]
 export function stepsFor(seed: number, count: number): Step[] {
   const r = random(seed), bag = WHAT.flatMap(([w, n]) => Array<string>(n).fill(w))
@@ -49,6 +49,7 @@ class World {
   gone = new Set<string>() // texts someone changed or deleted who had them in view, or whose refused save was lost with its tab (the app says so)
   typed = new Map<string, string>() // every text, and what it belongs to
   waiting = new Map<Tab, Set<string>>() // typed, and the save was refused
+  unsure = new Map<Tab, Set<string>>()
   last = new Map<string, any>() // single values: the last one chosen; undefined: not known any more
   questions = new Map<string, { id: string; lesson: number; step: string }>()
   asked = new Map<string, Set<number>>() // the steps asked for, per written lesson
@@ -69,10 +70,10 @@ class World {
     return parts.flatMap((p, i) => parts.slice(i + 1).flatMap((q) => (knows(p.v, q.v) || knows(q.v, p.v) ? [] : this.wordsIn(p.t).filter((w) => q.t.includes(w)))))
   }
   remove(words: string[]) { words.forEach((w) => this.gone.add(w)) }
-  // What was typed and could not be saved yet; a value that waits is not followed any further.
-  kept(tab: Tab, ok: boolean, words: string[], value?: [string, unknown]) {
+  // What was typed or chosen; when the save was refused (`ok` false) it waits, with the time it was made. `again`: the app tries it again by itself.
+  kept(tab: Tab, ok: boolean, words: string[], value?: [string, unknown], again = true) {
     if (!ok) { const w = this.waiting.get(tab) ?? new Set(); words.forEach((x) => w.add(x)); this.waiting.set(tab, w) }
-    if (value && (ok || this.last.has(value[0]))) this.last.set(value[0], ok && !(this.last.has(value[0]) && this.last.get(value[0]) === undefined) ? value[1] : undefined)
+    if (value) { this.last.set(value[0], ok || again ? value[1] : undefined); const k = this.unsure.get(tab) ?? new Set(); if (ok) k.delete(value[0]); else k.add(value[0]); this.unsure.set(tab, k) }
   }
   forget(prefix: string) { for (const k of this.last.keys()) if (k.startsWith(prefix)) this.last.set(k, undefined) }
   tables = (b: Browser): Rec => Object.fromEntries(Object.entries(b.tables).map(([t, m]) => [t, [...m.values()]]))
@@ -81,6 +82,8 @@ class World {
     const here = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
     for (const w of this.waiting.get(tab) ?? []) if (!here.includes(w)) this.gone.add(w)
     this.waiting.delete(tab)
+    for (const k of this.unsure.get(tab) ?? []) this.last.set(k, undefined)
+    this.unsure.delete(tab)
     for (const [q, at] of this.questions) if (at.id && (tab.seen.lost as Set<string> | undefined)?.has(q) && !JSON.stringify(this.tables(tab.browser).packs).includes(`"${q}"`)) this.questions.delete(q)
   }
   async reload(i: number) { const t = this.tabs[i]; this.settle(t); this.tabs[i] = await reopen(t) }
@@ -127,7 +130,7 @@ class World {
         seen[`at:${concept.id}`] = next
         const ok = await app.saveProgress(concept.id, next as any, (rec) => tab.disk.notePatch({ progress: rec }))
         tab.disk.notePatch({ progress: { conceptId: concept.id, courseId: course!.id, state: next, updatedAt: now } as any })
-        return this.kept(tab, ok, words)
+        return this.kept(tab, ok, words, [`${concept.id} place`, `${next.rung},${next.idx}`])
       }
       case 'answer': {
         if (!concept) return
@@ -153,7 +156,7 @@ class World {
         const rungs = await lesson([0], now, `E${now}`)
         this.asked.set(`${concept.id} ${now}`, new Set([0]))
         const ok = await app.savePack({ id: concept.id, title: 'T', context: '', needsFirst: [], misconceptions: [], wonder: '', readNext: [], meta: { at: now }, rungs } as any)
-        lose(ok, rungs); await app.countSteps(concept.id); await app.markTried(concept.id, [0])
+        lose(ok, rungs); await app.countSteps(concept.id); await app.markTried(concept.id, [0], now)
         return
       }
       case 'steps': case 'more': case 'match': case 'rewrite': case 'explain': {
@@ -169,7 +172,7 @@ class World {
         const rungs = await lesson([from, from + 1].slice(0, 1 + Math.floor(r() * 2)), at, `E${now}`)
         lose(await app.savePack(counted({ ...old, rungs: [...old.rungs, ...rungs] })), rungs)
         const asked = this.asked.get(key); asked?.add(from); asked?.add(from + 1)
-        await app.markTried(concept.id, [from, from + 1])
+        await app.markTried(concept.id, [from, from + 1], at)
         return
       }
       case 'project': case 'delete project': {
@@ -196,7 +199,7 @@ class World {
         const next = tab.projects.editProject(p as any, patch as any)
         seen[`p:${course.id}`] = list.map((x) => (x === p ? next : x))
         const ok = await app.putProject(next).then(() => true, () => false)
-        return this.kept(tab, ok, words, value)
+        return this.kept(tab, ok, words, value, false)
       }
       case 'aim': return app.setAim(`aim${now}`).then(() => this.kept(tab, true, [], ['aim', `aim${now}`]), () => {})
       case 'exam': {
@@ -225,11 +228,11 @@ class World {
         const after = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
         this.remove(this.wordsIn(before).filter((w) => !after.includes(w)))
         for (const k of this.last.keys()) this.last.set(k, undefined)
-        this.questions.clear(); this.restored = true
+        this.questions.clear()
         return this.reload(s.tab)
       }
       case 'full': tab.browser.full = true; return
-      case 'room': tab.browser.full = false; await Promise.all(tab.browser.tabs.map(async (t) => { use(t); await t.saving.retryNow() })); return
+      case 'room': tab.browser.full = false; for (const t of [...tab.browser.tabs]) { use(t); await t.saving.retryNow() } return
       case 'offline': tab.browser.online = false; return
       case 'online': tab.browser.online = true; return
       case 'save and type': case 'save': case 'sync':
@@ -243,7 +246,6 @@ class World {
     void db
   }
   deleted = new Set<string>()
-  restored = false
 
   // Everyone has room and network again, and every device syncs until nothing changes any more.
   async finish(): Promise<string | undefined> {
@@ -257,7 +259,8 @@ class World {
     const differ = (x: any, y: any) => { for (const t of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[t] ?? [], y[t] ?? [])) return `${t}: ${JSON.stringify((x[t] ?? []).filter((r: any) => !(y[t] ?? []).some((q: any) => same(r, q)))).slice(0, 1500)} / ${JSON.stringify((y[t] ?? []).filter((r: any) => !(x[t] ?? []).some((q: any) => same(r, q)))).slice(0, 1500)}`; return '' }
     // A stroke that was taken back on one device while another drew on may stay or go, depending on the order: drawings have one version each, not one per stroke. The order of the strokes does not show.
     const undrawn = (x: any) => { for (const q of [...x.tables.progress.map((p: Rec) => p.state), ...x.tables.projects]) for (const ink of [q.ink, ...(q.ink && !Array.isArray(q.ink) ? Object.values(q.ink) : [])]) if (Array.isArray(ink)) ink.splice(0, ink.length, ...ink.filter((l: Rec) => !this.gone.has(strokes([l])[0])).sort((l: Rec, m: Rec) => l.pts[0][0] - m.pts[0][0])); return x }
-    const one = plain(undrawn(order(parts))), two = plain(undrawn(order([...parts].reverse()))), again = plain(undrawn(order([...parts, ...parts])))
+    const one = plain(undrawn(order(parts))), two = plain(undrawn(order([...parts].reverse()))), again = this.deleted.size ? plain(undrawn(mergeBackups(order(parts), order(parts)))) : plain(undrawn(order([...parts, ...parts])))
+    // Work on a course after another device deleted it brings the course back, with the rows that are still there at that moment: this may depend on the order.
     const d1 = this.deleted.size ? '' : differ(one, two); if (d1) return `the order of syncing makes a difference: ${d1}`
     const d2 = differ(one, again); if (d2) return `syncing again changes something: ${d2}`
 
@@ -286,17 +289,18 @@ class World {
     const aim = tables.meta.find((m: Rec) => m.key === 'aim')?.value
     for (const [k, want] of this.last) {
       if (want === undefined) continue
-      const [id, f] = k.split(' '), row = k === 'aim' ? { aim } : (course.get(id) ?? project.get(id)) as Rec | undefined
+      const [id, f] = k.split(' '), at = f === 'place' ? tables.progress.find((p: Rec) => p.conceptId === id) : undefined, row = f === 'place' ? at && { place: `${at.state.rung},${at.state.idx}` } : k === 'aim' ? { aim } : (course.get(id) ?? project.get(id)) as Rec | undefined
       if (!row) { if (!this.deleted.size) return `gone: ${k}`; continue }
       const got = k === 'aim' ? aim : f.startsWith('step') ? row.steps[Number(f[4])].done : row[f]
       if (got !== want) return `an older choice came back: ${k} is ${got}, not ${want}`
     }
-    if (!this.deleted.size && !this.restored) for (const [q, at] of this.questions) {
+    for (const [q, at] of this.questions) {
+      if (this.deleted.has(at.id.split('.')[0])) continue
       const pack = tables.packs.find((p: Rec) => p.conceptId === at.id)?.pack
       const step = pack?.meta.at === at.lesson && pack.rungs.find((x: Rec) => x.explanation === at.step)
       if (step && step.items.filter((i: Rec) => i.id === q).length !== 1) return `a question of this lesson is lost or doubled: ${q}`
     }
-    if (!this.restored) for (const p of tables.packs) {
+    for (const p of tables.packs) {
       const asked = this.asked.get(`${p.conceptId} ${p.pack.meta.at}`), tried = tables.meta.find((m: Rec) => m.key === `tried:${p.conceptId}`)?.value ?? []
       if (asked && tried.some((n: number) => !asked.has(n))) return `steps count as asked for that this lesson never had: ${p.conceptId} ${tried}`
     }

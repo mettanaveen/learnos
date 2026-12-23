@@ -311,7 +311,7 @@ function Main() {
           }
           await (reteach ? replacePack(merged, rungs) : savePack(merged))
           if (!force && wanted.length) await countSteps(c.id)
-          if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
+          if (!reteach) await markTried(c.id, rungs, merged.meta?.at) // asked once: a step the writer left out is not asked for again
           setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
         })
         return added

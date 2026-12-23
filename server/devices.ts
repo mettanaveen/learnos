@@ -52,11 +52,12 @@ function connect(tab: Tab) {
   }]))
   for (const t of Object.keys(api)) Object.defineProperty(db, t, { value: api[t], configurable: true })
   db.table = (t: string) => api[t]
-  db.transaction = async (...a: any[]) => {
-    if (depth) return a.at(-1)()
+  let turn: Promise<unknown> = Promise.resolve() // one transaction after the other, as in the browser; the app has none inside another
+  db.transaction = (...a: any[]) => { const r = turn.then(() => transact(a.at(-1))); turn = r.catch(() => {}); return r }
+  const transact = async (work: () => Promise<unknown>) => {
     const before = Object.fromEntries(Object.entries(b.tables).map(([t, m]) => [t, new Map(m)]))
     depth++
-    try { const r = await a.at(-1)(); depth--; if (touched) tell(); return r } catch (e) { depth--; touched = false; b.tables = before; throw e }
+    try { const r = await work(); depth--; if (touched) tell(); return r } catch (e) { depth--; touched = false; b.tables = before; throw e }
   }
 }
 

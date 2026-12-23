@@ -311,7 +311,11 @@ export function repairCourse<T extends { id: string; title: string; oneLine: str
 
 // The course name is the subject only. The learner's place, level and depth already live in the intent; repeated in the
 // title they read as part of the subject ("... at RWTH Aachen"), so they are cut here whatever the model wrote.
-const LEVEL = String.raw`(?:master'?s?|bachelor'?s?|phd|undergraduate|graduate|postgraduate)(?:\s+(?:level|degree|student|course))?`
+const LEVEL_WORD = String.raw`(?:master'?s?|bachelor'?s?|phd|undergraduate|graduate|postgraduate)`
+const LEVEL = String.raw`${LEVEL_WORD}(?:\s+(?:level|degree|student|course))?`
+// A level at the end is an addition only after punctuation, or when it says so ("Master's level"): "Scrum Master" is a subject.
+const LEVEL_TAIL = new RegExp(String.raw`(?:\s*[,:;–—]\s*|\s+-\s+)${LEVEL}\s*$|(?:\s+(?:at|for|on)(?:\s+an?|\s+the)?)?\s+${LEVEL_WORD}\s+(?:level|degree|course)\s*$`, 'i')
+const DANGLING = /\b(?:an?|the|of|to|for|with|your|my)$/i // "Choosing a Master's Degree" would lose its object
 export function plainTitle(title: string, place?: unknown): string {
   const p = typeof place === 'string' ? place.trim() : ''
   const short = p.replace(/\b(?:university|universität|universitat|college|institute|school)\b(?:\s+of)?/gi, ' ').replace(/\s+/g, ' ').trim()
@@ -319,14 +323,14 @@ export function plainTitle(title: string, place?: unknown): string {
   const names = [p, short].filter((v) => v.length >= 3).map(esc).join('|')
   // Only a place added at the END is cut, as a whole word: "Indian Constitution", "Limits" (MIT) and "History of Rome" are subjects.
   // After "in" only a teaching institution is cut: "Elections in India" is about India.
-  const school = /universi|college|institut|school|\b[A-Z]{3,}\b/i.test(p.replace(/\b(?!universi|college|institut|school)[a-z]+\b/gi, (w) => (w === w.toUpperCase() ? w : '')))
+  const school = /universi|college|institut|school|\b(?!(?:USA|UAE|USSR|GDR|DDR|FRG|PRC|DRC|KSA)\b)[A-Z]{3,}\b/i.test(p.replace(/\b(?!universi|college|institut|school)[a-z]+\b/gi, (w) => (w === w.toUpperCase() ? w : '')))
   const tail = names && new RegExp(String.raw`(?:\s*[,(:;–—-]\s*|\s+(?:at|from|for${school ? '|in' : ''})\s+)(?:the\s+)?(?:${names})(?:\s+${LEVEL})?\s*\)?\s*$`, 'i')
   let t = title
   for (let prev = ''; prev !== t; ) {
     prev = t
     t = t.replace(/\s*\((?:basic|medium|advanced|ultra)\)\s*$/i, '')
       .replace(new RegExp(String.raw`\s*\(\s*${LEVEL}\s*\)\s*$`, 'i'), '')
-      .replace(new RegExp(String.raw`\s${LEVEL}\s*$`, 'i'), '')
+      .replace(LEVEL_TAIL, (cut, at: number, all: string) => (DANGLING.test(all.slice(0, at)) ? cut : ''))
     if (tail) t = t.replace(tail, '')
     t = t.replace(/[\s,:;–—-]+$/, '')
   }

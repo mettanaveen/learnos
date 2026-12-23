@@ -158,14 +158,16 @@ class Reader {
   }
 }
 
-// "1,5" is 1.5 only when that is the one comma and no '.' is used; thousands groups ("1,000") are dropped first; any other comma between digits is unreadable.
+// "1,5" is 1.5 only when that is the one comma and no '.' is used; thousands groups ("1,000", "1,00,000") are dropped first; any other comma between digits is unreadable.
 const FRACTION: Record<string, string> = { '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅛': '1/8' }
 function normalize(s: string): string | null {
   let t = s.slice(0, MAX_TYPED).replace(/[−–—]/g, '-').replace(/\s+/g, ' ')
     .replace(/(?<=[\d)])[⁺⁻⁰¹²³⁴-⁹]+/g, (x) => '^' + [...x].map((c) => (c === '⁻' ? '-' : c === '⁺' ? '+' : '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c))).join('')) // 10³
     .replace(/(\d?)\s?([½⅓⅔¼¾⅕⅛])/g, (_, d, f) => (d ? d + ' ' : '') + FRACTION[f]) // 2½
     .replace(/(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d\/]| \d)/g, (x) => x.replace(/ /g, '')) // 1 000
-    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+    .replace(/(?<![\d.,])[1-9](?:\d{0,2}(?:,\d{3})+|\d?(?:,\d{2})+,\d{3})(?![\d,])/g, (x) => x.replace(/,/g, '')) // 1,000,000 or 1,00,000; "0,125" and "1234,567" are decimals
+    .replace(/(^|[\s=(:])-\s?([$€£¥₹])\s?(?=[\d.])/g, '$1$2-') // -$5 is $-5
+    .replace(/μ/g, 'µ') // the Greek letter for the micro sign
   const commas = t.match(/\d,\d/g)
   if (commas) { if (commas.length === 1 && !t.includes('.')) t = t.replace(/(\d),(\d)/, '$1.$2'); else return null }
   return t

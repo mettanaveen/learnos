@@ -103,10 +103,11 @@ export function parseBackup(text: string): Backup {
 const THIS_DEVICE = new Set(['learnos.device', 'learnos.diskSavedAt', 'learnos.dirty', 'learnos.debug', 'learnos.link'])
 
 const LOCAL_ONLY_META = 'backup-folder-handle'
+const localOnly = (r: Rec) => r.key === LOCAL_ONLY_META
 export async function exportAll(): Promise<Backup> {
   const tables: Record<string, Rec[]> = {}
   for (const t of TABLES) tables[t] = (await db.table(t).toArray()) as Rec[]
-  tables.meta = tables.meta.filter((r) => (r as unknown as MetaRec).key !== LOCAL_ONLY_META) // a folder handle belongs to this browser only
+  tables.meta = tables.meta.filter((r) => !localOnly(r)) // a folder handle belongs to this browser only
   const local: Record<string, string> = {}
   try {
     for (const k of Object.keys(localStorage)) {
@@ -127,10 +128,13 @@ export async function importAll(json: unknown, opts: { keepStamps?: boolean } = 
   stamping = false
   try {
     await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
+      const own = ((await db.table('meta').toArray()) as Rec[]).filter(localOnly) // this browser's folder outlives the import; one from elsewhere is never taken
+      b.tables.meta = b.tables.meta.filter((r) => !localOnly(r))
       for (const t of TABLES) {
         await db.table(t).clear()
         await db.table(t).bulkAdd(!opts.keepStamps && STAMPED.includes(t) ? b.tables[t].map((r) => ({ ...r, updatedAt: now })) : b.tables[t])
       }
+      if (own.length) await db.table('meta').bulkAdd(own)
     })
   } finally { stamping = true }
   try {

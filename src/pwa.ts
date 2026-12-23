@@ -3,6 +3,22 @@ export const UPDATE_EVENT = 'learnos-update'
 export let pendingUpdate: (() => void) | null = null
 export const applyUpdate = () => pendingUpdate?.()
 
+// The browser offers installation once, soon after the page loads, long before Settings is opened: keep the offer until the button needs it.
+export type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
+export const INSTALL_EVENT = 'learnos-install'
+export let installPrompt: InstallPrompt | null = null
+const setInstall = (p: InstallPrompt | null) => { installPrompt = p; window.dispatchEvent(new Event(INSTALL_EVENT)) }
+export function watchInstall() {
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); setInstall(e as InstallPrompt) })
+  window.addEventListener('appinstalled', () => setInstall(null))
+}
+// The browser accepts one answer per offer, so it is spent either way.
+export async function install(): Promise<void> {
+  const p = installPrompt
+  if (!p) return
+  try { await p.prompt(); await p.userChoice } finally { setInstall(null) }
+}
+
 export function registerSw() {
   const onWaiting = (activate: () => void) => { pendingUpdate = activate; window.dispatchEvent(new Event(UPDATE_EVENT)) }
   if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !window.isSecureContext) return

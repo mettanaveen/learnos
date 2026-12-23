@@ -16,6 +16,18 @@ describe('course title is the subject only', () => {
     ['Elections in India', 'India', 'Elections in India'],
     ['Linear Algebra in MIT', 'MIT', 'Linear Algebra'],
     ['Linear Algebra, MIT', 'MIT', 'Linear Algebra'],
+    ['Scrum Master', '', 'Scrum Master'],
+    ['Scrum-Master', '', 'Scrum-Master'],
+    ['From Beginner to Chess Master', '', 'From Beginner to Chess Master'],
+    ['How to Be a Phd Student', '', 'How to Be a Phd Student'],
+    ["Choosing a Master's Degree", '', "Choosing a Master's Degree"],
+    ['Elections in the USA', 'USA', 'Elections in the USA'],
+    ['Economy in the UAE', 'UAE', 'Economy in the UAE'],
+    ['Linear Algebra, Master', '', 'Linear Algebra'],
+    ["Linear Algebra – Master's", '', 'Linear Algebra'],
+    ["Linear Algebra at Master's level", '', 'Linear Algebra'],
+    ['Linear Algebra (Bachelor level)', '', 'Linear Algebra'],
+    ['Linear Algebra Undergraduate Course', '', 'Linear Algebra'],
     ['RWTH Aachen', 'RWTH Aachen', 'RWTH Aachen'], // nothing left: keep the original rather than an empty name
   ])('%s', (title, place, want) => expect(plainTitle(title, place)).toBe(want))
 })

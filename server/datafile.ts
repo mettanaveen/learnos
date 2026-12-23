@@ -1,3 +1,4 @@
+import { writePrivate } from './privatefile.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { applyTombstones, isTombstone, pruneTombstones, stampOf } from '../src/merge.ts'
@@ -43,7 +44,7 @@ function commit(rest: Record<string, unknown>, savedBy: string, backupGapMs: num
   const f = dataFile()
   fs.mkdirSync(path.dirname(f), { recursive: true })
   const tmp = `${f}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, text)
+  writePrivate(tmp, text)
   try { if (fs.existsSync(f)) fs.copyFileSync(f, f + '.bak') } catch { /* no backup copy this time */ }
   try { rotateBackups(f, backupGapMs) } catch { /* the .bak still exists */ }
   fs.renameSync(tmp, f)

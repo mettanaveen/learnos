@@ -23,3 +23,6 @@ export function earlierTrap(tag: string | undefined, courseId: string, courses: 
     .sort((a, b) => b.updatedAt - a.updatedAt)[0]
   return hit ? { course: title.get(hit.conceptId.split('.')[0])!, pattern: hit.state!.diag!.pattern! } : null
 }
+
+// Shown when no pattern could be named. It says nothing about the learner, so it is never sent on as one of their mistakes.
+export const FALLBACK_PATTERN = 'Look again at the steps you used on the questions you missed, and compare each step with the idea.'

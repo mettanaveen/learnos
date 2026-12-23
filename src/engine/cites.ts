@@ -51,7 +51,38 @@ export function overlap(part: string, extract: string): number {
   const ex = stemTokens(extract)
   return ks.filter((k) => ex.some((e) => sameStem(e, k))).length / ks.length
 }
-export const supports = (part: string, extract: string): boolean => overlap(part, extract) >= SUPPORT_MIN
+// Catch a narrow class of explicit reversed relationships. This is a rejection
+// heuristic, not a proof of entailment. Require matching words on both sides
+// of the verb so unrelated increases and decreases do not invalidate a cite.
+const DIRECTION = /\b(increases?|rises?|raises?|grows?|decreases?|reduces?|falls?|lowers?)\b/gi
+const UP = /^(increase|rise|raise|grow)/i
+function relations(text: string): { left: Set<string>; right: Set<string>; up: boolean }[] {
+  return text.split(/[.!?;\n]+/).flatMap((sentence) => {
+    const matches = [...sentence.matchAll(DIRECTION)]
+    // Multiple changes in one sentence can refer to different variables.
+    if (matches.length !== 1) return []
+    const m = matches[0]
+    const at = m.index ?? 0
+    const before = sentence.slice(0, at)
+    // Negation and complex clauses need a semantic check that this rule cannot provide.
+    if (/\b(not|never|no|cannot|doesn|doesn't)\b/i.test(before)) return []
+    const left = new Set(keyStems(before).slice(0, 8))
+    const right = new Set(keyStems(sentence.slice(at + m[0].length)).slice(0, 8))
+    return left.size && right.size ? [{ left, right, up: UP.test(m[0]) }] : []
+  })
+}
+const shared = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length
+export function reversedRelation(part: string, extract: string): boolean {
+  const claims = relations(part)
+  if (!claims.length) return false
+  const sources = relations(extract)
+  return claims.some((a) => sources.some((b) =>
+    a.up !== b.up && shared(a.left, b.left) >= 1 && shared(a.right, b.right) >= 1
+    && shared(a.left, b.left) / Math.min(a.left.size, b.left.size) >= 0.6
+    && shared(a.right, b.right) / Math.min(a.right.size, b.right.size) >= 0.6,
+  ))
+}
+export const supports = (part: string, extract: string): boolean => overlap(part, extract) >= SUPPORT_MIN && !reversedRelation(part, extract)
 
 export interface PackLike { parts: { part: string }[]; cites: { part: string; ids: string[]; score: number }[]; sources: { kind: string }[] }
 const teaching = (p: string) => !/\.f\d+$/.test(p)

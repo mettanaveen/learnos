@@ -39,3 +39,12 @@ export function SidebarIcon({ open = true, size = 18 }: { open?: boolean; size?:
     </svg>
   )
 }
+
+export function YouIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg {...base} width={size} height={size}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20c.8-4 3.7-6 7.5-6s6.700 2 7.500 6" />
+    </svg>
+  )
+}

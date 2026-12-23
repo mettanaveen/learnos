@@ -1,3 +1,5 @@
+import ExamCheck from './ExamCheck.tsx'
+import PracticeLab from './PracticeLab.tsx'
 import { useMemo, useState } from 'react'
 import { fieldOf } from '../types.ts'
 import type { Ask, Clarification, Course, Depth, Evidence, Outline } from '../types.ts'
@@ -114,11 +116,11 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
   return (
     <div className="coursev">
       <div className="band">
-        <p className="crumb">{fieldOf(course)} › {course.title}</p>
+        {!course.title.startsWith(fieldOf(course)) && <p className="crumb">{fieldOf(course)}</p>}
         <h1>{course.title}</h1>
         {course.basis && course.basis.length > 0 && <p className="small muted basis">Based on: {course.basis.map((b, i) => (<span key={b.url}>{i > 0 && ', '}<a href={b.url} target="_blank" rel="noopener noreferrer nofollow">{b.title || 'source'}</a></span>))}</p>}
         <p>
-          {course.subject}, {course.intent.level}
+          {course.title.startsWith(course.subject) ? '' : `${course.subject}, `}{course.intent.level}
           {course.intent.place ? `, ${course.intent.place}` : ''}
           {course.intent.region !== 'general' ? `, ${course.intent.region}` : ''}
         </p>
@@ -151,6 +153,8 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
             </details>
           )
         })()}
+        <details className="fold manage">
+          <summary>Manage this course</summary>
         <div className="small row inline">
           <button className="link" onClick={onArchive}>Archive this course</button>{' '}
           <button className="link" onClick={() => setDeleting(true)}>Delete this course</button>{' '}
@@ -160,6 +164,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
         <SharePack course={course} />
         <ShareToggle course={course} />
         {deleting && <ConfirmDelete label={course.title} onCancel={() => setDeleting(false)} onConfirm={onDelete} />}
+        </details>
       </div>
 
       <div className="tabs">
@@ -298,7 +303,8 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
                 )}
               </div>
             )}
-            <p className="muted small">{known} of {mainC.length} concepts at your target so far. Every lesson is listed in the contents on the left.</p>
+            <p className="muted small">{known} of {mainC.length} concepts at your target so far. Every lesson is listed under Contents.</p>
+            {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} />}
             <details className="panel fold" open={cmp ? true : undefined}>
               <summary>Compare with another course</summary>
               <CompareCourse key={cmp?.n ?? 0} course={course} onAdd={onAddMissing} initialText={cmp?.text} />
@@ -315,6 +321,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
             <h2>Try it in a new situation</h2>
             <p className="muted small">A short application first: use what you cleared in a situation you have not seen.</p>
             <TransferTab course={course} courses={courses} evidence={evidence} demo={demo} />
+            {/\b(?:engineering|rail|transport|electro|program|comput|circuit|math|physics)/i.test(course.subject + ' ' + course.title) && <PracticeLab subject={course.subject + ' ' + course.title} />}
             <h2>Build something with it</h2>
             <Projects course={course} tops={tops} />
           </>

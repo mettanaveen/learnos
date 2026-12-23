@@ -32,10 +32,11 @@ describe('teach fully, test on new instances', () => {
     const out = sealConcept(lesson(), undefined)
     expect(out.defects.find((d: any) => d.code === 'SKILL_MIX')).toMatchObject({ rung: 3, missing: ['different-way'] })
   })
-  it('corrects a worked answer from its calc', () => {
+  it('never edits a worked answer; a calc that disagrees is flagged', () => {
     const out = sealConcept(lesson({ worked: [{ ...worked, answer: '4 m/s', writeAs: 'v = 12 / 4 = 4 m/s' }] }), undefined)
-    expect(out.rungs[0].worked[0].answer).toBe('3 m/s')
-    expect(out.rungs[0].worked[0].writeAs).toContain('= 3 m/s')
+    expect(out.rungs[0].worked[0].answer).toBe('4 m/s')
+    expect(out.rungs[0].worked[0].unchecked).toBe(true)
+    expect(out.defects.find((d: any) => d.code === 'CALC_MISMATCH')).toMatchObject({ rung: 3, idx: 0 })
   })
   it('keeps the worked figure and teaching figures; a copied figure question is dropped', () => {
     const fig = { kind: 'function', x: { label: 'x', unit: 's', min: 0, max: 4 }, y: { label: 'y', unit: 'm' }, curves: [{ expr: 'x^2', label: 'p' }] }

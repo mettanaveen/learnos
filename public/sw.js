@@ -2,7 +2,7 @@
 // The build (vite.config.ts) rewrites the two lines below: a version from the build hash and the entry assets to precache.
 const CACHE = 'learnos-shell-dev'
 const PRECACHE = [] // __PRECACHE__
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 
 // Mirror of src/swroute.ts
 function swRoute(req, origin) {
@@ -50,7 +50,7 @@ self.addEventListener('fetch', (e) => {
     return
   }
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+    caches.match(e.request, {ignoreVary:true}).then((hit) => hit || fetch(e.request).then((r) => {
       if (r.ok && r.type === 'basic') { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)) }
       return r
     })),

@@ -76,7 +76,7 @@ export function goodReply(system: string, user: string): { kind: string; json: a
   }
   if (user.includes('"styleThatFailed"')) { const used = USED(user); const m = Object.keys(METHODS).find((k) => !used.includes(k)) ?? 'story'; return { kind: 'reexplain', json: { style: m, method: m, text: `Here is the same idea by way of ${m}: picture a larger cause giving a larger effect.` } } }
   if (user.includes('<<<ANSWER')) return { kind: 'check', json: { verdict: 'correct', met: [], feedback: 'Good.' } }
-  if (system === DIAGNOSE_SYSTEM) return { kind: 'diagnose', json: { pattern: 'You tend to skip the middle step.', reteach: 'Walk one case through slowly, one step at a time.', focus: ['middle step'] } }
+  if (system.includes(DIAGNOSE_SYSTEM)) return { kind: 'diagnose', json: { pattern: 'You tend to skip the middle step.', reteach: 'Walk one case through slowly, one step at a time.', focus: ['middle step'], beliefs: ['You think the middle step can be skipped.'] } }
   return { kind: 'other', json: { repeats: [] } }
 }
 

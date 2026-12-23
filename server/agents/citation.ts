@@ -13,6 +13,7 @@ export interface CiteResult {
   references: number
   citing: { title: string; year: number | null; url: string }[] // a few recent works that cite it
   bibtex: string
+  retractionChecked?: boolean
   retracted: boolean // Crossref lists a retraction notice for this DOI; no BibTeX is given then
 }
 
@@ -73,8 +74,8 @@ export async function citePaper(doiIn: string, shownTitle: string): Promise<Cite
   const year: number | null = cr.issued?.['date-parts']?.[0]?.[0] ?? cr.published?.['date-parts']?.[0]?.[0] ?? null
   const venue = String((cr['container-title'] ?? [])[0] ?? '')
   const verified = titleMatch(title, shownTitle) >= 0.6 // no title to compare means not verified
-  // the one extra Crossref call, only on this click; not verified live. A failure counts as not retracted (the check is best effort).
-  const retracted = ((await getJson(`https://api.crossref.org/works?filter=updates:${encodeURIComponent(doi)},update-type:retraction&rows=0`).catch(() => null))?.message?.['total-results'] ?? 0) > 0
+  const notices = (await getJson(`https://api.crossref.org/works?filter=updates:${encodeURIComponent(doi)},update-type:retraction&rows=0`).catch(() => null))?.message?.['total-results']
+  const retracted = Number.isFinite(notices) && notices > 0
   // citation graph from OpenAlex (best effort)
   let citing: CiteResult['citing'] = []
   try {
@@ -99,6 +100,7 @@ export async function citePaper(doiIn: string, shownTitle: string): Promise<Cite
     references: Number(cr['references-count'] ?? 0),
     citing,
     bibtex: retracted ? '' : toBibtex({ title: title || shownTitle, authors, year, venue, doi, type: String(cr.type ?? '') }),
+    retractionChecked: Number.isFinite(notices),
     retracted,
   }
 }

@@ -4,6 +4,7 @@ import { conceptCleared } from './engine/depth.ts'
 import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
 import { isTombstone, pruneTombstones, type Tombstone } from './merge.ts'
+import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
 // Everything the learner owns lives in this browser (IndexedDB). Lessons are stored too, so
@@ -102,9 +103,12 @@ export function parseBackup(text: string): Backup {
 // Per-browser values that must never travel in a snapshot: a restored tablet would take the laptop's device id and never see newer copies.
 const THIS_DEVICE = new Set(['learnos.device', 'learnos.diskSavedAt', 'learnos.dirty', 'learnos.debug', 'learnos.link'])
 
+const LOCAL_ONLY_META = 'backup-folder-handle'
+const localOnly = (r: Rec) => r.key === LOCAL_ONLY_META
 export async function exportAll(): Promise<Backup> {
   const tables: Record<string, Rec[]> = {}
   for (const t of TABLES) tables[t] = (await db.table(t).toArray()) as Rec[]
+  tables.meta = tables.meta.filter((r) => !localOnly(r)) // a folder handle belongs to this browser only
   const local: Record<string, string> = {}
   try {
     for (const k of Object.keys(localStorage)) {
@@ -125,10 +129,13 @@ export async function importAll(json: unknown, opts: { keepStamps?: boolean } = 
   stamping = false
   try {
     await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
+      const own = ((await db.table('meta').toArray()) as Rec[]).filter(localOnly) // this browser's folder outlives the import; one from elsewhere is never taken
+      b.tables.meta = b.tables.meta.filter((r) => !localOnly(r))
       for (const t of TABLES) {
         await db.table(t).clear()
         await db.table(t).bulkAdd(!opts.keepStamps && STAMPED.includes(t) ? b.tables[t].map((r) => ({ ...r, updatedAt: now })) : b.tables[t])
       }
+      if (own.length) await db.table('meta').bulkAdd(own)
     })
   } finally { stamping = true }
   try {
@@ -214,7 +221,7 @@ export async function deleteCourse(id: string): Promise<void> {
     await db.packs.bulkDelete(ownedKeys(await db.packs.toArray(), id, ids, (r) => r.conceptId, (r) => r.conceptId, (r) => r.courseId) as string[])
     await db.progress.bulkDelete(ownedKeys(await db.progress.toArray(), id, ids, (r) => r.conceptId, (r) => r.conceptId, (r) => r.courseId) as string[])
     await db.projects.where('courseId').equals(id).delete()
-    await db.meta.delete(`ideas:${id}`)
+    await db.meta.bulkDelete([`ideas:${id}`, `exam:${id}`])
     const cur = (await db.meta.get('cursor'))?.value as { courseId?: string } | undefined
     if (cur?.courseId === id) await db.meta.delete('cursor')
     await db.courses.delete(id)
@@ -252,6 +259,8 @@ export const markCleared = (conceptId: string) => { rememberCleared(conceptId); 
 // A test-out is marked tried BEFORE the first question shows, so leaving or reloading mid-check cannot be used to see questions for free.
 // (The old marker lived in localStorage; it is still honoured.)
 export const markTestOutTried = (conceptId: string) => db.meta.put({ key: `testout-tried:${conceptId}`, value: true })
+// The questions were retired before the check could be taken: it does not count as tried.
+export const undoTestOutTried = (conceptId: string) => { try { localStorage.removeItem(`learnos.testout.${conceptId}`) } catch { /* no localStorage */ } return db.meta.delete(`testout-tried:${conceptId}`) }
 export async function testOutTried(conceptId: string): Promise<boolean> {
   try { if (localStorage.getItem(`learnos.testout.${conceptId}`) === '1') return true } catch { /* no localStorage */ }
   return !!(await db.meta.get(`testout-tried:${conceptId}`).catch(() => undefined))?.value
@@ -296,16 +305,18 @@ export const putProgress = (conceptId: string, state: CardState): Promise<Progre
 }
 
 // Where the learner is, kept in the database (not only localStorage) so it travels in the saved copy to the other device. updatedAt is stamped by the meta hook.
-export interface Resume { courseId?: string; conceptId?: string; field?: string; view?: 'home' | 'book' | 'mixed'; tab?: string; settings?: boolean; at: number }
+export interface Resume { courseId?: string; conceptId?: string; field?: string; view?: 'home' | 'you' | 'book' | 'mixed'; tab?: string; settings?: boolean; at: number }
 export async function getResume(): Promise<Resume | undefined> {
   const v = (await db.meta.get('resume').catch(() => undefined))?.value as Resume | undefined
   return v && typeof v === 'object' && typeof v.at === 'number' ? v : undefined
 }
-export async function putResume(e: Omit<Resume, 'at'>): Promise<MetaRec> {
+// `at` is when the learner got there, not when the write got its turn: a slow write for the page just left must never look newer than the page they are on.
+export async function putResume({ at = Date.now(), ...e }: Omit<Resume, 'at'> & { at?: number }): Promise<MetaRec> {
   const old = await db.meta.get('resume').catch(() => undefined)
   const o = old?.value as Resume | undefined
   if (old && o && o.courseId === e.courseId && o.conceptId === e.conceptId && o.field === e.field && o.view === e.view && o.tab === e.tab && !!o.settings === !!e.settings) return old // the same place: no write, so nothing to sync
-  const rec: MetaRec = { key: 'resume', value: { ...e, at: Date.now() }, updatedAt: syncNow() }
+  if (old && o && o.at > at && o.at <= Date.now()) return old // a later place is already saved (a time in the future is a wrong clock, and is replaced)
+  const rec: MetaRec = { key: 'resume', value: { ...e, at }, updatedAt: syncNow() }
   await db.meta.put(rec)
   return rec
 }
@@ -353,3 +364,45 @@ export async function getIdeas(courseId: string): Promise<Idea[]> {
   return ((await db.meta.get(`ideas:${courseId}`))?.value as Idea[]) ?? []
 }
 export const setIdeas = (courseId: string, ideas: Idea[]) => db.meta.put({ key: `ideas:${courseId}`, value: ideas })
+
+// Practice exam results and "Working toward" live in db.meta, so they are saved to the computer and combined with other devices like all other progress.
+// Earlier versions kept them in localStorage: moveOldLocal moves them at startup, and a read moves what a restored older backup brought.
+const takeOld = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
+const dropOld = (key: string) => { try { localStorage.removeItem(key) } catch { /* no localStorage */ } }
+const changeExam = (courseId: string, change: (log: ExamLog) => ExamLog, stamp?: (marks: Mark[]) => number): Promise<Mark[]> => db.transaction('rw', db.meta, async () => {
+  const next = change(parseExam((await db.meta.get(`exam:${courseId}`))?.value))
+  await db.meta.put({ key: `exam:${courseId}`, value: next, ...(stamp ? { updatedAt: stamp(next.marks) } : {}) })
+  return next.marks
+})
+export async function getExam(courseId: string): Promise<Mark[]> {
+  const old = `learnos.course:${courseId}:exam`, raw = takeOld(old)
+  if (raw !== null) {
+    let marks: unknown = []
+    try { marks = JSON.parse(raw) } catch { /* unreadable: nothing to move */ }
+    await changeExam(courseId, (log) => mergeExam(log, { marks }), (all) => all.at(-1)?.at ?? 1) // stamped with when it was taken, so moving it does not look like new work on a course deleted elsewhere
+    dropOld(old)
+  }
+  return parseExam((await db.meta.get(`exam:${courseId}`))?.value).marks
+}
+export const addExam = (courseId: string, marks: Mark[]) => changeExam(courseId, (log) => mergeExam(log, { marks }))
+export const clearExam = (courseId: string) => changeExam(courseId, (log) => ({ marks: [], clearedAt: Math.max(log.clearedAt ?? 0, ...log.marks.map((m) => m.at)) }))
+
+const OLD_AIM = 'learnos.aim'
+export async function getAim(): Promise<string> {
+  const row = await db.meta.get('aim'), old = takeOld(OLD_AIM)
+  if (old !== null) {
+    if (!row && old) await db.meta.put({ key: 'aim', value: old, updatedAt: 1 }) // its age is unknown: a text typed since on another device wins
+    dropOld(OLD_AIM)
+  }
+  return typeof row?.value === 'string' ? row.value : row ? '' : old ?? ''
+}
+export const setAim = (value: string) => db.meta.put({ key: 'aim', value })
+// Run before the first sync, which may replace everything in localStorage. True when something was moved, so it still has to be saved.
+export async function moveOldLocal(): Promise<boolean> {
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage) } catch { /* no localStorage */ }
+  const courses = keys.map((k) => /^learnos\.course:([^:]+):exam$/.exec(k)?.[1]).filter((id): id is string => !!id)
+  for (const id of courses) await getExam(id)
+  if (keys.includes(OLD_AIM)) await getAim()
+  return courses.length > 0 || keys.includes(OLD_AIM)
+}

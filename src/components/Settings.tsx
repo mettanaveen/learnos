@@ -1,3 +1,6 @@
+import DeviceStorage from './DeviceStorage.tsx'
+import InstallApp from './InstallApp.tsx'
+import { chooseBackupFolder, backupFolderName, saveFolderBackup, forgetBackupFolder, folderSupported } from '../backupFolder.ts'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import * as drive from '../drive.ts'
 import { HOSTED, apiHeaders, hostedKeys, loadRoutePrefs, loadTokenPrefs, saveRoutePrefs, saveTokenPrefs } from '../keys.ts'
@@ -11,8 +14,8 @@ import { Protect } from './Protect.tsx'
 import DiskNotice from './DiskNotice.tsx'
 import { getTiers, setBilling, DATA_USE, SOURCE_TEXT, type TierRow } from '../tierapi.ts'
 
-interface Keys { gemini: string[]; geminiStrong?: string; openrouter: { key: string; model: string; strong?: string } | null; nvidia: { key: string; model: string; strong?: string } | null; custom?: { key: string; base?: string; host?: string; model: string; strong?: string } | null; search?: { provider: string; key: string } | null }
-type Prov = 'gemini' | 'openrouter' | 'nvidia' | 'custom'
+interface Keys { groq?: { key: string; model: string; strong?: string } | null; gemini: string[]; geminiStrong?: string; openrouter: { key: string; model: string; strong?: string } | null; nvidia: { key: string; model: string; strong?: string } | null; custom?: { key: string; base?: string; host?: string; model: string; strong?: string } | null; search?: { provider: string; key: string } | null }
+type Prov = 'gemini' | 'openrouter' | 'nvidia' | 'groq' | 'custom'
 // Base addresses and key pages come from each vendor's own docs.
 const PRESETS = [
   { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys' },
@@ -27,6 +30,7 @@ const PRESETS = [
 ]
 const TAIL = ['Paste it above and press Add key. Never share this key or paste it into chat.', "Check the provider's page, steps can change. Provider terms may require you to be 18 or older.", 'If the key is paid, set a spending cap or budget alert in the provider account so a mistake cannot cost you much.']
 const STEPS: Record<string, string[]> = {
+  groq: ['Open console.groq.com/keys and sign in.', 'Create an API key and copy it.', 'Use Automatic models, or enter a model ID from console.groq.com/docs/models.'],
   gemini: ['Open aistudio.google.com in your browser.', 'Sign in with your Google account.', 'Press "Get API key".', 'Press "Create API key" and pick a project if asked.', 'Press the copy button next to the new key.'],
   openrouter: ['Open openrouter.ai in your browser.', 'Press Sign up and make an account.', 'Open the Keys page from your account menu.', 'Press "Create key" and give it any name.', 'Copy the key. Models whose names end in ":free" cost nothing.'],
   nvidia: ['Open build.nvidia.com in your browser.', 'Sign in or make a free account.', 'Pick any model from the list.', 'Press "Get API key".', 'Copy the key. It starts with "nvapi-".'],
@@ -48,6 +52,9 @@ async function call(body: unknown): Promise<Keys> {
 // Name, keys (free or paid, several allowed), demo mode and erase, all in one place. Keys live in a file on this computer, never in the browser.
 export default function Settings({ open, onClose, demo, onDemo, name, onName, aiLine, onKeysChanged }: { open: boolean; onClose: () => void; demo: boolean; onDemo: (v: boolean) => void; name: string; onName: (v: string) => void; aiLine: string; onKeysChanged: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [folderName, setFolderName] = useState('')
+  const [folderMessage, setFolderMessage] = useState('')
+  useEffect(() => { if (open) void backupFolderName().then(setFolderName).catch(() => {}) }, [open])
   const [tp, setTp] = useState(loadTokenPrefs)
   const [route, setRoute] = useState(loadRoutePrefs)
   const [dev, setDev] = useState(() => { try { return localStorage.getItem('learnos.debug') === '1' } catch { return false } })
@@ -81,7 +88,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
   const [auto, setAuto] = useState(true) // "auto" tells the server to find free models itself
-  const pickable = prov === 'openrouter' || prov === 'nvidia'
+  const pickable = prov === 'openrouter' || prov === 'nvidia' || prov === 'groq'
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [sure, setSure] = useState('')
@@ -110,12 +117,17 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
   }
   const dStamp = async () => { const d = await drive.lastModified(); setDLast(d ? d.toLocaleString() : 'none yet') }
   const lockedMsg = 'Protection is on but locked. Unlock it below first, so the backup is encrypted and not saved as a plain file.'
-  const download = async () => {
+  const download = async (toFiles = false) => {
     if (protectionOn() && !isUnlocked()) { setBkErr(lockedMsg); return }
-    const url = URL.createObjectURL(new Blob([await sealObject(await exportAll() as any)], { type: 'application/json' }))
-    const a = document.createElement('a')
-    a.href = url; a.download = `learnos-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click()
-    URL.revokeObjectURL(url)
+    try {
+      const filename = `learnos-backup-${new Date().toISOString().slice(0, 10)}.json`
+      const file = new File([await sealObject(await exportAll() as any)], filename, { type: 'application/json' })
+      // "Share to Files" where the browser can share a file (iPad); otherwise the normal download
+      if (toFiles && navigator.canShare?.({ files: [file] }) && navigator.share) { try { await navigator.share({ files: [file], title: 'LearnOS backup' }); return } catch (e) { if (e instanceof Error && e.name === 'AbortError') return } }
+      const url = URL.createObjectURL(file), a = document.createElement('a')
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch { setBkErr('Could not export the backup. Your saved data is unchanged.') }
   }
   const pick = async (f?: File) => {
     setBk(null); setBkErr(''); setRs(''); setLockedText(null)
@@ -166,9 +178,9 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <p className="muted small">Uses more of your quota and is a little slower, but lessons are written by the stronger model.</p>
       <label className="small"><input type="checkbox" checked={link} onChange={(e) => { setLink(e.target.checked); try { localStorage.setItem('learnos.link', e.target.checked ? '1' : '0') } catch { /* storage unavailable */ } }} /> Link new lessons to what I already learned</label>
       <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off sends only the topic.</p>
-      {keys && (keys.gemini.length > 0 || keys.openrouter || keys.nvidia || keys.custom) && !keys.geminiStrong && !keys.openrouter?.strong && !keys.nvidia?.strong && !keys.custom?.strong && <p className="muted small">You set one model; it does both jobs.</p>}
+      {keys && (keys.gemini.length > 0 || keys.openrouter || keys.nvidia || keys.groq || keys.custom) && !keys.geminiStrong && !keys.openrouter?.strong && !keys.nvidia?.strong && !keys.groq?.strong && !keys.custom?.strong && <p className="muted small">You set one model; it does both jobs.</p>}
       {keys && (() => {
-        const all: [string, string][] = [['gemini', 'Gemini'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA'], ['custom', 'Custom']]
+        const all: [string, string][] = [['gemini', 'Gemini'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA'], ['groq', 'Groq'], ['custom', 'Custom']]
         const has = (k: string) => (k === 'gemini' ? keys.gemini.length > 0 : !!(keys as unknown as Record<string, unknown>)[k])
         const have = all.filter(([k]) => has(k))
         const pick = (which: 'writer' | 'worker', v: string) => { const n = { ...route, [which]: v }; setRoute(n); saveRoutePrefs(n) }
@@ -205,9 +217,10 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           <Fragment key={i}><li className="between"><span>Google Gemini key {k}{i === 0 ? ' (main)' : ''}{i === 0 && keys.geminiStrong ? ` · lessons: ${keys.geminiStrong}` : ''}</span>{i === 0 && <span><button className="link small" onClick={() => testKey('gemini')}>Test this key</button> {tests.gemini}</span>}<button className="link small" disabled={busy} onClick={() => run({ action: 'remove', provider: 'gemini', index: i })}>Remove</button></li>{tierBlock('gemini', i)}</Fragment>
         ))}
         {keys?.openrouter && <><li className="between"><span>OpenRouter key {keys.openrouter.key} · {keys.openrouter.model}</span><span><button className="link small" onClick={() => testKey('openrouter')}>Test this key</button> {tests.openrouter}</span><button className="link small" disabled={busy} onClick={() => run({ action: 'remove', provider: 'openrouter' })}>Remove</button></li>{tierBlock('openrouter', 0)}</>}
+        {keys?.groq && <><li className="between"><span>Groq key {keys.groq.key} · {keys.groq.model}</span><span><button className="link small" onClick={() => testKey('groq')}>Test this key</button> {tests.groq}</span><button className="link small" disabled={busy} onClick={() => run({ action: 'remove', provider: 'groq' })}>Remove</button></li>{tierBlock('groq', 0)}</>}
         {keys?.nvidia && <><li className="between"><span>NVIDIA key {keys.nvidia.key} · {keys.nvidia.model}</span><span><button className="link small" onClick={() => testKey('nvidia')}>Test this key</button> {tests.nvidia}</span><button className="link small" disabled={busy} onClick={() => run({ action: 'remove', provider: 'nvidia' })}>Remove</button></li>{tierBlock('nvidia', 0)}</>}
         {keys?.custom && <><li className="between"><span>Other provider {keys.custom.host ?? keys.custom.base} key {keys.custom.key} · {keys.custom.model}{keys.custom.strong ? ` · lessons: ${keys.custom.strong}` : ''}</span><span><button className="link small" onClick={() => testKey('custom')}>Test this key</button> {tests.custom}</span><button className="link small" disabled={busy} onClick={() => run({ action: 'remove', provider: 'custom' })}>Remove</button></li>{tierBlock('custom', 0)}</>}
-        {keys && keys.gemini.length === 0 && !keys.openrouter && !keys.nvidia && !keys.custom && <li className="muted small">No key yet.</li>}
+        {keys && keys.gemini.length === 0 && !keys.openrouter && !keys.nvidia && !keys.groq && !keys.custom && <li className="muted small">No key yet.</li>}
       </ul>
       <form onSubmit={(e) => { e.preventDefault(); run({ action: 'add', provider: prov, key, model: pickable && auto ? 'auto' : model, base, strongModel: strong }) }} className="stack">
         <label className="lbl" htmlFor="kp">Add a key</label>
@@ -215,9 +228,10 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           <option value="gemini">Google Gemini</option>
           <option value="openrouter">OpenRouter</option>
           <option value="nvidia">NVIDIA</option>
+          <option value="groq">Groq</option>
           <option value="custom">Another provider (any OpenAI-compatible)</option>
         </select>
-        {prov !== 'gemini' && prov !== 'custom' && <p className="muted small">{prov === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} is used when Gemini is out of quota, or on its own if it is the only key. Lessons and written answers sent for checking then go to that provider.</p>}
+        {prov !== 'gemini' && prov !== 'custom' && <p className="muted small">{prov === 'groq' ? 'Groq' : prov === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} is used when Gemini is out of quota, or on its own if it is the only key. Lessons and written answers sent for checking then go to that provider.</p>}
         {pickable && (
           <>
             <label className="lbl" htmlFor="mm">Models</label>
@@ -229,6 +243,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           </>
         )}
         {prov === 'openrouter' && !auto && <input aria-label="Questions and checks model" placeholder="vendor/model-name, another/model-name" value={model} onChange={(e) => setModel(e.target.value)} />}
+        {prov === 'groq' && !auto && <input aria-label="Questions and checks model (optional)" placeholder="openai/gpt-oss-20b" value={model} onChange={(e) => setModel(e.target.value)} />}
         {prov === 'nvidia' && !auto && <input aria-label="Questions and checks model (optional)" placeholder="nvidia/nemotron-3-ultra-550b-a55b (default)" value={model} onChange={(e) => setModel(e.target.value)} />}
         {prov === 'custom' && (
           <>
@@ -273,6 +288,17 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
         <button className="primary" disabled={busy || skey.length < 15}>Add key</button>
       </form>
 
+      <h3 className="shelfh">Local storage</h3>
+      <InstallApp />
+      <DeviceStorage />
+      {folderSupported() ? <>
+        <div className="row">
+          <button onClick={() => chooseBackupFolder().then((n) => { setFolderName(n); setFolderMessage('Folder selected.') }).catch(() => setFolderMessage('Folder selection cancelled or unavailable.'))}>Choose backup folder</button>
+          {folderName && <><button onClick={() => saveFolderBackup().then(() => setFolderMessage('Backup saved.')).catch(() => setFolderMessage('Backup could not be saved. Check folder permission.'))}>Save backup to folder</button><button onClick={() => forgetBackupFolder().then(() => { setFolderName(''); setFolderMessage('Folder disconnected.') })}>Disconnect</button></>}
+        </div>
+        {folderName && <p className="small">Folder · {folderName}</p>}
+      </> : <p className="small">Folder selection is unavailable here. Download a backup and choose its location in your browser.</p>}
+      {folderMessage && <p role="status">{folderMessage}</p>}
       <h3 className="shelfh">Your data</h3>
       <p className="muted small">Everything you learn is saved in this browser only.</p>
       <div className="row">
@@ -281,7 +307,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
         {dev && !HOSTED && <CallLog />}
       </div>
       <GuestSettings />
-      <div className="row"><button onClick={download}>Download my data</button></div>
+      <div className="row"><button onClick={() => void download()}>Download my data</button><button onClick={() => void download(true)}>Save backup to Files</button></div>
       <p className="muted small">Unless you turn on a passphrase below, the file is not encrypted. Keep it private, because anyone who has it can read your courses and answers.</p>
       <label className="lbl" htmlFor="rf">Restore from a file</label>
       <input id="rf" type="file" accept="application/json,.json" onChange={(e) => pick(e.target.files?.[0])} />

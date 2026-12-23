@@ -1,3 +1,4 @@
+import { writePrivate } from './privatefile.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,12 +9,27 @@ import { copiesTeaching, instancesOf } from '../src/engine/copycheck.ts'
 import { cleanFigure, figureText, figureRead, questionFigure } from '../src/engine/figure.ts'
 import { isRoute, pathAnswer, sameRoute } from '../src/engine/schematic.ts'
 import { screenRungs, vocabOf, hookUsesUntaught, type VocabCtx } from '../src/engine/vocab.ts'
-import { addMotive, answerFromLesson, checkCalc, cleanWorked, rankItems, rungDefects, rungNotes, skillOf, type Defect } from './sealmore.ts'
+import { evalCalc } from '../src/engine/calc.ts'
+import { addMotive, answerFromLesson, checkCalc, cleanWorked, rankItems, rungDefects, rungNotes, saysValue, skillOf, type Defect } from './sealmore.ts'
 import { CAPS } from './schemas.ts'
-import { fmtNumber, gradeMcq, gradeNumber, isUndone, parseNumber, WORK_IT_OUT } from '../src/engine/grade.ts'
+import { fmtNumber, gradeMcq, gradeNumber, isUndone, numberSlip, parseNumber, WORK_IT_OUT } from '../src/engine/grade.ts'
 import { takeMarkers, copyDefects, finishSources, type Claim } from './citeseal.ts'
 import type { Source } from './find/types.ts'
 
+import { convert as convertOption } from '../src/engine/units.ts'
+
+// Only reject scalar choices whose equivalence can be established.
+export function ambiguousOptions(options: string[]) {
+  const values = options.map(o => {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*((?:[a-zA-ZµΩ%°][a-zA-ZµΩ%°²³/^0-9-]*)?)$/i.exec(o.trim())
+    return m && Number.isFinite(+m[1]) ? { value: +m[1], unit: m[2] } : null
+  })
+  return values.some((a,i) => a && values.slice(i+1).some(b => {
+    if (!b) return false
+    const n = a.unit === b.unit ? a.value : a.unit && b.unit ? convertOption(a.value,a.unit,b.unit) : null
+    return n !== null && Math.abs(n-b.value) <= 1e-12 * Math.max(Math.abs(n),Math.abs(b.value))
+  }))
+}
 // Answer keys live here, not in the browser. A question leaves the server as prompt + options + hints; the key stays in this store
 // (kept on disk so lessons saved on the device still grade after a restart). Grading and the "afterwards" text come back from /api/grade.
 // Honest limit: this stops reading answers out of the page; the learner still owns the device, so stored progress can be edited locally.
@@ -50,8 +66,8 @@ function save(retry = true) {
   while (s.size > MAX_KEYS) s.delete(s.keys().next().value!)
   try {
     const tmp = file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(s)))
-    try { const old = fs.readFileSync(file, 'utf8'); JSON.parse(old); fs.writeFileSync(file + '.bak', old) } catch { /* first save, or the current file is damaged: keep the older backup */ }
+    writePrivate(tmp, JSON.stringify(Object.fromEntries(s)))
+    try { const old = fs.readFileSync(file, 'utf8'); JSON.parse(old); writePrivate(file + '.bak', old) } catch { /* first save, or the current file is damaged: keep the older backup */ }
     fs.renameSync(tmp, file)
   } catch (e: any) { // e.g. Windows EPERM while another program holds the file: the old file stays as it was, keys stay in memory
     if (retry) { console.error('[seal] could not save the key file; trying once more'); setTimeout(() => save(false), 500).unref() }
@@ -101,6 +117,7 @@ export function sealItem(raw: any): Record<string, unknown> | null {
     options0.forEach((o, i) => { if (!seen.has(nk(o))) { seen.add(nk(o)); keep.push(i) } })
     if (keep.length < 2) return null
     const options = keep.map((i) => options0[i])
+    if (ambiguousOptions(options)) return null
     const ci = options.findIndex((o) => nk(o) === nk(options0[ci0]))
     const why = why0.length === options0.length ? keep.map((i) => why0[i]) : []
     const hasCorrectDup = options0.some((o, i) => i !== ci0 && nk(o) === nk(options0[ci0]))
@@ -123,6 +140,11 @@ export function sealItem(raw: any): Record<string, unknown> | null {
     const c = checkCalc(raw, item.answerNumber!)
     if (c === null) return null
     if (typeof c === 'number') { item = { ...item, answerNumber: c }; calcOk = true }
+  }
+  if (item.type === 'mcq') { // a computed choice question: the keyed option must say the value its own calculation gives, else the key is wrong
+    const v = str(raw.calc) ? evalCalc(str(raw.calc)) : null
+    const keyed = item.options![item.correctIndex!]
+    if (v !== null && Number.isFinite(v) && /\d/.test(keyed) && !saysValue(keyed, v)) return null
   }
   item = sanitizeItem(item).item
   if (item.type === 'number' && fig?.kind === 'svg') { if (needsFig) return null; fig = null } // an AI-drawn picture never backs a number question, with or without a `read` field
@@ -284,7 +306,14 @@ export function sealConcept(result: any, taught?: string, seed = '', ctx: SealCt
   return result
 }
 
-export interface Graded { ok: boolean; verdict: 'correct' | 'partly' | 'incorrect'; feedback: string; afterwards: string; reference: string }
+export interface Graded { ok: boolean; verdict: 'correct' | 'partly' | 'incorrect'; feedback: string; afterwards: string; reference: string; belief?: string }
+
+// The idea that usually leads to this wrong choice. Withheld when it would point at the right one.
+function beliefOf(item: Item, choice: unknown): string {
+  const b = Number.isInteger(choice) && choice !== item.correctIndex ? str(item.optionWhy?.[choice as number]).trim() : ''
+  const tells = /\b(actually|in fact|in reality|the truth|instead of|rather than|when it|but it|correct|right answer)\b/i
+  return b && !tells.test(b) && !leaksAny(b, [item]) && !overlapsReference(b, item.referenceAnswer) && !overlapsReference(b, str(item.options?.[item.correctIndex ?? -1])) ? b : ''
+}
 
 // `check` grades free text (the model); everything else is decided here. The explanation after the answer is released only on a right
 // answer or after two misses counted here, so a learner cannot ask for it early.
@@ -297,12 +326,20 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
   else if (item.type === 'number') {
     const typed = str(answer).slice(0, 200) // a number never needs more; cut before any parsing
     verdict = parseNumber(typed) !== null && gradeNumber(item, typed) ? 'correct' : 'incorrect'
-    if (verdict !== 'correct' && isUndone(typed)) feedback = WORK_IT_OUT // an undone calculation is never credited, right value or not, so this reveals nothing
+    if (verdict !== 'correct') feedback = isUndone(typed) ? WORK_IT_OUT : numberSlip(item, typed) // an undone calculation is never credited, right value or not, so this reveals nothing
   }
   else {
-    const r = await check(item.prompt, item.referenceAnswer, str(answer).slice(0, 800))
-    verdict = r?.verdict === 'correct' || r?.verdict === 'partly' ? r.verdict : 'incorrect'
-    feedback = str(r?.feedback)
+    const typed = str(answer).slice(0, 800)
+    const ask = async () => {
+      const r = await check(item.prompt, item.referenceAnswer, typed)
+      return { v: (r?.verdict === 'correct' || r?.verdict === 'partly' ? r.verdict : 'incorrect') as Graded['verdict'], f: str(r?.feedback) }
+    }
+    let g = await ask()
+    // Second look, only when the first grade may be unfair: a real sentence in the learner's OWN words. An answer that reuses the reference's words and
+    // was still marked wrong usually has them the wrong way round, so it gets none. One extra call, once per question; a failed or again-wrong recheck keeps the first grade.
+    if (g.v === 'incorrect' && !misses.has(keyId) && typed.split(/\s+/).length >= 6 && !overlapsReference(typed, item.referenceAnswer)) g = await ask().then((s) => (s.v === 'incorrect' ? g : s), () => g)
+    verdict = g.v
+    feedback = g.f
     if (verdict !== 'correct' && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
   }
   const ok = verdict === 'correct'
@@ -313,5 +350,6 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
   if (item.type === 'text' && !ok && n < 2 && feedback && overlapsReference(feedback, item.referenceAnswer)) feedback = SAFE_HINTS[1] // the grader quoted the reference before it is due
   const due = ok || n >= 2 // after a right answer or 2 misses the learner gets the full solution: the reference answer and the explanation
   const reference = !due ? '' : item.type === 'mcq' ? str(item.options?.[item.correctIndex ?? -1]) : item.type === 'number' ? `${fmtNumber(item.answerNumber as number)}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer
-  return { ok, verdict, feedback, afterwards: due ? item.afterwards : '', reference }
+  const belief = !ok && item.type === 'mcq' ? beliefOf(item, choice) : ''
+  return { ok, verdict, feedback, afterwards: due ? item.afterwards : '', reference, ...(belief ? { belief } : {}) }
 }

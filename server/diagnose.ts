@@ -2,9 +2,10 @@ import type { Item } from '../src/types.ts'
 import { leaksAny } from '../src/engine/leak.ts'
 import { fmtNumber, gradeNumber, parseNumber } from '../src/engine/grade.ts'
 import { isClosed, isSolved, peekKey } from './seal.ts'
-import { validTag } from '../src/engine/errortags.ts'
+import { FALLBACK_PATTERN, validTag } from '../src/engine/errortags.ts'
 import { validMethod } from '../src/engine/methods.ts'
 import { DIAGNOSE_SYSTEM } from './prompts.ts'
+export { FALLBACK_PATTERN }
 
 // "Where did it go wrong": the pattern across a learner's wrong answers and a new explanation aimed at it.
 // Answer keys are looked up here by id; nothing the browser says about the right answer is used. The leak check against every still-open
@@ -13,7 +14,6 @@ const clip = (s: unknown, n: number) => String(s ?? '').slice(0, n)
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
 type Ask = (system: string, user: string) => Promise<any>
 type Fence = (text: string, tag: string) => string
-export const FALLBACK_PATTERN = 'Look again at the steps you used on the questions you missed, and compare each step with the idea.'
 
 const keyText = (it: Item) => (it.type === 'mcq' ? it.options?.[it.correctIndex ?? -1] ?? '' : it.type === 'number' ? `${typeof it.answerNumber === 'number' ? fmtNumber(it.answerNumber) : it.answerNumber}${it.answerUnit ? ' ' + it.answerUnit : ''}` : it.referenceAnswer)
 
@@ -144,7 +144,8 @@ export async function diagnoseWith(b: any, ask: Ask, fence: Fence, withPlace: (i
   const head = { intent: withPlace(b?.intent), concept: clip(b?.concept, 200), rung: Number.isFinite(Number(b?.rung)) ? Number(b.rung) : 0, keys: att.filter((a) => a.it && (!a.correct || isClosed(a.itemId))).map((a) => ({ itemId: a.itemId, answer: keyText(a.it!) })) }
   const block = (tag: string, text: string) => `\n<<<${tag}\n${fence(text, tag)}\n${tag}>>>`
   const used = usedOf(b?.usedMethods)
-  const user = JSON.stringify(head) + block('LEARNER', JSON.stringify({ attempts: att.map(({ it: _i, ...a }) => a), ...(clip(b?.guess, 300).trim() ? { guess: clip(b.guess, 300).trim() } : {}), usedMethods: used, beliefs: list(b?.beliefs, 3, 140), ...profileOf(b, lean) })) + block('SHOWN', JSON.stringify(shown))
+  const reasoning = att.some((a) => !a.correct) && typeof b?.reasoning === 'string' ? b.reasoning.replace(/\p{Cc}/gu, ' ').trim().slice(0, 300) : ''
+  const user = JSON.stringify(head) + block('LEARNER', JSON.stringify({ attempts: att.map(({ it: _i, ...a }) => a), ...(clip(b?.guess, 300).trim() ? { guess: clip(b.guess, 300).trim() } : {}), ...(reasoning ? { reasoning } : {}), methodHistory: list(b?.methodHistory, 4, 80), usedMethods: used, beliefs: list(b?.beliefs, 3, 140), ...profileOf(b, lean) })) + block('SHOWN', JSON.stringify(shown))
   const parse = (r: any) => ({ pattern: clip(r?.pattern, 300).trim(), reteach: clip(r?.reteach, 1100).trim(), focus: (Array.isArray(r?.focus) ? r.focus : []).slice(0, 3).map((x: unknown) => clip(x, 60).trim()).filter(Boolean), ...(validTag(r?.tag) ? { tag: validTag(r?.tag) } : {}), ...(list(r?.beliefs, 3, 140).length ? { beliefs: list(r?.beliefs, 3, 140) } : {}), ...(clip(r?.breaks, 160).trim() ? { breaks: clip(r?.breaks, 160).trim() } : {}), ...(validMethod(r?.method) ? { method: validMethod(r?.method) } : {}) })
   const bad = (d: ReturnType<typeof parse>) => leaksAny(`${d.pattern} ${d.reteach} ${d.focus.join(' ')} ${d.beliefs?.join(' ') ?? ''} ${d.breaks ?? ''}`, open)
   const { r: first, repeated } = await methodChecked(used, (note) => ask(DIAGNOSE_SYSTEM, note ? user + '\n' + note : user), (r) => validMethod(r?.method))

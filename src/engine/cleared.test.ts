@@ -21,6 +21,12 @@ describe('cleared (opens the next concept)', () => {
     expect(conceptCleared([ev('1', 'core', 1), ev('2', 'core', 1), ev('3', 'why')], 'a')).toBe(true) // 0.65 + 0.65 + 1 = 2.3, exactly enough
   })
   it('a guessed right answer followed by misses does not clear', () => expect(conceptCleared([ev('1', 'core'), ev('2', 'core', 0, 'a', false), ev('3', 'why', 0, 'a', false), ev('4', 'transfer', 0, 'a', false)], 'a')).toBe(false))
+  it('three right answers scattered among many wrong ones are guessing; answering well afterwards clears', () => {
+    const at = (n: number, kind: 'core' | 'why', ok: boolean) => ({ ...ev(String(n), kind, 0, 'a', ok), at: n })
+    const guessed = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => at(n, n === 8 ? 'why' : 'core', n % 4 === 0))
+    expect(conceptCleared(guessed, 'a')).toBe(false)
+    expect(conceptCleared([...guessed, ...[13, 14, 15, 16, 17].map((n) => at(n, 'core', true))], 'a')).toBe(true)
+  })
   it('ignores wrong answers', () => expect(conceptCleared([ev('1', 'core', 0, 'a', false), ev('2', 'core'), ev('3', 'why')], 'a')).toBe(false))
 })
 describe('locking', () => {

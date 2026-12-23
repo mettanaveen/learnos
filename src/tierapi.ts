@@ -14,5 +14,6 @@ export const SOURCE_TEXT: Record<string, string> = { reported: 'reported by Open
 export const DATA_USE: Record<string, (paid: boolean | null) => string> = {
   gemini: (paid) => (paid === true ? "Not used to improve Google's products; kept for a limited time for abuse checks." : "Google may use what you send and receive to improve its products, and human reviewers may read it. Don't paste private material."),
   openrouter: () => "Depends on the model's provider — check your OpenRouter privacy settings.",
+  groq: () => "Depends on your Groq plan and settings: check Groq's data controls, and don't paste private material.",
   nvidia: () => 'Trial key: for trying out, not for production; limits not published.',
 }

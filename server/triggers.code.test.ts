@@ -62,7 +62,7 @@ describe('caps', () => {
   })
 })
 
-describe('prompt lines (p23)', () => {
+describe('prompt lines (p24)', () => {
   it('are present', () => {
     expect(OUTLINE_SYSTEM).toContain('if the request could belong to clearly different fields, list the other fields in intent.alsoFields')
     expect(CONCEPT_CORE).toContain('"defs"?')

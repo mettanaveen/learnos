@@ -58,6 +58,7 @@ import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
+import { matchShelf } from './engine/shelfmatch.ts'
 
 type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
@@ -454,7 +455,7 @@ export default function App() {
     const course: Course = {
       id,
       subject: o.intent.subject || 'General',
-      ...(o.intent.field ? { field: courses.map(fieldOf).find((f) => f.toLowerCase() === o.intent.field!.toLowerCase()) ?? o.intent.field } : {}),
+      ...(o.intent.field ? { field: matchShelf(o.intent.field, coursesRef.current.map(fieldOf)) ?? o.intent.field } : {}),
       query,
       title: o.title,
       intent: o.intent,

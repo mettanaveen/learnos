@@ -66,7 +66,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
         <ol className="howto">
           <li>{page ? <>Open the key page: <a href={page} target="_blank" rel="noreferrer noopener">{page.replace('https://', '')}</a></> : "Open your provider's key page."}</li>
           {steps.map((s) => <li key={s}>{s}</li>)}
-          <li>Paste it below.</li>
+          <li>{custom ? 'Paste both below.' : 'Paste it below.'}</li>
         </ol>
         {custom && (
           <>

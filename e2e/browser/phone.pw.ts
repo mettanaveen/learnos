@@ -31,3 +31,16 @@ test('home, course, lesson and You fit a phone, and the main action is on the fi
   await expect(page.getByRole('heading', { name: 'Asha' })).toBeVisible()
   expect(await fits(page)).toEqual(ok); expect(await axe(page)).toEqual([]); await shot(page, 'phone-you')
 })
+
+test('the first-start form fits a phone for every provider', async ({ page }) => {
+  await setup(page, {}, { keyed: false })
+  await page.goto('/')
+  const provider = page.getByLabel('Provider', { exact: true })
+  for (const v of ['gemini', 'openrouter', 'nvidia', 'groq', 'custom']) {
+    await provider.selectOption(v)
+    expect(await fits(page), v).toEqual(ok); expect(await small(page), v).toEqual([])
+    const over = await page.evaluate(() => { const r = document.querySelector('.panel')!.getBoundingClientRect(); return [...document.querySelectorAll('.panel *')].filter((e) => e.getBoundingClientRect().right > r.right).map((e) => e.tagName) })
+    expect(over, v).toEqual([])
+  }
+  expect(await axe(page)).toEqual([]); await shot(page, 'phone-first-start')
+})

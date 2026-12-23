@@ -37,6 +37,12 @@ export function definesTerm(explanation: string, term: string): boolean {
   })
 }
 
+// What the learner read before, as known text for `seed`. A sentence that only mentions a later topic's word, which nothing explained, does not make that word known.
+export function readBefore(text: string, later: string[], words: string[]): string {
+  const untaught = later.filter((t) => realVocab(t) && !definesTerm(text, t) && !words.some((w) => usesTerm(w, t)))
+  return untaught.length ? sent(text).filter((s) => !untaught.some((t) => usesTerm(s, t))).join(' ') : text
+}
+
 export function vocabOf(rungs: RungLike[], concept: { title?: string; term?: string } = {}, ctx: VocabCtx = {}): string[] {
   const all = [...rungs.flatMap((r) => own(r).map((t) => t.term)), concept.term ?? '', ...(ctx.later ?? []).filter(realVocab)]
   const seen = new Set<string>()

@@ -36,7 +36,8 @@ import { validMethod } from '../src/engine/methods.ts'
 import { bridgeWith, explainBackWith, BRIDGE_CAP, EXPLAINBACK_CAP } from './bridge.ts'
 import { undefinedTerms } from '../src/engine/grounded.ts'
 import { sealConcept, sealItem, saveKeys, gradeSealed, KeyGone, type SealCtx } from './seal.ts'
-import { screenRungs } from '../src/engine/vocab.ts'
+import { readBefore, screenRungs } from '../src/engine/vocab.ts'
+import { READ_MAX, WORDS_MAX } from '../src/engine/taught.ts'
 import fs from 'node:fs'
 import { ModelCache, discover, rank, clampOut, cmpVersion, supportsJsonSchema, type Health, type ModelInfo } from './models.ts'
 import { saveSnapshot, patchSnapshot, loadSnapshot, snapshotMeta, eraseSnapshot, DATA_MAX, PATCH_MAX } from './datafile.ts'
@@ -995,7 +996,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     const visual = rawVisual === 'curve' || rawVisual === 'waveform' || rawVisual === 'schematic' ? (rawVisual as 'curve' | 'waveform' | 'schematic') : null // picks one figure-shape tail for the prompt
     const strList = (v: unknown, n: number) => (Array.isArray(v) ? v.slice(0, n).map((x) => clip(x, 60).trim()).filter(Boolean) : [])
     // Server-only: never sent to the model. Later concepts' titles/terms and terms earlier concepts taught feed the teach-before-ask check in seal.ts.
-    const sealCtx: SealCtx = { later: strList(b.later, 40), earlierTerms: strList(b.earlierTerms, 40), concept: { title: clip(cm.title, 120), term: clip(cm.term, 120) }, motive }
+    const sealCtx: SealCtx = { later: strList(b.later, 40), earlierTerms: strList(b.earlierTerms, WORDS_MAX), concept: { title: clip(cm.title, 120), term: clip(cm.term, 120) }, motive }
     const prevTitle = Array.isArray(b.earlier) && b.earlier.length ? clip(b.earlier[b.earlier.length - 1], 120) : ''
     // Payload order is stable -> volatile so a provider's prompt cache can reuse the start: course part, then this concept, then what changes per call.
     const coursePart = { intent: withPlace(b.intent), course: clip(b.title, 200), earlierConcepts: (b.earlier ?? []).slice(0, 8) }
@@ -1074,7 +1075,8 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
       for (const x of raw.rungs) delete x.__dropped
     }
     const builds = keepBuildsOn(raw?.buildsOn, profile.known) // only titles that were really sent
-    const seed = learnedSeed(learned) // learned results count as taught for the term check
+    // Learned results count as taught for the term check, and so does what the learner read in this topic's earlier steps, when a later step is written alone.
+    const seed = learnedSeed(learned) + (asked.length || reteach ? '' : ` ${readBefore(clip(b.read, READ_MAX), sealCtx.later ?? [], sealCtx.earlierTerms ?? [])}`).trimEnd()
     const seal = (x: any) => sealConcept(structuredClone(x), tc?.text, seed, sealCtx) // a copy: sealing takes the answer keys out, and a repair needs the unsealed lesson
     let rawFinal = raw
     let out = seal(raw)

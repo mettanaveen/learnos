@@ -56,7 +56,7 @@ import { cardLoaded, newerRow, pendingAsksOf, pickResume, prepareResume } from '
 import { replanCourse } from './replan.ts'
 import { answersOf, mergeClarifications, toClarifications } from './engine/syllabusmap.ts'
 import { stripMath } from './engine/latex.ts'
-import { buildTaught } from './engine/taught.ts'
+import { buildTaught, knownBefore } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { onWaiting, retryNow } from './saving.ts'
 import { followErase } from './erase.ts'
@@ -276,15 +276,15 @@ function Main() {
       try {
         const idx = course.concepts.findIndex((x) => x.id === c.id)
         // More questions: send what the learner read on this rung, so new items are checked against it (no answers inside).
-        const held = asked.length > 0 && !reteach && rungs.length === 1 ? await getPack(c.id) : null
-        const read = held?.rungs.find((r) => r.rung === rungs[0])
+        const held = reteach ? null : await getPack(c.id).catch(() => null)
+        const read = asked.length > 0 && rungs.length === 1 ? held?.rungs.find((r) => r.rung === rungs[0]) : undefined
         const taught = held && read ? buildTaught(read, held, weak?.wrong.map((w) => w.learnerAnswer).filter(Boolean)) : undefined
         // Teach-before-ask: the server drops questions that use a later concept's term, or one an earlier concept did not teach (it never sends these lists to the model).
         const later = course.concepts.slice(idx + 1).flatMap((x) => [x.title, x.term ?? '']).filter(Boolean)
-        const earlierTerms = (await Promise.all(course.concepts.slice(0, idx).map((x) => getPack(x.id).catch(() => null)))).flatMap((pk) => (pk?.rungs ?? []).flatMap((r) => (r.terms ?? []).map((t) => t.term))).slice(0, 40)
+        const known = knownBefore(held, Math.min(...rungs), await Promise.all(course.concepts.slice(0, idx).map((x) => getPack(x.id).catch(() => null))))
         const outcomes = (course.syllabus?.outcomes ?? []).filter((o) => c.outcomes?.includes(o.id)).map((o) => o.text)
         const answers = answersOf(course.clarifications)
-        const fresh = await getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), rungs, asked, itemCount, weak, await loadProfile(c.id), depthOf(course), reteach, taught, { later, earlierTerms, outcomes, answers })
+        const fresh = await getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), rungs, asked, itemCount, weak, await loadProfile(c.id), depthOf(course), reteach, taught, { later, earlierTerms: known.terms, ...(asked.length ? {} : { read: known.read }), outcomes, answers })
         if (fresh.asks?.length) { // the lesson is here anyway; its questions wait in "Check these" and survive a reload
           const cur = coursesRef.current.find((x) => x.id === course.id)
           const known = new Set([...(cur?.pendingAsks ?? []).map((a) => a.id + (a.conceptId ?? '')), ...(cur?.clarifications ?? []).map((x) => x.askId + (x.conceptId ?? ''))])

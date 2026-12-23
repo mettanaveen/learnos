@@ -4,7 +4,10 @@ import { db, getPack, getProgress, getTeach, markCleared, markTried, putTeach, s
 
 const full = () => Promise.reject(new DOMException('full', 'QuotaExceededError'))
 let seen: boolean[] = [], off = () => {}
-beforeEach(() => { vi.useFakeTimers(); seen = []; off = onWaiting((w) => seen.push(w)) })
+beforeEach(() => {
+  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any); vi.spyOn(db.tombstones, 'get').mockResolvedValue(undefined as any)
+  vi.useFakeTimers(); seen = []; off = onWaiting((w) => seen.push(w))
+})
 afterEach(() => { off(); dropUnsaved(() => true); vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('a failed save is shown, tried again, and the notice goes when it worked', async () => {
@@ -39,7 +42,6 @@ it('an old save that fails late does not come back after a newer one worked', as
 it('a note that could not be saved is still there when the lesson is opened again, and keeps the time it was written', async () => {
   const at = Date.now(), rows: any[] = []
   let ok = false
-  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
   vi.spyOn(db.progress, 'get').mockImplementation((async () => undefined) as any)
   vi.spyOn(db.progress, 'put').mockImplementation((async (r: any) => { if (!ok) await full(); rows.push(r) }) as any)
   const state = { rung: 0, note: 'mine' } as any, told: any[] = []
@@ -79,7 +81,6 @@ it('a lesson that could not be stored is given back to the app, and stored once 
 it('two edits of a course made while storage is full are both stored once there is room', async () => {
   const stored = { id: 'c1', title: 'A', concepts: [{ id: 'c1.k1' }] } as any
   let ok = false, row = stored
-  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
   vi.spyOn(db.courses, 'get').mockImplementation((async () => row) as any)
   vi.spyOn(db.courses, 'put').mockImplementation((async (c: any) => { if (!ok) await full(); row = c }) as any)
   const one = { ...stored, title: 'B' }, two = { ...one, concepts: [...one.concepts, { id: 'c1.k2' }] }, told: any[] = []

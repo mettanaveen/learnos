@@ -10,8 +10,8 @@ const PLAN = ['concepts', 'query', 'title', 'intent', 'previous', 'rebuiltAt', '
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v)
 const list = (v: unknown): any[] => (Array.isArray(v) ? v : [])
 // A row last written by an older version of the app has a later updatedAt than any of its field times: nothing is known about its fields.
-const timesOf = (r: Rec): Record<string, number> => (isRec(r.at) && stampOf(r) <= Math.max(0, ...Object.values(r.at).map(Number)) ? r.at : { '': stampOf(r) })
-const timeOf = (r: Rec, field: string) => { const t = timesOf(r); return Number(t[field] ?? t['']) || 0 }
+export const timesOf = (r: Rec): Record<string, number> => (isRec(r.at) && stampOf(r) <= Math.max(0, ...Object.values(r.at).map(Number)) ? r.at : { '': stampOf(r) })
+export const timeOf = (r: Rec, field: string) => { const t = timesOf(r); return Number(t[field] ?? t['']) || 0 }
 
 // What a write of these fields adds to the row; nothing when it was not an edit.
 export function stampEdit(fields: string[], old: Rec, now: number): { updatedAt: number; at: Record<string, number> } | undefined {
@@ -63,6 +63,15 @@ export function mergeCourse(a: Rec, b: Rec, win: Rec, cap: (t: number) => number
   for (const f of ['lastActiveAt', 'lastConceptId']) setOr(out, f, opened[f])
   if (a.at || b.at) out.at = Object.fromEntries([...new Set(['', ...Object.keys(timesOf(a)), ...Object.keys(timesOf(b))])].map((f) => [f, Math.max(time(a, f), time(b, f))]))
   return out
+}
+
+// An edit that had to wait (the browser refused it at `at`), while the course was changed again elsewhere: each field takes the later change, and lists keep what both added.
+export function applyLate<C extends Rec>(stored: C, base: C, next: C, at: number): C {
+  const over = applyEdit(stored, base, next) as Rec, under = applyEdit(next, base, stored) as Rec, out: Rec = { ...over }
+  for (const f of Object.keys({ ...over, ...under })) if (f !== 'at' && f !== 'updatedAt' && timeOf(stored, f) > at) setOr(out, f, under[f])
+  const changed = Object.keys({ ...stored, ...out }).filter((f) => JSON.stringify(out[f]) !== JSON.stringify(stored[f]))
+  const stamp = stampEdit(changed, stored, at)
+  return (stamp ? { ...out, updatedAt: Math.max(stampOf(stored), at), at: Object.fromEntries(Object.entries(stamp.at).map(([f, t]) => [f, Math.max(t, timeOf(stored, f))])) } : out) as C
 }
 
 // `next` was made from `base`, but `stored` may have changed since (another tab): only the difference between the two is written.

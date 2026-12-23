@@ -46,6 +46,8 @@ function pick<T extends string | Ink>(a: T, av: unknown, b: T, bv: unknown, join
   const aFirst = last(va) - last(vb) || (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1) // the same order on every device
   return { value: JSON.stringify(a) === JSON.stringify(b) ? a : aFirst < 0 ? join(a, b) : join(b, a), v }
 }
+export const mergeText = (a: string, av: unknown, b: string, bv: unknown) => pick(a, av, b, bv, joinNotes, false)
+export const mergeInk = (a: Ink, av: unknown, b: Ink, bv: unknown) => pick(a, av, b, bv, joinInk, false)
 function combine(win: Kept, lose: Kept, keepWritten: boolean): Kept {
   const n = pick(noteOf(win.note), win.noteV, noteOf(lose.note), lose.noteV, joinNotes, keepWritten)
   const i = pick(inkOf(win.ink), win.inkV, inkOf(lose.ink), lose.inkV, joinInk, false)
@@ -56,10 +58,19 @@ function combine(win: Kept, lose: Kept, keepWritten: boolean): Kept {
 // `before` is the note this window saved last. When both texts were kept, it stands in the stored note as a part of its own, and only that part is replaced.
 export function foldNotes(mine: CardState, stored: CardState, before = ''): CardState {
   const out = { ...mine, ...combine(mine, stored, false) }
-  const now = noteOf(mine.note), part = `\n\n${before}\n\n`, all = `\n\n${noteOf(stored.note)}\n\n`
-  if (before.trim() && out.note !== now && all.includes(part) && !covers(versionsOf(noteOf(stored.note), stored.noteV), versionsOf(now, mine.noteV)))
-    out.note = all.replace(part, () => (now.trim() ? `\n\n${now}\n\n` : '\n\n')).slice(2, -2)
+  const note = foldText(noteOf(mine.note), mine.noteV, noteOf(stored.note), stored.noteV, before)
+  if (note !== noteOf(out.note)) out.note = note
   return out
+}
+export function foldText(now: string, nowV: unknown, stored: string, storedV: unknown, before = ''): string {
+  const out = mergeText(now, nowV, stored, storedV).value, part = `\n\n${before}\n\n`, all = `\n\n${stored}\n\n`
+  if (before.trim() && out !== now && all.includes(part) && !covers(versionsOf(stored, storedV), versionsOf(now, nowV))) return all.replace(part, () => (now.trim() ? `\n\n${now}\n\n` : '\n\n')).slice(2, -2)
+  return out
+}
+// A save that had to wait, while the lesson was saved again elsewhere: the later place stays, this one gives its notes and drawings, and a draft where there is none.
+export function foldLate(mine: CardState, stored: CardState, before = ''): CardState {
+  const { note, noteV, ink, inkV } = foldNotes(mine, stored, before)
+  return { ...(mergeStates(stored, mine) as CardState), ...(note === undefined ? {} : { note }), ...(noteV ? { noteV } : {}), ...(ink ? { ink } : {}), ...(inkV ? { inkV } : {}) }
 }
 
 // The same lesson saved on two devices: the newer row gives the place. Between devices a written note is never replaced by an empty one, and a draft stays

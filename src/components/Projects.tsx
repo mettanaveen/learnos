@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Course, Idea, Project } from '../types.ts'
 import { deleteProject, getIdeas, listProjects, putProject, setIdeas } from '../db.ts'
 import { getIdeas as fetchIdeas } from '../api.ts'
+import { editProject } from '../projects.ts'
 import Scratchpad from './Scratchpad.tsx'
 
 // Small new projects that fit what the learner already understands. They work on them here and write them up here.
@@ -30,7 +31,7 @@ export function Workspace({ p, onChange, onDelete }: { p: Project; onChange: (p:
   const timer = useRef<number | undefined>(undefined)
   const latest = useRef(p)
   latest.current = p
-  const save = (patch: Partial<Project>) => onChange({ ...latest.current, ...patch })
+  const save = (patch: Partial<Project>) => { const next = editProject(latest.current, patch); if (next !== latest.current) onChange(next) }
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   return (
@@ -110,7 +111,7 @@ export default function Projects({ course, tops }: Props) {
     setOpenId(p.id)
   }
   const update = (p: Project) => {
-    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...p, updatedAt: Date.now() } : x)))
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
     putProject(p).catch(() => setErr('Could not save on this device. Free some space and try again.'))
   }
   const remove = async (id: string) => {

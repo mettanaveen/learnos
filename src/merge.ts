@@ -8,6 +8,9 @@ import { syncNow } from './clock.ts'
 import { mergeExam } from './engine/examEvidence.ts'
 import { mergeStates } from './notes.ts'
 import { mergeCourse, stampOf } from './courses.ts'
+import { mergePack, sameLesson } from './packs.ts'
+import { mergeProject } from './projects.ts'
+import { mergeTeach } from './engine/teachlog.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
@@ -22,6 +25,7 @@ function mergeMeta(a: Rec, b: Rec, now: number): Rec {
   const k = String(a.key)
   if (UNION_FLAGS.some((p) => k.startsWith(p))) return a.value ? a : b
   if (k.startsWith('tried:') && Array.isArray(a.value) && Array.isArray(b.value)) return { ...newer(a, b, now), value: [...new Set([...a.value, ...b.value])].sort() }
+  if (k.startsWith('teach:')) { const w = newer(a, b, now); return { ...w, value: mergeTeach(w.value, (w === a ? b : a).value) } }
   if (k.startsWith('exam:')) return { ...newer(a, b, now), value: mergeExam(a.value, b.value) } // results from both devices count
   return newer(a, b, now)
 }
@@ -66,7 +70,7 @@ export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow
   const out = new Map<unknown, Rec>(mine.map((r) => [r[key], r]))
   for (const r of disk) {
     const have = out.get(r[key])
-    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : table === 'courses' ? mergeCourse(have, r, newer(have, r, now), (t) => cap(t, now)) : newer(have, r, now))
+    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : table === 'packs' ? mergePack(have, r, now, SKEW_MS) : table === 'courses' ? mergeCourse(have, r, newer(have, r, now), (t) => cap(t, now)) : table === 'projects' ? mergeProject(have, r, newer(have, r, now), (t) => cap(t, now)) : newer(have, r, now))
   }
   return [...out.values()]
 }
@@ -95,9 +99,20 @@ export function applyTombstones(tables: Record<string, Rec[]>, now = syncNow()):
   if (revived.size) tables.tombstones = (tables.tombstones ?? []).filter((t) => !revived.has(`${t.kind}\u0001${t.id}`))
 }
 
+// A lesson that was rewritten on one device: the steps asked for belong to that lesson, not to the older one of the other device.
+function keepAsked(out: Record<string, Rec[]>, mine: Record<string, Rec[]>, disk: Record<string, Rec[]>) {
+  const theirs = new Map((disk.packs ?? []).map((r) => [r.conceptId, r])), chosen = new Map((out.packs ?? []).map((r) => [r.conceptId, r])), swap = new Map<string, Rec | undefined>()
+  for (const r of mine.packs ?? []) {
+    const other = theirs.get(r.conceptId)
+    if (other && !sameLesson(r, other)) swap.set(`tried:${r.conceptId}`, ((chosen.get(r.conceptId) === other ? disk : mine).meta ?? []).find((m) => m.key === `tried:${r.conceptId}`))
+  }
+  if (swap.size) out.meta = [...(out.meta ?? []).filter((m) => !swap.has(m.key)), ...[...swap.values()].filter((m) => !!m)] as Rec[]
+}
+
 export function mergeBackups<B extends Backup>(mine: B, disk: B, now = syncNow()): B {
   const tables: Record<string, Rec[]> = {}
   for (const t of new Set([...Object.keys(mine.tables), ...Object.keys(disk.tables)])) tables[t] = mergeRows(t, (mine.tables[t] ?? []) as Rec[], (disk.tables[t] ?? []) as Rec[], now)
+  keepAsked(tables, mine.tables, disk.tables)
   tables.tombstones = pruneTombstones([...(mine.tables.tombstones ?? []), ...(disk.tables.tombstones ?? [])].filter(isTombstone) as Tombstone[], now)
   applyTombstones(tables, now)
   const gone = new Set((tables.tombstones as unknown as Tombstone[]).filter((t) => t.kind === 'course').map((t) => t.id))

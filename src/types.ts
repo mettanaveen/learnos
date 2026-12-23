@@ -313,6 +313,8 @@ export interface Project {
   status: 'active' | 'done'
   createdAt: number
   updatedAt: number
+  at?: Record<string, number> // the last change of each field and each step, and the versions of the texts and the sketch (see projects.ts)
+  v?: Record<string, Record<string, number>>
 }
 
 export interface Milestone { year: string; text: string }

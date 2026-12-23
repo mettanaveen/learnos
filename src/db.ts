@@ -249,6 +249,11 @@ export const putCourse = (c: Course, base?: Course): Promise<Course | undefined>
   await db.courses.put(next)
   return next
 })
+// Never rejects: a refused edit is shown and tried again. An edit made meanwhile goes along, so it is counted from the last course that was stored.
+export const saveCourse = (next: Course, from: Course, saved: (c: Course) => void) => {
+  const key = `course:${next.id}`, base = unsaved<{ base: Course }>(key)?.base ?? from
+  return keepTrying(key, { base }, async () => { const c = await putCourse(next, base); if (c) saved(c) })
+}
 export const touchCourse = (id: string, conceptId?: string) =>
   db.courses.update(id, { lastActiveAt: Date.now(), ...(conceptId ? { lastConceptId: conceptId } : {}) })
 
@@ -285,7 +290,7 @@ export async function testOutTried(conceptId: string): Promise<boolean> {
 
 const note = (p: ConceptPack) => rememberRungs(p.id, p.rungs.map((r) => r.rung)) // which steps this concept really has
 export async function getPack(conceptId: string): Promise<ConceptPack | null> {
-  const p = (await db.packs.get(conceptId))?.pack ?? null
+  const p = unsaved<ConceptPack>(`pack:${conceptId}`) ?? (await db.packs.get(conceptId))?.pack ?? null
   if (p) note(p)
   return p
 }
@@ -311,11 +316,13 @@ export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach(
 export const putTeach = (conceptId: string, t: Teach) => putMeta(`teach:${conceptId}`, t)
 export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([putMeta(`testout:${conceptId}`, true), putMeta(`cleared:${conceptId}`, true)]) }
 export const putPack = (pack: ConceptPack) => { note(pack); return db.packs.put({ conceptId: pack.id, courseId: courseIdOf(pack.id), pack, fetchedAt: Date.now() }) }
+// Never rejects: a lesson the browser refuses is shown and tried again, and getPack gives this one meanwhile.
+export const savePack = (pack: ConceptPack) => keepTrying(`pack:${pack.id}`, pack, () => putPack(pack))
 // A rewritten lesson takes the place of the old one in one step, so there is a whole lesson at every moment. Only the steps just written count as asked for.
-export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<unknown> => {
+export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<boolean> => {
   forgetTried(pack.id)
   rememberTried(pack.id, rungs)
-  return db.transaction('rw', db.packs, db.meta, async () => { await putPack(pack); await db.meta.put({ key: `tried:${pack.id}`, value: triedOf(pack.id) }) })
+  return keepTrying(`pack:${pack.id}`, pack, () => db.transaction('rw', db.packs, db.meta, async () => { await putPack(pack); await db.meta.put({ key: `tried:${pack.id}`, value: triedOf(pack.id) }) }))
 }
 
 export async function getProgress(conceptId: string): Promise<CardState | null> {

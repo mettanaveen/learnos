@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { dropUnsaved, keepTrying, onWaiting, unsaved } from './saving.ts'
-import { db, getProgress, getTeach, markCleared, markTried, putTeach, saveProgress } from './db.ts'
+import { db, getPack, getProgress, getTeach, markCleared, markTried, putTeach, saveCourse, savePack, saveProgress } from './db.ts'
 
 const full = () => Promise.reject(new DOMException('full', 'QuotaExceededError'))
 let seen: boolean[] = [], off = () => {}
@@ -64,4 +64,28 @@ it('explanations, cleared topics and steps asked for are tried again too', async
   await vi.advanceTimersByTimeAsync(5000)
   expect([...rows.keys()].sort()).toEqual(['cleared:c.1', 'teach:c.1', 'tried:c.1']); expect(rows.get('tried:c.1')).toEqual([0, 1])
   expect(seen.at(-1)).toBe(false)
+})
+it('a lesson that could not be stored is given back to the app, and stored once there is room', async () => {
+  const pack = { id: 'c1.k1', rungs: [{ rung: 0, items: [] }] } as any
+  let ok = false
+  const put = vi.spyOn(db.packs, 'put').mockImplementation((() => (ok ? Promise.resolve() : full())) as any)
+  vi.spyOn(db.packs, 'get').mockImplementation((async () => undefined) as any)
+  expect(await savePack(pack)).toBe(false)
+  expect(seen.at(-1)).toBe(true); expect(await getPack('c1.k1')).toBe(pack)
+  ok = true
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(put).toHaveBeenCalledTimes(2); expect(seen.at(-1)).toBe(false); expect(await getPack('c1.k1')).toBeNull()
+})
+it('two edits of a course made while storage is full are both stored once there is room', async () => {
+  const stored = { id: 'c1', title: 'A', concepts: [{ id: 'c1.k1' }] } as any
+  let ok = false, row = stored
+  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
+  vi.spyOn(db.courses, 'get').mockImplementation((async () => row) as any)
+  vi.spyOn(db.courses, 'put').mockImplementation((async (c: any) => { if (!ok) await full(); row = c }) as any)
+  const one = { ...stored, title: 'B' }, two = { ...one, concepts: [...one.concepts, { id: 'c1.k2' }] }, told: any[] = []
+  await saveCourse(one, stored, (c) => told.push(c)); await saveCourse(two, one, (c) => told.push(c))
+  expect(seen.at(-1)).toBe(true)
+  ok = true
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(row).toMatchObject({ title: 'B', concepts: [{ id: 'c1.k1' }, { id: 'c1.k2' }] }); expect(told).toEqual([row]); expect(seen.at(-1)).toBe(false)
 })

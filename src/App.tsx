@@ -12,7 +12,7 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  migrateOnce, markTried, putCourse, putPack, replacePack, saveProgress, setCursor, touchCourse,
+  migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
@@ -95,8 +95,7 @@ export default function App() {
   // Shows and stores a changed course. `base` is the one it was made from: only the difference is written, and what another tab added meanwhile then shows here too.
   const saveCourse = async (next: Course, base: Course) => {
     commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x)))
-    const got = await putCourse(next, base).catch(() => setDbOk(false))
-    if (got) commitCourses((cs) => cs.map((x) => (x === next ? got : x))) // changed again meanwhile: that write brings it
+    await storeCourse(next, base, (got) => commitCourses((cs) => cs.map((x) => (x === next ? got : x)))) // changed again meanwhile: that write brings it
   }
   const paneRef = useRef<HTMLElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -290,8 +289,7 @@ export default function App() {
             merged = { ...old, rungs: [...by.values()].sort((a, b) => a.rung - b.rung), buildsOn: [...new Set([...(old.buildsOn ?? []), ...(fresh.buildsOn ?? [])])].slice(0, 3), ...(old.assumptions || fresh.assumptions ? { assumptions: old.assumptions ?? fresh.assumptions } : {}), ...(fresh.grounded ? { ...mergeGrounding(old, fresh, wanted.map((r) => r.rung)), grounded: old.grounded ?? fresh.grounded } : {}) }
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
-          const stored: Promise<unknown> = reteach ? replacePack(merged, rungs) : putPack(merged)
-          await stored.catch(() => setDbOk(false))
+          await (reteach ? replacePack(merged, rungs) : savePack(merged))
           setPacks((prev) => ({ ...prev, [c.id]: merged }))
           if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
         })
@@ -318,7 +316,7 @@ export default function App() {
       if (!old) return
       const merged: Pack = { ...old, ...(got ? { cites: got.cites, sources: got.sources } : {}), matchedAt: Date.now() }
       if (merged.grounded) merged.grounded = groundedOf(merged)
-      await putPack(merged).catch(() => setDbOk(false))
+      await savePack(merged)
       setPacks((prev) => ({ ...prev, [conceptId]: merged }))
       const cur = coursesRef.current.find((x) => x.id === course.id)
       if (cur && wantsBookAsk(merged) && ![...(cur.pendingAsks ?? []), ...(cur.clarifications ?? []).map((x) => ({ id: x.askId }))].some((a) => a.id === BOOK_ASK_ID)) {

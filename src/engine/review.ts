@@ -155,7 +155,7 @@ export function agoText(t: number, now = Date.now()): string {
 
 // Mixed review: one fresh question from a step already passed, from each of up to `max` due concepts, in due order (most likely forgotten
 // first). Each item belongs to a different concept, so no two neighbours share one. Each answer is evidence on its own concept, so each
-// concept still gets its own FSRS review. A concept with no unseen question on a passed step is left out.
+// concept still gets its own FSRS review. When every question on the passed steps was already answered, the one answered longest ago comes back.
 export interface MixedItem { courseId: string; conceptId: string; title: string; rung: number; item: Item }
 export function mixedReview(due: Due[], packs: ConceptPack[], evidence: Evidence[], max = 5): MixedItem[] {
   const out: MixedItem[] = []
@@ -170,8 +170,19 @@ export function mixedReview(due: Due[], packs: ConceptPack[], evidence: Evidence
     let pick: MixedItem | null = null
     for (const r of [...pk.rungs].sort((a, b) => b.rung - a.rung)) { // latest passed step first: the hardest thing they have shown
       if (!rungPassed(mine, d.conceptId, r.rung)) continue
-      const item = (r.items ?? []).find((it) => !seen.has(it.id))
+      // Do not repeat a prompt just because regeneration gave it a different id.
+      const norm = (s:string) => (s ?? '').toLowerCase().replace(/\s+/g,' ').trim()
+      const asked = new Set(pk.rungs.flatMap(step => step.items ?? []).filter(i => seen.has(i.id)).map(i => norm(i.prompt)).filter(Boolean))
+      const fresh = (r.items ?? []).filter(it => !seen.has(it.id) && !asked.has(norm(it.prompt)))
+      const needsTransfer = !mine.some(e => e.rung === r.rung && e.kind === 'transfer' && e.correct && !e.hintsUsed)
+      const item = (needsTransfer ? fresh.find(i=>i.kind==='transfer') : undefined) ?? fresh[0]
       if (item) { pick = { courseId: d.courseId, conceptId: d.conceptId, title: d.title, rung: r.rung, item }; break }
+    }
+    if (!pick) {
+      const lastAt = (id: string) => mine.reduce((m, e) => (e.itemId === id ? Math.max(m, e.at) : m), 0)
+      const old = pk.rungs.filter((r) => rungPassed(mine, d.conceptId, r.rung)).flatMap((r) => (r.items ?? []).filter((it) => seen.has(it.id)).map((item) => ({ rung: r.rung, item })))
+        .sort((a, b) => lastAt(a.item.id) - lastAt(b.item.id))[0]
+      if (old) pick = { courseId: d.courseId, conceptId: d.conceptId, title: d.title, ...old }
     }
     if (pick) { used.add(d.conceptId); out.push(pick) }
   }

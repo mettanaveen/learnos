@@ -5,6 +5,7 @@
 // (the course was made again or used under the same id): then all its rows stay and the tombstone goes. Tombstones merge by union, keeping the latest deletedAt.
 // (No import from db.ts: the server uses this file, and db.ts is browser-only code.)
 import { syncNow } from './clock.ts'
+import { mergeExam } from './engine/examEvidence.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
@@ -19,6 +20,7 @@ function mergeMeta(a: Rec, b: Rec, now: number): Rec {
   const k = String(a.key)
   if (UNION_FLAGS.some((p) => k.startsWith(p))) return a.value ? a : b
   if (k.startsWith('tried:') && Array.isArray(a.value) && Array.isArray(b.value)) return { ...newer(a, b, now), value: [...new Set([...a.value, ...b.value])].sort() }
+  if (k.startsWith('exam:')) return { ...newer(a, b, now), value: mergeExam(a.value, b.value) } // results from both devices count
   return newer(a, b, now)
 }
 
@@ -34,10 +36,10 @@ export function pruneTombstones(list: Tombstone[], now = syncNow()): Tombstone[]
 }
 
 const courseOfId = (conceptId: string) => String(conceptId).replace(/^f:/, '').split('.')[0]
-const META_PRE = ['teach:', 'tried:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'ideas:']
+const META_PRE = ['teach:', 'tried:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'ideas:', 'exam:']
 function courseOfRow(table: string, r: Rec): string | undefined {
   if (table === 'courses') return r.id
-  if (table === 'meta') { const k = String(r.key); const p = META_PRE.find((x) => k.startsWith(x)); return p ? (p === 'ideas:' ? k.slice(p.length) : courseOfId(k.slice(p.length))) : undefined }
+  if (table === 'meta') { const k = String(r.key); const p = META_PRE.find((x) => k.startsWith(x)); return p ? (p === 'ideas:' || p === 'exam:' ? k.slice(p.length) : courseOfId(k.slice(p.length))) : undefined }
   if (table === 'projects') return r.courseId
   return typeof r.courseId === 'string' && r.courseId ? r.courseId : typeof r.conceptId === 'string' ? courseOfId(r.conceptId) : undefined
 }

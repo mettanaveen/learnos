@@ -1,9 +1,11 @@
 // Per-provider rate limiting, a circuit breaker and a per-call timeout. Rates follow each provider's published terms.
 export type Provider =
-  | 'openalex' | 'opentextbooks' | 'openstax' | 'arxiv' | 'crossref' | 'doaj' | 'europepmc' | 'openlibrary' | 'wikibooks' | 'core' | 'springer' | 'semanticscholar'
+  | 'doab' | 'oapen' | 'openalex' | 'opentextbooks' | 'openstax' | 'arxiv' | 'crossref' | 'doaj' | 'europepmc' | 'openlibrary' | 'wikibooks' | 'core' | 'springer' | 'semanticscholar'
 
 // Minimum spacing between calls, ms. arXiv is also serialised (one request at a time).
 export const SPACING_MS: Record<Provider, number> = {
+  doab: 1000,
+  oapen: 1000,
   openalex: 200, // 5 req/s
   opentextbooks: 120_000, // robots Crawl-delay 120: at most one call per course (cache covers the rest)
   openstax: 1000,

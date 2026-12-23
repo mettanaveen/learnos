@@ -27,10 +27,11 @@ export const OVERALL_MS = 6000
 export const PRIOR = { book: 0.05, coursePage: 0.05, confirmed: 0.08 }
 
 const ADAPTERS: Record<Provider, Adapter> = {
+  doab: A.doab, oapen: A.oapen,
   openalex: A.openalex, opentextbooks: A.openTextbooks, openstax: A.openstax, arxiv: A.arxiv, crossref: A.crossref, doaj: A.doaj,
   europepmc: A.europepmc, openlibrary: A.openlibrary, wikibooks: A.wikibooks, core: A.core, springer: A.springer, semanticscholar: A.semanticScholar,
 }
-const CONCEPT_PROVIDERS: Provider[] = ['openalex', 'openstax', 'wikibooks', 'arxiv', 'crossref', 'doaj', 'europepmc', 'openlibrary']
+const CONCEPT_PROVIDERS: Provider[] = ['doab', 'oapen', 'openalex', 'openstax', 'wikibooks', 'arxiv', 'crossref', 'doaj', 'europepmc', 'openlibrary']
 const KEYED: [Provider, keyof FindKeys][] = [['core', 'core'], ['springer', 'springer'], ['semanticscholar', 'semanticScholar']]
 
 const limiterShared = createLimiter()
@@ -118,7 +119,14 @@ export async function findForConcept(query: string, ctx: FindCtx, d: FindDeps): 
   if (!q) return []
   const env = envOf(d)
   const ps = [...CONCEPT_PROVIDERS, ...KEYED.filter(([, k]) => d.keys?.[k]).map(([p]) => p)]
-  const raw = await collect(ps.map((p) => runProvider(p, q, d, env, 'search')), d.budgetMs ?? OVERALL_MS)
+  // In saver mode skip specialised indexes outside their fields. Preserve general and user-keyed sources.
+  const scope = [ctx.course.subject,ctx.course.field,q].join(' ')
+  const selected = !ctx.saver ? ps : ps.filter(p => {
+    if (p === 'europepmc') return /biolog|health|medicin|anatom|physiolog|ecolog|genetic|neuro/i.test(scope)
+    if (p === 'arxiv') return /math|physic|engineering|comput|program|econom|statistic|machine learning|quantum|entropy/i.test(scope)
+    return true
+  })
+  const raw = await collect(selected.map((p) => runProvider(p, q, d, env, 'search')), d.budgetMs ?? OVERALL_MS)
   const ranked = rank(gate(dedupe(raw), allow(d)), ctx.concept, ctx.course, ctx.confirmedKeys ?? [], new Date((d.now ?? Date.now)())) // ranked on the extract, then tiers strip link-only text
   return number(tiered(ranked).slice(0, ctx.saver ? 3 : 5).map(stripLinkOnly))
 }
@@ -129,6 +137,8 @@ export async function findForCourse(course: CourseInput, d: FindDeps): Promise<S
   if (!q) return []
   const env = envOf(d)
   const tasks = [
+    runProvider('doab', course.title, d, env, 'search'),
+    runProvider('oapen', course.title, d, env, 'search'),
     runProvider('openstax', course.title, d, env, 'catalogue'),
     runProvider('opentextbooks', course.title, d, env, 'catalogue'),
     runProvider('openalex', q, { ...d, adapters: { ...d.adapters, openalex: d.adapters?.openalex ?? A.openalexBooks } }, env, 'search', ':books').then((l) => l.filter((s) => s.kind === 'oa-book')),

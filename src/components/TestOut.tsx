@@ -1,10 +1,11 @@
+import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 import { useEffect, useId, useState } from 'react'
 import type { Evidence, Item } from '../types.ts'
 import { gradeItem } from '../api.ts'
-import { parseNumber } from '../engine/grade.ts'
+import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { sessionId } from '../store.ts'
-import { markTestedOut, markTestOutTried, testOutTried } from '../db.ts'
+import { markTestedOut, markTestOutTried, testOutTried, undoTestOutTried } from '../db.ts'
 
 // A short check for someone who already knows an idea. No hints, no retries, no skip: the idea counts as cleared only through the same
 // correct answers the lesson would have needed (see conceptCleared). Two misses end it, and the lesson is the way forward.
@@ -45,9 +46,14 @@ export default function TestOut({ conceptId, title, evidence, loadItems, onEvide
     try {
       if (item.type === 'mcq' && choice === null) return
       if (item.type === 'number' && parseNumber(answer) === null) { setErr('Type a number.'); return }
+      const unit = item.type === 'number' && unitProblem(item, answer)
+      if (unit) { setErr(unit); return }
       if (item.type === 'text' && !answer.trim()) return
       ok = (await gradeItem(item, { choice, answer })).ok
-    } catch (e: any) { setErr(e.message); return } finally { setBusy(false) }
+    } catch (e: any) {
+      if (e?.code === 'KEY_GONE') { await undoTestOutTried(conceptId).catch(() => {}); setItems(null); setErr('These questions were retired, so this check does not count. Start the lesson to get fresh ones.'); return }
+      setErr(e.message); return
+    } finally { setBusy(false) }
     const rec: Evidence = { itemId: item.id, conceptId, rung: 0, kind: item.kind, correct: ok, hintsUsed: 0, session: sessionId(), at: Date.now(), source: 'testout' }
     const all = [...log, rec]
     setLog(all)
@@ -83,6 +89,7 @@ export default function TestOut({ conceptId, title, evidence, loadItems, onEvide
   return (
     <div className="testout">
       <p className="muted small">Question {i + 1} of {items.length}. No hints here, and the first answer counts.</p>
+      {item.figure && <Figure key={item.id} figure={item.figure} stems={[item.prompt]} />}
       <p><MathText text={item.prompt} /></p>
       {item.type === 'mcq' && (
         <fieldset><legend className="sr">Choose one</legend>

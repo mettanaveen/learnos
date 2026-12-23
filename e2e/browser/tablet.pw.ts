@@ -64,6 +64,7 @@ test('5b2 course and lesson controls are >= 44px tall', async ({ page }) => {
 
 test('5c Rebuild this course dialog: opens, traps focus, Escape closes, focus returns', async ({ page }) => {
   await newCourse(page)
+  await page.getByText('Manage this course').click()
   const btn = page.getByRole('button', { name: 'Rebuild this course' })
   await btn.click()
   const dlg = page.getByRole('dialog', { name: 'Rebuild this course' })

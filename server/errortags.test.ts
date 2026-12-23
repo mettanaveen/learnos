@@ -24,4 +24,19 @@ describe('error tags', () => {
     expect(earlierTrap('unit-scale', 'a', courses, [pr('a.c1', 1, 'unit-scale')])).toBeNull()
     expect(earlierTrap(undefined, 'a', courses, rows)).toBeNull()
   })
+  it('ignores a stale explanation when there is no incorrect attempt', async () => {
+    await diagnoseWith({ attempts: [{ itemId: 'q1', correct: true }], reasoning: 'old draft' }, async (_, user) => {
+      expect(user).not.toContain('old draft')
+      return { pattern: 'Good.', reteach: 'Next.', focus: [] }
+    }, fence)
+  })
+  it('passes bounded learner reasoning to the diagnostic prompt', async () => {
+    let input = ''
+    await diagnoseWith({ attempts: [{ itemId: 'q1', correct: false }], reasoning: 'I guessed. ' + 'x'.repeat(400) }, async (_system, user) => {
+      input = user
+      return { pattern: 'Check the step.', reteach: 'Try a new example.', focus: [] }
+    }, fence)
+    expect(input).toContain('"reasoning":"I guessed.')
+    expect(input).not.toContain('x'.repeat(301))
+  })
 })

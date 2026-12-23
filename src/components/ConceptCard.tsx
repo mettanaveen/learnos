@@ -1,3 +1,5 @@
+import Calculator from './Calculator.tsx'
+import { methodHistory } from '../engine/skillEvidence.ts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Practical, Bridge, Depth, CardState, OutlineConcept, ConceptPack, Evidence, Diag, Intent, Item, Phase, Rung, Stroke, Worked, Ask, Clarification } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
@@ -12,7 +14,7 @@ import Rich from './Rich.tsx'
 import MathText from './MathText.tsx'
 import { unitMath } from '../engine/latex.ts'
 import Figure from './Figure.tsx'
-import { fmtNumber, gradeNumber, parseNumber } from '../engine/grade.ts'
+import { fmtNumber, gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
 import { fadeStage } from '../engine/fade.ts'
 import { gaming, hintsOffered } from '../engine/habits.ts'
 import { breakerTarget } from '../engine/breaker.ts'
@@ -83,7 +85,7 @@ interface Props {
   cameFrom?: { id: string; title: string } // set when the learner was sent here by the 3-strike breaker: say why, and offer the way back
 }
 
-type Result = { ok: boolean; feedback?: string; afterwards?: string; reference?: string } | null
+type Result = { ok: boolean; feedback?: string; belief?: string; afterwards?: string; reference?: string } | null
 
 // The working side of an idea: the formula, where it comes from, why it looks that way, what moves it, and one worked number.
 // Fading: the more you have shown, the less is handed over. The check here is practice only; it records nothing.
@@ -96,6 +98,7 @@ export function WorkedSolution({ w, n }: { w: Worked; n: number }) {
       {w.figure && <Figure figure={w.figure} />}
       <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
       <p><b>Answer: </b><MathText text={w.answer} />{w.unit && !w.answer.includes(w.unit) ? <> <MathText text={unitMath(w.unit)} /></> : null}</p>
+      {w.unchecked && <p className="small" role="note">This answer does not match the app’s own calculation. Work it out yourself before you rely on it.</p>}
       <div className="writeas"><b>How to write it</b><p><MathText text={w.writeAs} /></p></div>
       {carrySteps(w) && <CarryPanel steps={carrySteps(w)!.computed} compute={(k, f) => carry(w, k, f)} />}
     </div>
@@ -120,7 +123,7 @@ function WorkedExample({ ex, stage }: { ex: NonNullable<Practical['example']>; s
           <label className="sr" htmlFor="we-ans">Your answer</label>
           <input id="we-ans" inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value)} />
           {ex.unit && <span className="muted">{ex.unit}</span>}
-          <button onClick={() => { if (parseNumber(typed) === null) return; setOk(gradeNumber({ answerNumber: ex.answer } as Item, typed)); setDone(true) }}>Check</button>
+          <button onClick={() => { if (parseNumber(typed) === null) return; setOk(gradeNumber({ answerNumber: ex.answer, skill: 'calc' } as Item, typed)); setDone(true) }}>Check</button>
         </div>
       )}
     </details>
@@ -269,7 +272,7 @@ export default function ConceptCard(p: Props) {
   const [choice, setChoice] = useState<number | null>(I?.choice ?? null)
   const [result, setResult] = useState<Result>(I?.result ?? null)
   const marginRef = useRef<HTMLElement>(null)
-  const [sideSel, setSide] = useState<'notes' | 'pad' | 'src' | 'why'>('notes')
+  const [sideSel, setSide] = useState<'notes' | 'pad' | 'calc' | 'src' | 'why'>('notes')
   const ORDER: Depth[] = ['basic', 'medium', 'advanced', 'ultra']
   const reachedTop = (() => { let t = -1; for (let r = 0; r <= 7; r++) if (rungMastered(p.evidence, p.conceptId, r, cfg)) t = r; return t })()
   // sources follow what the learner has actually covered: papers and research only after the formal levels, not after an overview
@@ -294,6 +297,9 @@ export default function ConceptCard(p: Props) {
   useEffect(() => {
     if (result && window.matchMedia('(max-width: 999px)').matches) marginRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [result])
+  const resultRef = useRef<HTMLDivElement>(null)
+  // Check and Next vanish or are disabled when used, which drops the keyboard to the top of the page. Only then is focus put back: on the result, or on the new question.
+  useEffect(() => { if (phase === 'practice' && document.activeElement === document.body) (result ? resultRef.current : qRef.current)?.focus({ preventScroll: true }) }, [result, idx, phase])
   const shownAt = useRef(Date.now())
   const askedRef = useRef(new Set<string>()) // questions the learner has been shown on this card
   useEffect(() => { if (phase === 'practice') askedRef.current.add(`${rungNo}:${idx}`) }, [phase, rungNo, idx])
@@ -305,6 +311,7 @@ export default function ConceptCard(p: Props) {
   const [batchStart, setBatchStart] = useState(I?.batchStart ?? 0)
   const [taughtThrough, setTaughtThrough] = useState<Set<string>>(new Set()) // open questions a reteach already answered: closed without credit
   const [diag, setDiag] = useState<Diag | null>(I?.diag ?? null)
+  const [reasoning, setReasoning] = useState('')
   const [showOrig, setShowOrig] = useState(false)
   const [pausing, setPausing] = useState(false)
   const [note, setNote] = useState(I?.note ?? '')
@@ -375,6 +382,7 @@ export default function ConceptCard(p: Props) {
     setExplainText(null)
     setTried([])
     setDiag(null)
+    setReasoning('')
     setShowOrig(false)
     setIdx(0)
     setBatchStart(0)
@@ -422,12 +430,13 @@ export default function ConceptCard(p: Props) {
   // storage is the truth: read it, make sure the lesson's own text is kept as the first version, then add to it
   const baseTeach = async () => seedLesson(await getTeach(p.conceptId), rungs, p.pack?.meta?.at ?? 0)
   const saveTeach = async (t: Teach) => { setTeach(t); await putTeach(p.conceptId, t) }
-  const ctxOf = (t: Teach) => ({ usedMethods: usedMethods(t), alreadyShown: alreadyShown(t, rung.rung), beliefs: t.beliefs })
-  const rebuilt = () => { setExplainText(null); setDiag(null); setTried([]); setIdx(0); setBatchStart(0); setPhase('explain'); resetItem() }
+  const ctxOf = (t: Teach) => ({ methodHistory: methodHistory(t.versions, p.evidence.filter((e) => e.conceptId === p.conceptId)), usedMethods: usedMethods(t), alreadyShown: alreadyShown(t, rung.rung), beliefs: t.beliefs })
+  const rebuilt = () => { setReasoning(''); setExplainText(null); setDiag(null); setTried([]); setIdx(0); setBatchStart(0); setPhase('explain'); resetItem() }
 
   // What the learner answered on this rung (first try of each question), newest last. The server grades from its own sealed keys.
   const wrongOf = (r: Evidence) => items.find((i) => i.id === r.itemId)
   const attempts: Attempt[] = p.evidence.filter((e) => e.conceptId === p.conceptId && e.rung === rung.rung).sort((a, b) => a.at - b.at).slice(-8).flatMap((e) => { const it = wrongOf(e); return it?.keyId ? [{ itemId: it.keyId, prompt: it.prompt, learnerAnswer: e.answer ?? '', correct: e.correct, hints: e.hintsUsed }] : [] })
+  const lastWrong = attempts.filter((a) => !a.correct).at(-1)
   const weak: Weak = { focus: diag?.focus ?? [], wrong: attempts.filter((a) => !a.correct).map((a) => ({ prompt: a.prompt, learnerAnswer: a.learnerAnswer })) }
   const openStems = items.filter((i) => !p.evidence.some((e) => e.itemId === i.id)).map((i) => i.prompt) // the open questions' texts: a figure's readout is masked when it would give one away
   const inlinePlan = (() => { // "Try it" sliders for display formulas in the explanation, then the derivation: 3 per lesson, none that would reveal an open drill
@@ -450,7 +459,7 @@ export default function ConceptCard(p: Props) {
       const t0 = await baseTeach()
       const shown = [...alreadyShown(t0, rung?.rung ?? 0).reverse(), rung?.example ?? ''].filter(Boolean).map((t) => t.slice(0, 600))
       const answered = new Set(attempts.filter((a) => a.correct).map((a) => a.itemId))
-      const d = await diagnose(p.intent, p.conceptTitle, rung?.rung ?? 0, shown, attempts, openIds(answered), await loadProfile(p.conceptId), guess, ctxOf(t0))
+      const d = await diagnose(p.intent, p.conceptTitle, rung?.rung ?? 0, shown, attempts, openIds(answered), await loadProfile(p.conceptId), guess, ctxOf(t0), lastWrong ? reasoning : undefined)
       // Teach fully: a reteach that states an open question's answer is kept. That question is closed as taught-through (no credit; the fresh questions below replace it).
       const through = [...(d.taughtThrough ?? []), ...(d.reteach ? (rung?.items ?? []).filter((i) => i.keyId && !answered.has(i.keyId) && leaksAny(d.reteach, [i])).map((i) => i.keyId!) : [])]
       if (through.length) setTaughtThrough((s) => new Set([...s, ...through]))
@@ -460,6 +469,7 @@ export default function ConceptCard(p: Props) {
       await saveTeach(t1)
       // the diagnosis is kept even if the new questions fail to come
       setDiag(d)
+      setReasoning('')
       setShowOrig(false)
       setExplainText(null)
       got = true
@@ -526,11 +536,14 @@ export default function ConceptCard(p: Props) {
       setResult({ ok: false, feedback: 'Type a number (units are optional).' })
       return
     }
+    const unit = item.type === 'number' && unitProblem(item, answer)
+    if (unit) { setResult({ ok: false, feedback: unit }); return }
     if (item.type === 'text' && !answer.trim()) return
     setBusy(true)
     setErr(null)
     let ok = false
     let feedback: string | undefined
+    let belief: string | undefined
     let afterwards = ''
     let reference = ''
     try {
@@ -538,6 +551,7 @@ export default function ConceptCard(p: Props) {
       const g = await gradeItem(item, { choice, answer })
       ok = g.ok
       feedback = g.feedback || undefined
+      belief = g.belief
       // older saved lessons still hold the explanation locally; sealed ones get it from the server only when it is due
       afterwards = item.keyId ? g.afterwards : ok || wrongs + 1 >= 2 ? item.afterwards : ''
       reference = item.keyId ? g.reference ?? '' : ok || wrongs + 1 >= 2 ? (item.type === 'mcq' ? item.options?.[item.correctIndex ?? -1] ?? '' : item.type === 'number' ? `${typeof item.answerNumber === 'number' ? fmtNumber(item.answerNumber) : ''}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer) : ''
@@ -552,10 +566,17 @@ export default function ConceptCard(p: Props) {
     if (!ok && feedback && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
     const seen = p.evidence.some((e) => e.itemId === item.id)
     if (wrongs === 0 && !result && !seen) {
-      p.onEvidence({ itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
+      p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     }
-    setResult({ ok, feedback, afterwards, reference })
+    // a first miss always leaves something to work with: the likely idea behind it, the grader's note, or the first hint
+    if (!ok && wrongs === 0 && !feedback && !belief) feedback = openHint()
+    setResult({ ok, feedback, belief, afterwards, reference })
     if (!ok) setWrongs((w) => w + 1)
+  }
+
+  function openHint(): string {
+    setHints((h) => Math.max(h, 1))
+    return hints ? 'Look at the hint again, then try once more.' : 'Here is a hint. Try once more.'
   }
 
   function next() {
@@ -575,6 +596,7 @@ export default function ConceptCard(p: Props) {
       const start = items.length
       const added = await p.onMore(rung.rung, seenPrompts, count, weak)
       if (!added) throw new Error('No new questions came back. Try again in a moment.')
+      setReasoning('')
       setBatchStart(start)
       setIdx(start)
       setPhase('practice')
@@ -686,18 +708,19 @@ export default function ConceptCard(p: Props) {
       {phase === 'explain' && (
         <>
           <h1 className="h2">{p.conceptTitle}</h1>
-          {notes}
+          {!(diag && showDiag) && notes}
           {diag && showDiag && (
             <>
               <div className="example">
                 <b>Where it went wrong</b>
                 <p><MathText text={diag.pattern} /></p>
                 {trap && <p className="muted small">You hit this kind of trap before in {trap.course}: {trap.pattern}</p>}
-                {diag.beliefs?.map((b) => <p key={b}>You may think: <MathText text={b} /></p>)}
+                {diag.beliefs?.map((b) => <p key={b}><MathText text={/^you think\b/i.test(b) ? b.replace(/^you think/i, 'You may think') : `You may think: ${b}`} /></p>)}
                 {diag.breaks && <p className="muted small">Where that breaks: <MathText text={diag.breaks} /></p>}
               </div>
               {diag.reteach && !useHist && <Rich text={diag.reteach} />}
               {diag.reteach && !useHist && <button type="button" className="link small" onClick={() => setShowOrig(!showOrig)}>{showOrig ? 'Hide the original explanation' : 'Show the original explanation'}</button>}
+              {notes}
             </>
           )}
           {orig && rung.predict && <p className="lead"><MathText text={rung.predict} /></p>}
@@ -737,7 +760,7 @@ export default function ConceptCard(p: Props) {
           {rung.practical?.drill && <NumericDrill drill={rung.practical.drill} conceptId={p.conceptId} rung={rung.rung} evidence={p.evidence} onEvidence={p.onEvidence} />}
           {err && <p className="err">{err}</p>}
           <div className="row">
-            {!item && rung.thin && <p className="muted small">This step has only a few questions. Use Rebuild this lesson for more.</p>}
+            {!item && rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
             {item ? <button className="primary" onClick={() => setPhase('practice')}>Got it, try questions</button> : <button className="primary" onClick={() => setPhase('done')}>Back to the summary</button>}
             <button onClick={anotherWay} disabled={busy}>{busy ? 'Thinking…' : tried.length ? 'Another way again' : 'Explain another way'}</button>
           </div>
@@ -746,11 +769,12 @@ export default function ConceptCard(p: Props) {
 
       {phase === 'practice' && item && (
         <>
-          <div className="muted small" ref={qRef}>
+          <h1 className="sr">{p.conceptTitle}</h1>
+          <div className="muted small" ref={qRef} tabIndex={-1}>
             Question {idx + 1 - batchStart} of {items.length - batchStart} · {item.kind === 'transfer' ? 'new situation' : item.kind === 'why' ? 'explain why' : 'try it'} · <button className="link small" onClick={() => setPhase('explain')}>Show explanation</button>
           </div>
           <div>
-              {rung.thin && <p className="muted small">This step has only a few questions. Use Rebuild this lesson for more.</p>}
+              {rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
               {rushing && <p className="muted small">Slow down for one question: read it, then try before clicking a hint.</p>}
               {item.figure && <Figure figure={item.figure} stems={openStems} />}
               <p className="lead"><MathText text={item.prompt} /></p>
@@ -830,6 +854,16 @@ export default function ConceptCard(p: Props) {
           )}
           {!mastered && (
             <>
+              {suggestion === 'review' && lastWrong && (
+                <details className="about">
+                  <summary>Tell us how you reasoned (optional)</summary>
+                  <p className="small">{lastWrong.prompt}</p>
+                  {lastWrong.learnerAnswer && <p className="small">Your answer was “{lastWrong.learnerAnswer}”</p>}
+                  <label htmlFor="review-reasoning" className="small">What led to your last incorrect answer?</label>
+                  <textarea id="review-reasoning" rows={3} maxLength={300} disabled={busy} value={reasoning} onChange={(e) => setReasoning(e.target.value)} placeholder="Describe the step you took, or say if you guessed or misread it." />
+                  <p className="muted small">Included when you review the idea again.</p>
+                </details>
+              )}
               <p className="body"><b>Suggested next:</b> {suggestion === 'next' ? 'You have shown enough on this idea. Move on, or try a few more.' : suggestion === 'review' ? 'Go over the idea once more. Your latest answers show it is not clear yet.' : 'Try a few fresh questions. You are close.'}</p>
               <div className="row">
                 {suggestion === 'next' ? (
@@ -861,6 +895,7 @@ export default function ConceptCard(p: Props) {
           )}
         </>
       )}
+      <details className="fold lessonfix"><summary>Something wrong with this lesson?</summary>
       <div className="report">
         {reporting === 'closed' && <button type="button" className="link small" onClick={() => setReporting('open')}>Report a mistake</button>}
         {reporting === 'closed' && (rebuild === 'ask' ? (
@@ -882,6 +917,7 @@ export default function ConceptCard(p: Props) {
         )}
         {reporting === 'sent' && <p className="muted small">Saved on this device. Use Settings &gt; Your data to download your backup and send it to the maintainer if you want it reviewed.</p>}
       </div>
+      </details>
         </div>
         <aside className="margin" aria-label="Margin notes" ref={marginRef}>
           <div aria-live="polite">
@@ -895,8 +931,17 @@ export default function ConceptCard(p: Props) {
                 </ol>
               )}
               {result && (
-                <div className={`result ${result.ok ? 'good' : 'bad'}`}>
+                <div className={`result ${result.ok ? 'good' : 'bad'}`} ref={resultRef} tabIndex={-1}>
                   <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b> <MathText text={result.feedback ?? ''} />
+                  {result.belief && (
+                    <div className="belief">
+                      <p className="muted small">A common reason for this choice:</p>
+                      <p><MathText text={result.belief} /></p>
+                      {wrongs < 2 && <p>If that was your idea, test it against the question and choose again.</p>}
+                      {wrongs < 2 && <button className="link" onClick={() => setResult({ ...result, belief: undefined, feedback: openHint() })}>That’s not what I thought</button>}
+                    </div>
+                  )}
+                  {!result.ok && wrongs < 2 && <button className="retry" onClick={() => { qRef.current?.focus({ preventScroll: true }); qRef.current?.scrollIntoView({ block: 'start' }) }}>Try again</button>}
                   {(result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
                 </div>
               )}
@@ -920,11 +965,12 @@ export default function ConceptCard(p: Props) {
             </div>
           )}
           <div className="sidetabs" role="tablist" aria-label="Your workspace">
-            {([['notes', 'Notes'], ['pad', 'Scratchpad'], ...(phase === 'done' ? [['src', 'Read more']] : []), ['why', 'Where this comes from']] as [string, string][]).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={side === id} className={side === id ? 'sel' : ''} onClick={() => setSide(id as 'notes' | 'pad' | 'src' | 'why')}>{label}</button>
+            {([['notes', 'Notes'], ['pad', 'Scratchpad'], ['calc', 'Calculator'], ...(phase === 'done' ? [['src', 'Read more']] : []), ['why', 'Where this comes from']] as [string, string][]).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={side === id} className={side === id ? 'sel' : ''} onClick={() => setSide(id as 'notes' | 'pad' | 'calc' | 'src' | 'why')}>{label}</button>
             ))}
           </div>
           <div className="sidepanel" role="tabpanel">
+            <div hidden={side !== 'calc'}><Calculator key={p.conceptId} /></div>
             {side === 'notes' && (
               <div className="mynote">
                 <label className="sr" htmlFor="mynote">Notes in your own words</label>
@@ -939,7 +985,7 @@ export default function ConceptCard(p: Props) {
             )}
             {side === 'why' && (
               <div className="origin">
-                <p><b>The lesson.</b> {p.pack.sources && p.pack.sources.length > 0 ? (() => { const g = groundCounts(p.pack); return `Written by AI from ${p.pack.sources.length} ${p.pack.sources.length === 1 ? 'source' : 'sources'}; ${g.cited} of ${g.parts} parts matched. Not checked by a teacher.` })() : 'Written by an AI model as a draft, not checked by a teacher.'} {p.pack.grounding && p.pack.grounding.length > 0 ? <>It was reframed for your level from these pages: {p.pack.grounding.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a></span>)}.</> : 'No web page was found for it, so it comes from the model\'s general knowledge.'} Numbers in worked examples and drills are calculated by the app, and answers are checked on the server.</p>
+                <p><b>The lesson.</b> {p.pack.sources && p.pack.sources.length > 0 ? (() => { const g = groundCounts(p.pack); return `Written by AI from ${p.pack.sources.length} ${p.pack.sources.length === 1 ? 'source' : 'sources'}; ${g.cited} of ${g.parts} parts have a related source. Not checked by a teacher.` })() : 'Written by an AI model as a draft, not checked by a teacher.'} {p.pack.grounding && p.pack.grounding.length > 0 ? <>It was reframed for your level from these pages: {p.pack.grounding.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a></span>)}.</> : 'No web page was found for it, so it comes from the model\'s general knowledge.'} Numbers in worked examples and drills are calculated by the app, and answers are checked on the server.</p>
                 {p.pack.web && p.pack.web.length > 0 && <p><b>From the web.</b> Live search results given to the lesson writer: {p.pack.web.map((g, i) => <span key={g.url}>{i > 0 && ', '}<a href={g.url} target="_blank" rel="noopener noreferrer nofollow" onClick={(e) => { e.preventDefault(); openReading({ url: g.url, title: g.title }) }}>{g.title}</a> <span className="muted small">(fetched {g.fetched})</span></span>)}.</p>}
                 <p><b>The course plan.</b> {p.basis && p.basis.length > 0 ? <>Built from what these pages say a course like this contains: {p.basis.map((b, i) => <span key={b.url}>{i > 0 && ', '}<a href={b.url} target="_blank" rel="noopener noreferrer nofollow">{b.title || 'page'}</a></span>)}.</> : 'Planned by the AI model from its general knowledge of courses like this, and from any outline or notes you pasted.'}</p>
                 <p><b>Read more.</b> Encyclopedia articles come from Wikipedia, research papers from OpenAlex, and the pages you open come from the sites you choose. All have links, and none is rewritten by the AI.</p>

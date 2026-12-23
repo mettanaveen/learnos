@@ -5,7 +5,8 @@ import axe from 'axe-core'
 import type { Course } from '../types.ts'
 
 let have: string[] = []
-vi.mock('../db.ts', () => ({ listPacks: async () => have.map((id) => ({ id })) }))
+let extra: Record<string, object> = {}
+vi.mock('../db.ts', () => ({ listPacks: async () => have.map((id) => ({ id, ...extra[id] })) }))
 import RebuildCourse from './RebuildCourse.tsx'
 
 const course = { id: 'c1', title: 'C', concepts: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: `T${id}` })) } as unknown as Course
@@ -13,10 +14,16 @@ const err = (code: string) => Object.assign(new Error(code), { code })
 const open = async () => { fireEvent.click(await screen.findByRole('button', { name: /Refresh opened lessons/ })); fireEvent.click(screen.getByRole('button', { name: /^Refresh \d+ lesson/ })) }
 
 const txt = () => screen.getByRole('status').textContent ?? ''
-beforeEach(() => { have = ['a', 'b', 'c'] })
+beforeEach(() => { have = ['a', 'b', 'c']; extra = {} })
 afterEach(cleanup)
 
 describe('RebuildCourse', () => {
+  it('counts only lessons with computed worked answers from before p24', async () => {
+    const rungs = [{ worked: [{ calc: '1+1' }] }]
+    extra = { a: { rungs, meta: { promptVersion: 'p23' } }, b: { rungs, meta: { promptVersion: 'p24' } }, c: { rungs: [{}] } }
+    render(<RebuildCourse course={course} rebuildOne={async () => {}} />)
+    expect((await screen.findByRole('note')).textContent).toContain('1 opened lesson may show a wrong worked answer')
+  })
   it('shows N, is disabled at 0, and explains itself', async () => {
     have = []
     const r = render(<RebuildCourse course={course} rebuildOne={async () => {}} />)

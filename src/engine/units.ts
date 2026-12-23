@@ -7,16 +7,18 @@ const BASE: Record<string, Dim> = {
   m: D(1), g: D(0, 1), s: D(0, 0, 1), A: D(0, 0, 0, 1), K: D(0, 0, 0, 0, 1), mol: D(0, 0, 0, 0, 0, 1), cd: D(0, 0, 0, 0, 0, 0, 1),
   N: D(1, 1, -2), J: D(2, 1, -2), W: D(2, 1, -3), Pa: D(-1, 1, -2), Hz: D(0, 0, -1), V: D(2, 1, -3, -1), C: D(0, 0, 1, 1), ohm: D(2, 1, -3, -2), 'Ω': D(2, 1, -3, -2),
   min: D(0, 0, 1), h: D(0, 0, 1), L: D(3), '%': ZERO, rad: ZERO,
-  bar: D(-1, 1, -2), t: D(0, 1), kWh: D(2, 1, -2), Wh: D(2, 1, -2), '°C': D(0, 0, 0, 0, 1), '°F': D(0, 0, 0, 0, 1), // °C: a size of one kelvin; the offsets only matter in convert()
+  bar: D(-1, 1, -2), t: D(0, 1), kWh: D(2, 1, -2), Wh: D(2, 1, -2), '°C': D(0, 0, 0, 0, 1), '°F': D(0, 0, 0, 0, 1),
+  l: D(3), M: D(-3, 0, 0, 0, 0, 1), day: D(0, 0, 1), week: D(0, 0, 1), month: D(0, 0, 1), year: D(0, 0, 1), mi: D(1), ft: D(1), yd: D(1), inch: D(1), lb: D(0, 1), oz: D(0, 1), atm: D(-1, 1, -2), // °C: a size of one kelvin; the offsets only matter in convert()
 }
 const has = (o: object, k: string) => Object.hasOwn(o, k) // lookup tables are plain objects: "constructor" / "__proto__" / "toString" must not resolve to inherited members
-const LOG: Record<string, number> = { g: -3, min: Math.log10(60), h: Math.log10(3600), L: -3, '%': -2, bar: 5, t: 3, kWh: Math.log10(3.6e6), Wh: Math.log10(3600), '°F': Math.log10(5 / 9) } // log10 of the SI factor (kg is the SI mass)
+const LOG: Record<string, number> = { g: -3, min: Math.log10(60), h: Math.log10(3600), L: -3, '%': -2, bar: 5, t: 3, kWh: Math.log10(3.6e6), Wh: Math.log10(3600), '°F': Math.log10(5 / 9),
+  l: -3, M: 3, day: Math.log10(86400), week: Math.log10(604800), month: Math.log10(2629800), year: Math.log10(31557600), mi: Math.log10(1609.344), ft: Math.log10(0.3048), yd: Math.log10(0.9144), inch: Math.log10(0.0254), lb: Math.log10(0.45359237), oz: Math.log10(0.028349523), atm: Math.log10(101325) } // log10 of the SI factor (kg is the SI mass)
 const PRE: Record<string, number> = { T: 12, G: 9, M: 6, k: 3, c: -2, m: -3, µ: -6, u: -6, n: -9 }
 const add = (a: Dim, b: Dim, k = 1): Dim => a.map((x, i) => x + k * b[i])
 const same = (a: Dim, b: Dim) => a.every((x, i) => Math.abs(x - b[i]) < 1e-9)
 
 // Unit words ("grams", "metres", "kilometres"); a plural s is dropped, SI prefix words are read (kilo, milli, ...).
-const WORD: Record<string, string> = { gram: 'g', metre: 'm', meter: 'm', second: 's', sec: 's', minute: 'min', min: 'min', hour: 'h', hr: 'h', litre: 'L', liter: 'L', joule: 'J', newton: 'N', watt: 'W', pascal: 'Pa', hertz: 'Hz', volt: 'V', coulomb: 'C', ampere: 'A', amp: 'A', kelvin: 'K', mole: 'mol', tonne: 't', ohm: 'ohm', bar: 'bar', celsius: '°C', degc: '°C', fahrenheit: '°F', degf: '°F' }
+const WORD: Record<string, string> = { gram: 'g', metre: 'm', meter: 'm', second: 's', sec: 's', minute: 'min', min: 'min', hour: 'h', hr: 'h', litre: 'L', liter: 'L', joule: 'J', newton: 'N', watt: 'W', pascal: 'Pa', hertz: 'Hz', volt: 'V', coulomb: 'C', ampere: 'A', amp: 'A', kelvin: 'K', mole: 'mol', tonne: 't', ohm: 'ohm', bar: 'bar', celsius: '°C', degc: '°C', fahrenheit: '°F', degf: '°F', percent: '%', day: 'day', week: 'week', month: 'month', year: 'year', yr: 'year', mile: 'mi', foot: 'ft', feet: 'ft', yard: 'yd', inch: 'inch', pound: 'lb', ounce: 'oz', atmosphere: 'atm' }
 const PWORD: Record<string, number> = { tera: 12, giga: 9, mega: 6, kilo: 3, centi: -2, milli: -3, micro: -6, nano: -9, pico: -12 }
 function plain(s: string): Dim | null {
   if (has(BASE, s)) { const d = [...BASE[s]]; d[7] = has(LOG, s) ? LOG[s] : 0; return d }
@@ -40,7 +42,12 @@ function symbol(s: string): Dim | null {
 
 // Reads "kg*m/s^2", "m s-1", "m·s^-2", "(m/s)^2". Returns null when anything is unknown.
 export const dimOf = (unit: string): Dim | null => unitOf(unit)?.slice(0, 7) ?? null // dimension only: km and m are the same
-const normUnit = (u: string) => u.trim().replace(/²/g, '^2').replace(/³/g, '^3').replace(/[⁻−]¹/g, '^-1').replace(/^deg(?:rees?)?\.?\s*([CF])$/, '°$1').replace(/^(?:deg(?:rees?)?\.?\s+)?(celsius|fahrenheit|kelvin)s?$/i, '$1').replace(/^[Δ∆]\s*/, '')
+export const scaleOf = (unit: string): number => 10 ** (unitOf(unit)?.[7] ?? 0) // how many SI units one of these is; 1 when unreadable
+const SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+const normUnit = (u: string) => u.trim().replace(/μ/g, 'µ') // the Greek letter for the micro sign
+  .replace(/([⁻−-]?)([⁰¹²³⁴-⁹]+)/g, (_, neg, n) => '^' + (neg ? '-' : '') + [...n].map((c) => SUP.indexOf(c)).join('')) // s⁻²
+  .replace(/\s+squared\b/gi, '^2').replace(/\s+cubed\b/gi, '^3')
+  .replace(/^deg(?:rees?)?\.?\s*([CF])$/, '°$1').replace(/^(?:deg(?:rees?)?\.?\s+)?(celsius|fahrenheit|kelvin)s?$/i, '$1').replace(/^[Δ∆]\s*/, '')
 function unitOf(unit: string): Dim | null {
   const t = normUnit(unit).replace(/\s+per\s+/gi, '/')
   if (!t) return ZERO

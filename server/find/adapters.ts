@@ -217,3 +217,24 @@ export const semanticScholar: Adapter = async (query, env) => {
     url: r.url, pdfUrl: r.openAccessPdf?.url, licence: s2Licence(r.openAccessPdf?.license), extract: r.abstract, doi: r.externalIds?.DOI,
   })))
 }
+
+/** Search the public DSpace metadata endpoints for open books. */
+export function dspaceBooks(provider:'doab'|'oapen'): Adapter {
+  return async (query,env)=>{
+    const host=provider==='doab'?'directory.doabooks.org':'library.oapen.org'
+    const j=await env.fetchJson('https://'+host+'/rest/search?query='+q(query)+'&expand=metadata&limit='+(env.limit??5),{headers:{...H,Accept:'application/json'}})
+    return some(arr(j).map((r)=>{
+      const fields=arr(r.metadata)
+      const values=(key:string)=>fields.filter(m=>m?.key===key).map(m=>String(m.value??'')).filter(Boolean)
+      const handle=typeof r.handle==='string'?r.handle:''
+      if(!handle)return null
+      return mk(env,{provider,nativeId:handle,kind:'oa-book',title:values('dc.title')[0]??r.name,
+       authors:values('dc.contributor.author'),publisher:values('dc.publisher')[0],
+       year:yearOf(values('dc.date.issued')[0]),url:'https://'+host+'/handle/'+handle,
+       licence:values('dc.rights.uri')[0]??values('dc.rights')[0]??'',
+       extract:values('dc.description.abstract')[0],doi:values('dc.identifier.doi')[0],isbn:values('dc.identifier.isbn')[0]})
+    }))
+  }
+}
+export const doab=dspaceBooks('doab')
+export const oapen=dspaceBooks('oapen')

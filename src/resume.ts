@@ -2,7 +2,7 @@
 import type { CardState } from './types.ts'
 import { resumeTarget, type Target } from './route.ts'
 
-type Entry = { courseId: string; conceptId?: string; field?: string; view?: 'home' | 'book' | 'mixed'; tab?: string; settings?: boolean }
+type Entry = { courseId: string; conceptId?: string; field?: string; view?: 'home' | 'you' | 'book' | 'mixed'; tab?: string; settings?: boolean }
 type Row = { courseId?: string; conceptId?: string; field?: string; view?: Entry['view']; tab?: string; settings?: boolean; at?: number } | undefined
 
 // The saved position (kept in the database, so it travels to the other device) wins over the browser's own recent list.

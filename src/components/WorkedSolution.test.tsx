@@ -18,6 +18,12 @@ describe('WorkedSolution carry-through', () => {
     fireEvent.change(screen.getByLabelText('Wrong step'), { target: { value: '2' } })
     expect(screen.getByText(/does not change/)).toBeTruthy()
   })
+  it('warns only when the answer disagrees with its calculation', () => {
+    render(<WorkedSolution w={{ ...w, unchecked: true }} n={0} />)
+    expect(screen.getByRole('note').textContent).toContain('does not match')
+    cleanup(); render(<WorkedSolution w={w} n={0} />)
+    expect(screen.queryByRole('note')).toBeNull()
+  })
   it('shows nothing extra for text-only steps (old lessons)', () => {
     render(<WorkedSolution w={{ ...w, steps: w.steps.map((s) => ({ do: s.do, why: s.why })) }} n={0} />)
     expect(screen.queryByText('What if a step is off?')).toBeNull()

@@ -41,6 +41,7 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
   const [depth, setDepth] = useState<Depth | ''>('')
   const [material, setMaterial] = useState('')
   const [matOpen, setMatOpen] = useState(false)
+  const [more, setMore] = useState(false) // depth, own material and course details: optional, so out of the way until asked for
   const [reading, setReading] = useState(false)
   const [note, setNote] = useState('')
   const [exam, setExam] = useState(false)
@@ -281,13 +282,6 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
 
   return (
     <div className="addline">
-      {starters && !target && (
-        <div className="starters" role="group" aria-label="Ways to start">
-          <button type="button" onClick={() => { setExam(false); qRef.current?.focus() }}>Learn a topic</button>
-          <button type="button" onClick={() => { setMatOpen(true); setTimeout(() => matRef.current?.focus(), 0) }}>Bring my course material</button>
-          <button type="button" onClick={() => { setExam(true); qRef.current?.focus() }}>Prepare for an exam</button>
-        </div>
-      )}
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -296,14 +290,22 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
         onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault() }}
         onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); takeFiles(e.dataTransfer.files) } }}
       >
-        <label htmlFor="addq" className="lbl">{label}</label>
+        <label htmlFor="addq" className={starters ? 'sr' : 'lbl'}>{label}</label>
         <div className="inputrow">
           <textarea id="addq" ref={qRef} className="big" rows={Math.min(6, Math.max(2, q.split('\n').length))} placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(q) } }} disabled={busy} autoComplete="off" />
           <button className="primary" disabled={busy || !q.trim()}>{busy ? 'Planning…' : target ? 'Add to course' : 'Start'}</button>
         </div>
         {!target && <p className="small muted">A course name, a link or dropped files work here too. <label className="link" htmlFor="addfiles">Attach course files</label><input id="addfiles" type="file" className="sr" multiple accept=".txt,.md,.pdf,.pptx,text/plain,text/markdown,application/pdf" aria-label="Attach course files" disabled={busy} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; takeFiles(f) }} /></p>}
       </form>
+      {starters && !target && (
+        <div className="starters" role="group" aria-label="Other ways to start">
+          <button type="button" onClick={() => { setMore(true); setMatOpen(true); setTimeout(() => matRef.current?.focus(), 0) }}>Bring my course material</button>
+          <button type="button" aria-pressed={exam} onClick={() => { setExam(!exam); qRef.current?.focus() }}>Prepare for an exam</button>
+        </div>
+      )}
       {!target && (
+        <details className="fold more" open={more} onToggle={(e) => { if (e.target === e.currentTarget) setMore(e.currentTarget.open) }}>
+          <summary>More options</summary>
         <fieldset className="depthpick">
           <legend className="small muted">How deep? You can change this later.</legend>
           <div className="seg" role="radiogroup" aria-label="How deep">
@@ -314,8 +316,6 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           </div>
           {depth && <p className="small muted">{DEPTHS.find((d) => d.id === depth)!.blurb}</p>}
         </fieldset>
-      )}
-      {!target && (
         <details className="fold" open={matOpen} onToggle={(e) => setMatOpen(e.currentTarget.open)}>
           <summary>Add your own material (optional)</summary>
           <p className="muted small">Paste your notes, a syllabus or a slide outline, or load a .txt, .md, .pdf or .pptx file (PDFs and slides: the first 60 pages are read). Only the text is used, only to shape the plan, and it stays on this computer apart from the planning request.</p>
@@ -329,8 +329,9 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           {reading && <p className="small muted" role="status">Reading the file…</p>}
           {note && <p className="small muted" role="status">{note}</p>}
         </details>
+          {step === 'idle' && <button type="button" className="link" onClick={() => { setErr(''); setStep('intake') }}>This is for a course</button>}
+        </details>
       )}
-      {!target && step === 'idle' && <button type="button" className="link" onClick={() => { setErr(''); setStep('intake') }}>This is for a course</button>}
       {step === 'intake' && (
         <section className="notice" aria-label="About your course">
           <label className="lbl" htmlFor="cname">Course name, a link to the course page, or drop files</label>
@@ -399,7 +400,6 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           />
         </dialog>
       )}
-      {!target && <p className="hint">Say your level, subject, place and topic in any words. A school chapter, a university topic, or a project you want to build.</p>}
       {err && <p className="err" role="alert">{err}</p>}
       {clar && (
         <div className="notice" role="status">

@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LearnOS" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#e4e3df" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -10,7 +13,6 @@
     <title>learnos</title>
   </head>
   <body>
-    <div id="smallscreen" class="smallscreen" role="alert" hidden><p>LearnOS needs a tablet, laptop or desktop screen. It is not made for phones.</p></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

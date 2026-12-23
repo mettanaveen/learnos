@@ -29,7 +29,7 @@ describe('sources in the lesson', () => {
   it('the "Where this comes from" line says how many parts matched; old lessons keep the AI draft line', () => {
     mount(pack({ sources: [src], grounded: { parts: 2, cited: 1 }, matchedAt: 1, cites: [{ part: 'r0.e0', ids: ['S1'], how: 'writer', score: 0.5 }] }))
     fireEvent.click(screen.getByRole('tab', { name: 'Where this comes from' }))
-    expect(screen.getByText(/Written by AI from 1 source; 1 of 2 parts matched/)).toBeTruthy()
+    expect(screen.getByText(/Written by AI from 1 source; 1 of 2 parts have a related source/)).toBeTruthy()
     expect(screen.queryByText(/Written by an AI model as a draft/)).toBeNull()
     cleanup()
     mount(pack())

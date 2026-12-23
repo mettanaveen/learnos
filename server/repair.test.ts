@@ -33,6 +33,18 @@ describe('applyPatches: one targeted repair per defect, never shortens teaching'
     expect(r3.raw.rungs[0].worked).toHaveLength(1)
     expect(r1.applied + r2.applied + r3.applied).toBe(3)
   })
+  it('a corrected worked example keeps its full question and its figure', () => {
+    const problem = `${'A cart rolls along a level track while its position is recorded every second. '.repeat(3)}It covers 12 metres in 4 seconds. How fast is it?`
+    const figure = { kind: 'curve', caption: 'Position over time' }
+    const base: any = lesson(); base.rungs[0].worked = [{ problem, figure, steps: [{ do: 'a', why: 'b' }], answer: '5 m/s' }]
+    const sent = buildRepairInput(base, [D('CALC_MISMATCH') as any], fence)
+    expect(sent).toContain('How fast is it?')
+    const fixed = { problem: problem.slice(0, 160), steps: [{ do: '12/4', why: 'distance over time' }], answer: '3 m/s' }
+    const w = applyPatches(base, [{ op: 'addWorked', rung: 0, worked: fixed }]).raw.rungs[0].worked
+    expect(w).toEqual([{ ...fixed, problem, figure }])
+    const drawn = { kind: 'curve', caption: 'Redrawn' }
+    expect(applyPatches(base, [{ op: 'addWorked', rung: 0, worked: { ...fixed, figure: drawn } }]).raw.rungs[0].worked[0].figure).toEqual(drawn)
+  })
   it('leaves a good lesson untouched: no patches means no change, input never mutated', () => {
     const base = lesson(), snap = JSON.stringify(base)
     const r = applyPatches(base, [])

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fieldOf } from '../types.ts'
 import type { ConceptPack, Course, Evidence, Outline, CardState, Depth } from '../types.ts'
+import { stickList } from '../engine/stick.ts'
 import { agoText, dueConcepts, dueQueue, examDays, withoutOpen, type QItem } from '../engine/review.ts'
 import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
 import { levelName } from '../engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
-import { classify } from '../engine/profile.ts'
 import AddLine from './AddLine.tsx'
 import { courseConcepts } from '../courseConcepts.ts'
 import OpenPack from './OpenPack.tsx'
@@ -26,6 +26,7 @@ interface Props {
   onNewCourse: (q: string, o: Outline, depth?: Depth) => void
   onAddToCourse: (c: Course, title: string) => void
   onMixed?: () => void
+  onStick?: () => void
   onRename: (subject: string, to: string) => void
   onArchive: (id: string) => void
   archived: Course[]
@@ -53,6 +54,7 @@ export default function Home(p: Props) {
   const [packs, setPacks] = useState<ConceptPack[]>([])
   const [open, setOpen] = useState<QItem | null>(null) // kept apart from the list: answering makes the card not due, but its formula must stay on screen
   useEffect(() => { listPacks().then(setPacks).catch(() => setPacks([])) }, [p.courses])
+  const stick = useMemo(() => stickList(p.courses, p.evidence, Date.now(), p.demo).ready.length, [p.courses, p.evidence, p.demo])
   const due = useMemo(() => withoutOpen(dueQueue(p.courses, p.evidence, packs, Date.now(), p.demo), open), [p.courses, p.evidence, packs, p.demo, open])
   const exams = useMemo(() => p.courses.map((c) => ({ c, days: examDays(c), n: dueConcepts([c], p.evidence, Date.now(), p.demo, 999).length })).filter((x) => x.days !== null), [p.courses, p.evidence, p.demo])
   const byField = useMemo(() => {
@@ -78,7 +80,7 @@ export default function Home(p: Props) {
       <div className="wrap first">
         <div className="band"><h1>What do you want to learn?</h1></div>
         <AddLine starters courses={[]} onNewCourse={p.onNewCourse} onAddToCourse={p.onAddToCourse} />
-        <OpenPack />
+        <details className="fold"><summary>Open a study pack from someone else</summary><OpenPack /></details>
       </div>
     )
 
@@ -106,10 +108,11 @@ export default function Home(p: Props) {
           <section aria-labelledby="add-h">
             <h2 id="add-h" className="shelfh">Add a topic</h2>
             <AddLine courses={p.courses} onNewCourse={p.onNewCourse} onAddToCourse={p.onAddToCourse} />
-            <OpenPack />
+            <details className="fold"><summary>Open a study pack</summary><OpenPack /></details>
           </section>
           <section className="due" aria-labelledby="due-h">
             <h2 id="due-h" className="shelfh">Due for a look</h2>
+            {p.onStick && stick > 0 && <p><button onClick={p.onStick}>Did it stick? {stick === 1 ? '1 topic is' : `${stick} topics are`} ready</button></p>}
             {open?.formula && <FormulaCard key={open.formula.id} pack={packs.find((k) => k.id === open.conceptId)!} rung={open.formula.rung} onEvidence={p.onEvidence} onDone={() => setOpen(null)} />}
             {due.length === 0 && !open ? (
               <p className="muted small">Nothing is fading yet.</p>
@@ -126,7 +129,6 @@ export default function Home(p: Props) {
             {due.length > 5 && <p className="muted small">and {due.length - 5} more</p>}
             {exams.map((x) => <p key={x.c.id} className="muted small">{x.c.title}: Exam in {x.days} day{x.days === 1 ? '' : 's'} · {x.n} to review</p>)}
           </section>
-          <WhatIKnow courses={p.courses} evidence={p.evidence} onOpen={p.onOpenConcept} />
         </aside>
       </div>
     </div>
@@ -173,28 +175,5 @@ function Shelf({ field, courses, evidence, cfg, onOpenCourse, onOpenField, onRen
         })}
       </ul>
     </section>
-  )
-}
-
-// Across every course: what is understood, what is in progress, what is still new. The same sorting the lessons use to build on what you know.
-function WhatIKnow({ courses, evidence, onOpen }: { courses: Course[]; evidence: Evidence[]; onOpen: (courseId: string, conceptId: string) => void }) {
-  const rows = useMemo(() => classify(courses, evidence), [courses, evidence])
-  const groups = [['Understood', rows.filter((r) => r.standing === 'understood')], ['In progress', rows.filter((r) => r.standing === 'progress' || r.standing === 'struggling')], ['Not yet', rows.filter((r) => r.standing === 'new')]] as const
-  return (
-    <details className="known">
-      <summary className="shelfh">What I know</summary>
-      {groups.map(([label, list]) => (
-        <div key={label}>
-          <p className="small"><b>{label}</b> <span className="muted">{list.length}</span></p>
-          {label !== 'Not yet' && list.length > 0 && (
-            <ul className="plain">
-              {list.slice(0, 60).map((r) => (
-                <li key={r.conceptId}><button className="link small" onClick={() => onOpen(r.conceptId.split('.')[0], r.conceptId)}>{r.title}</button><span className="muted small"> · {r.course}</span></li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
-    </details>
   )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gradeSealed, KeyGone, sealConcept, sealItem } from './seal.ts'
+import { ambiguousOptions, gradeSealed, KeyGone, sealConcept, sealItem } from './seal.ts'
 
 const noCheck = async () => ({ verdict: 'correct', feedback: '' })
 const mcq = { kind: 'core', type: 'mcq', prompt: 'Which is a light source?', options: ['Sun', 'Moon', 'Mirror'], correctIndex: 0, hints: ['Think of what makes its own light.'], afterwards: 'The Sun makes its own light.' }
@@ -141,5 +141,17 @@ describe('sealConcept untaught terms', () => {
     expect(r.rungs[1].needsRetry).toBe(true)
     const ok: any = sealConcept({ rungs: [{ rung: 0, explanation: 'A MOSFET and a Diode are switches.', items: [q(['Diode', 'MOSFET'])] }] })
     expect(ok.rungs[0].items).toHaveLength(1)
+  })
+})
+
+describe('ambiguousOptions', () => {
+  it('flags choices that are the same quantity, including unit-equivalent ones', () => {
+    expect(ambiguousOptions(['1 m', '100 cm', '3 m'])).toBe(true)
+    expect(ambiguousOptions(['2', '2.0', '5'])).toBe(true)
+  })
+  it('does not treat ranges, different quantities or text as equal', () => {
+    expect(ambiguousOptions(['2-3', '2', '4'])).toBe(false)
+    expect(ambiguousOptions(['5 kg', '5 g', '5 s'])).toBe(false)
+    expect(ambiguousOptions(['Sun', 'Moon', 'Mirror'])).toBe(false)
   })
 })

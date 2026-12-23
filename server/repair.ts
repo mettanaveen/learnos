@@ -42,7 +42,7 @@ export function buildRepairInput(raw: any, defects: Defect[], fence: (t: string,
       rung: r.rung, label: String(r.label ?? '').slice(0, 80),
       terms: (Array.isArray(r.terms) ? r.terms : []).slice(0, 12).map((t: any) => String(t?.term ?? '').slice(0, 40)),
       ...(r.practical && typeof r.practical === 'object' && defects.some((d) => d.code === 'GAP' && d.rung === r.rung) ? { formula: String(r.practical.latex ?? '').slice(0, 200), present: ['derivation', 'assumptions', 'why'].filter((k) => (Array.isArray(r.practical[k]) ? r.practical[k].length : String(r.practical[k] ?? '').trim())) } : {}),
-      worked: (Array.isArray(r.worked) ? r.worked : []).slice(0, 3).map((w: any) => String(w?.problem ?? '').slice(0, 160)),
+      worked: (Array.isArray(r.worked) ? r.worked : []).slice(0, 3).map((w: any) => String(w?.problem ?? '').slice(0, 600)), // the whole question, or the model cannot solve it again
       explanation: ex.slice(at, at + EXPLAIN_CHARS),
       ...(defects.some((d) => d.code === 'COPIES_SOURCE' && d.rung === r.rung) ? { rewrite: defects.filter((d) => d.code === 'COPIES_SOURCE' && d.rung === r.rung && typeof d.idx === 'number').slice(0, 3).map((d) => ({ idx: d.idx, text: (splitBold(ex)[d.idx!] ?? '').slice(0, 900) })) } : {}),
       items: (Array.isArray(r.items) ? r.items : []).slice(0, 8).map((i: any) => ({ id: i?.id, type: i?.type, prompt: String(i?.prompt ?? '').slice(0, 140) })),
@@ -64,7 +64,13 @@ export function applyPatches(raw: any, patches: unknown): { raw: any; applied: n
     if (!r) continue
     if (p.op === 'addItems' && Array.isArray(p.items)) { r.items = [...(r.items ?? []), ...p.items.filter(plainObj).slice(0, 4)].slice(0, CAPS.itemsPerRung); applied++ }
     else if (p.op === 'replaceItem' && plainObj(p.item) && typeof (p.itemId ?? p.id) === 'string') { const id = p.itemId ?? p.id; const i = (r.items ?? []).findIndex((x: any) => x?.id === id); if (i >= 0) { r.items[i] = { ...p.item, id }; applied++ } }
-    else if (p.op === 'addWorked' && plainObj(p.worked) && typeof p.worked.problem === 'string' && Array.isArray(p.worked.steps)) { r.worked = [...(r.worked ?? []), p.worked].slice(0, 4); applied++ }
+    else if (p.op === 'addWorked' && plainObj(p.worked) && typeof p.worked.problem === 'string' && Array.isArray(p.worked.steps)) { // the same problem again is a corrected solution: it takes the old one's place
+      const key = (x: any) => String(x?.problem ?? '').trim().slice(0, 160)
+      const at = (r.worked ?? []).findIndex((x: any) => key(x) && key(x) === key(p.worked))
+      if (at >= 0) { const old = r.worked[at]; r.worked[at] = { ...p.worked, problem: old.problem, ...(p.worked.figure ?? old.figure ? { figure: p.worked.figure ?? old.figure } : {}) } } // only the solution changes: the question and its figure stay
+      else r.worked = [...(r.worked ?? []), p.worked].slice(0, 4)
+      applied++
+    }
     else if (p.op === 'addPractical') { // fills only what is empty; never replaces
       const pr = plainObj(r.practical) ? r.practical : null
       if (pr) {

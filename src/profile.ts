@@ -17,9 +17,11 @@ export async function loadLearned(target: LearnedTarget): Promise<LearnedEntry[]
 }
 
 // The learner profile for one concept, read from this device: all courses (archived too), all evidence, the saved "where it went wrong" notes.
+// Off when localStorage `learnos.link` is '0', like loadLearned: Settings promises that then only the topic is sent.
 // Never throws: a missing profile only means the lesson is written without it.
 export async function loadProfile(conceptId: string): Promise<Profile | undefined> {
   try {
+    if (localStorage.getItem('learnos.link') === '0') return undefined
     const [courses, evidence, progress] = await Promise.all([db.courses.toArray(), db.evidence.toArray(), db.progress.toArray()])
     const course = courses.find((c) => c.id === courseIdOf(conceptId))
     const k = course?.concepts.find((x) => x.id === conceptId)

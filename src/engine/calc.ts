@@ -1,10 +1,15 @@
+import { polynomialEqual } from './polynomial.ts'
 // Checks a worked example's arithmetic in code instead of trusting the model. Only digits, + - * / ^ ( ) . and exponent notation are allowed.
 // Also allows a whitelist of one-argument functions (sin cos tan asin acos atan exp ln log sqrt abs) and constants pi, e.
 // sin/cos/tan take RADIANS; sind/cosd/tand take degrees, and deg(x) turns x degrees into radians.
 // Hand-written parser, no eval/Function. Anything else (unknown names, juxtaposition like 2a or x y, wrong arity) gives null.
+// Floating point leaves sin(pi) at 1.2e-16. A result no bigger than its own rounding error is 0; a real small number (1.6e-19, sin(1e-16)) is far above it and stays.
+const NOISE = 4 * Number.EPSILON
+const trig = (f: (x: number) => number) => (x: number) => { const y = f(x); return Math.abs(y) <= NOISE * Math.abs(x) ? 0 : y }
+const sin = trig(Math.sin), cos = trig(Math.cos), tan = trig(Math.tan)
 const FUNCS = new Map<string, (x: number) => number>([
-  ['sin', Math.sin], ['cos', Math.cos], ['tan', Math.tan], ['asin', Math.asin], ['acos', Math.acos], ['atan', Math.atan],
-  ['sind', (x) => Math.sin((x * Math.PI) / 180)], ['cosd', (x) => Math.cos((x * Math.PI) / 180)], ['tand', (x) => Math.tan((x * Math.PI) / 180)],
+  ['sin', sin], ['cos', cos], ['tan', tan], ['asin', Math.asin], ['acos', Math.acos], ['atan', Math.atan],
+  ['sind', (x) => sin((x * Math.PI) / 180)], ['cosd', (x) => cos((x * Math.PI) / 180)], ['tand', (x) => tan((x * Math.PI) / 180)],
   ['deg', (x) => (x * Math.PI) / 180], // deg(30) is 30 degrees as radians, so sin(deg(30)) is 0.5
   ['exp', Math.exp], ['ln', Math.log], ['log', Math.log10], ['sqrt', Math.sqrt], ['abs', Math.abs],
 ])
@@ -60,8 +65,15 @@ function run(src: string, vars: Map<string, number>, fig = false): number | null
   }
   const sum = (): number => {
     if (++depth > MAX_DEPTH) bad()
-    let v = term()
-    for (let o = toks[i]; o === '+' || o === '-'; o = toks[i]) { i++; const r = term(); v = o === '+' ? v + r : v - r; if (!Number.isFinite(v)) bad() }
+    let v = term(), top = Math.abs(v) // the largest number met since the running total was last 0
+    for (let o = toks[i]; o === '+' || o === '-'; o = toks[i]) {
+      i++
+      const r = term()
+      v = o === '+' ? v + r : v - r
+      if (!Number.isFinite(v)) bad()
+      top = Math.max(top, Math.abs(r), Math.abs(v))
+      if (Math.abs(v) <= NOISE * top) v = top = 0 // 0.3-0.1-0.2
+    }
     depth--
     return v
   }
@@ -135,6 +147,8 @@ function seeded(text: string): () => number {
 // Two formulas are the same when they agree (within 1%) on 5 valid draws. A draw where BOTH are undefined (1/(a-b) at a=b) is skipped and redrawn;
 // a draw where only one is undefined means they differ.
 export function sameExpr(a: string, b: string, vars: Record<string, VarRange>, rnd: () => number = seeded(a + '|' + b)): boolean {
+  const exact = polynomialEqual(a,b,Object.keys(vars))
+  if (exact !== null) return exact
   let valid = 0
   for (let tries = 0; tries < 60 && valid < 5; tries++) {
     const v = drawVars(vars, rnd), x = evalWith(a, v), y = evalWith(b, v)

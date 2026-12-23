@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './style.css'
 import App from './App.tsx'
 import ErrorBoundary from './components/ErrorBoundary.tsx'
-import { registerSw } from './pwa.ts'
+import { registerSw, watchInstall } from './pwa.ts'
 
+watchInstall()
 registerSw()
 
 createRoot(document.getElementById('root')!).render(

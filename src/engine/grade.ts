@@ -158,9 +158,16 @@ class Reader {
   }
 }
 
-// "1,5" is 1.5 only when that is the one comma and no '.' is used; thousands groups ("1,000") are dropped first; any other comma between digits is unreadable.
+// "1,5" is 1.5 only when that is the one comma and no '.' is used; thousands groups ("1,000", "1,00,000") are dropped first; any other comma between digits is unreadable.
+const FRACTION: Record<string, string> = { '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅛': '1/8' }
 function normalize(s: string): string | null {
-  let t = s.slice(0, MAX_TYPED).replace(/[−–—]/g, '-').replace(/\s+/g, ' ').replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
+  let t = s.slice(0, MAX_TYPED).replace(/[−–—]/g, '-').replace(/\s+/g, ' ')
+    .replace(/(?<=[\d)])[⁺⁻⁰¹²³⁴-⁹]+/g, (x) => '^' + [...x].map((c) => (c === '⁻' ? '-' : c === '⁺' ? '+' : '⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(c))).join('')) // 10³
+    .replace(/(\d?)\s?([½⅓⅔¼¾⅕⅛])/g, (_, d, f) => (d ? d + ' ' : '') + FRACTION[f]) // 2½
+    .replace(/(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d\/]| \d)/g, (x) => x.replace(/ /g, '')) // 1 000
+    .replace(/(?<![\d.,])[1-9](?:\d{0,2}(?:,\d{3})+|\d?(?:,\d{2})+,\d{3})(?![\d,])/g, (x) => x.replace(/,/g, '')) // 1,000,000 or 1,00,000; "0,125" and "1234,567" are decimals
+    .replace(/(^|[\s=(:])-\s?([$€£¥₹])\s?(?=[\d.])/g, '$1$2-') // -$5 is $-5
+    .replace(/μ/g, 'µ') // the Greek letter for the micro sign
   const commas = t.match(/\d,\d/g)
   if (commas) { if (commas.length === 1 && !t.includes('.')) t = t.replace(/(\d),(\d)/, '$1.$2'); else return null }
   return t
@@ -213,23 +220,74 @@ function splitUnit(u: string): { scale: number; unit: string } {
   return m ? { scale: SCALE[m[1].toLowerCase()], unit: u.slice(m[0].length).trim() } : { scale: 1, unit: u.trim() }
 }
 
+// Money: each word or sign names the currencies it can mean, so "$" fits USD and AUD but never EUR.
+const MONEY: [RegExp, string][] = [
+  [/€|(?<![a-z])(?:eur|euros?)(?![a-z])/i, 'EUR'], [/£|(?<![a-z])(?:gbp|pounds?)(?![a-z])/i, 'GBP'], [/₹|(?<![a-z])(?:inr|rs|rupees?)(?![a-z])/i, 'INR'],
+  [/(?<![a-z])(?:jpy|yen)(?![a-z])/i, 'JPY'], [/(?<![a-z])(?:cny|rmb|yuan)(?![a-z])/i, 'CNY'], [/¥/, 'JPY CNY'], [/(?<![a-z])(?:chf|francs?)(?![a-z])/i, 'CHF'],
+  [/(?<![a-z])usd(?![a-z])/i, 'USD'], [/(?<![a-z])aud(?![a-z])/i, 'AUD'], [/(?<![a-z])cad(?![a-z])/i, 'CAD'], [/\$|(?<![a-z])dollars?(?![a-z])/i, 'USD AUD CAD'],
+]
+const moneyOf = (t: string): string[] | null => MONEY.find(([re]) => re.test(t))?.[1].split(' ') ?? null
+
+const DEGREES = /^(?:°|deg(?:ree)?s?)$/i, RADIANS = /^rad(?:ian)?s?$/i
+// How the typed unit relates to the answer's: 'fits' (or none typed, or nothing to compare with), 'wrong' (another currency), 'unclear' (not a unit we can read).
+function typedUnit(unit: string, tu: string, typed: string): 'fits' | 'wrong' | 'unclear' {
+  if (!unit || tu.toLowerCase() === unit.toLowerCase()) return 'fits'
+  const money = /^pounds?$/i.test(unit) ? null : moneyOf(unit) // "pounds" alone may be a weight
+  if (money) {
+    const got = moneyOf(typed)
+    return got ? (got.some((c) => money.includes(c)) ? 'fits' : 'wrong') : tu ? 'unclear' : 'fits'
+  }
+  if ((DEGREES.test(unit) && RADIANS.test(tu)) || (RADIANS.test(unit) && DEGREES.test(tu)) || (DEGREES.test(unit) && DEGREES.test(tu))) return 'fits'
+  if (!tu || leadingUnit(tu) || !dimOf(unit)) return 'fits' // two readable units are converted and compared in gradeNumber
+  return /^(?:°|deg(?:ree)?s?)$/i.test(tu) && /^(?:°|deg)/i.test(unit) ? 'fits' : 'unclear' // "20 degrees" for °C
+}
+const answerUnitOf = (item: Item) => splitUnit((item.answerUnit ?? '').replace(/[Δ∆]|\(?\b(?:difference|change)\b\)?/gi, ' ').replace(/\s+/g, ' '))
+const typedUnitText = (r: Typed) => r.rest.replace(/^[\s$€£¥₹]+|[\s.,;:!?)]+$/g, '').trim()
+
+// A message when the typed unit cannot be read: ask again instead of grading, so it is neither credited nor a miss.
+export function unitProblem(item: Item, typed: string): string | null {
+  const r = readTyped(typed)
+  return r && typedUnit(answerUnitOf(item).unit, typedUnitText(r), typed) === 'unclear' ? `Use ${item.answerUnit}, or type only the number.` : null
+}
+
+// A year or a count is right or wrong: no 1% margin (1930 is not 1914). Calculated values and values read from a graph keep the margin.
+const COUNTED = /^(?:(?:day|week|month|year|person|proton|neutron|electron|atom|bone|chromosome|side|item|piece)s?|people)$/i
+const isCount = (item: Item, unit: string) => Number.isInteger(item.answerNumber) && Math.abs(item.answerNumber!) < 10000 && item.skill !== 'calc' && item.skill !== 'read' && (!unit || COUNTED.test(unit))
+
 export function gradeNumber(item: Item, typed: string): boolean {
   const want = item.answerNumber
   const r = readTyped(typed)
   if (want == null || r == null || r.undone) return false
   const unitText = item.answerUnit ?? ''
   const diff = isDifference(unitText) // a temperature difference: °C and K are the same size, no offset
-  const au = splitUnit(unitText.replace(/[Δ∆]|\(?\b(?:difference|change)\b\)?/gi, ' ').replace(/\s+/g, ' '))
-  const tu = r.rest.replace(/^[\s$€£¥]+|[\s.,;:!?)]+$/g, '').trim()
+  const au = answerUnitOf(item)
+  const tu = typedUnitText(r)
+  if (typedUnit(au.unit, tu, typed) === 'wrong') return false // 'unclear' is asked about on screen first (unitProblem); here the number stands
   const lu = tu ? leadingUnit(tu) : null // the longest readable unit at the front: "64 mm long" is mm
   const pct = lu !== null && /^(%|percent)$/i.test(lu) && !au.unit // "25%" for an item with no unit: 25 or 0.25
   let cands = [r.scale === 1 ? r.value : (r.value * r.scale) / au.scale] // a bare number is already in the item's unit; a scale word is divided by the unit's own (billion dollars)
   if (r.scale === 1 && au.scale !== 1) cands.push(r.value / au.scale) // "5000000000" for "5 billion dollars"
   if (pct) cands = Math.abs(cands[0]) >= 1 ? [cands[0], cands[0] / 100] : [cands[0] / 100] // "25%" is 25 or 0.25; "0.25%" is only 0.0025
-  if (lu && au.unit && !pct) {
+  let converted = false
+  if (DEGREES.test(au.unit) && RADIANS.test(tu)) { cands = cands.map((g) => (g * 180) / Math.PI); converted = true } // angles: neither word is in the unit table
+  else if (RADIANS.test(au.unit) && DEGREES.test(tu)) { cands = cands.map((g) => (g * Math.PI) / 180); converted = true }
+  if (lu && au.unit && !pct && !converted) {
     const c = cands.map((g) => convert(g, lu, au.unit, diff)) // the typed unit to the answer unit
-    if (c.every((x) => x !== null)) cands = c as number[]
-    else if (dimOf(lu) && dimOf(au.unit)) return false // both readable and unlike (s for m, mol for g): wrong
+    if (c.every((x) => x !== null)) { converted = c.some((x, i) => Math.abs(x! - cands[i]) > 1e-9 * Math.abs(cands[i])); cands = converted ? (c as number[]) : cands }
+    else if (dimOf(lu) && dimOf(au.unit) && tu.toLowerCase() !== au.unit.toLowerCase()) return false // both readable and unlike (s for m, mol for g): wrong
   }
-  return cands.some((got) => (want === 0 ? Math.abs(got) < 1e-9 : Math.abs(got - want) / Math.abs(want) <= 0.01))
+  const count = isCount(item, au.unit) && !converted
+  return cands.some((got) => (want === 0 ? Math.abs(got) < 1e-9 : count && Number.isInteger(got) ? got === want : Math.abs(got - want) / Math.abs(want) <= 0.01))
+}
+
+// What a wrong number looks like, said as something to check. It never says the rest of the answer is right, so it gives nothing away.
+export function numberSlip(item: Item, typed: string): string {
+  const want = item.answerNumber
+  if (!want || parseNumber(typed) === null) return ''
+  const like = (n: number) => gradeNumber({ ...item, answerNumber: n }, typed)
+  if (like(-want)) return 'Check the sign: should this come out positive or negative?'
+  if ([1, 2, 3, 6, 9].some((p) => like(want * 10 ** p) || like(want / 10 ** p)) || [60, 3600].some((k) => like(want * k) || like(want / k))) return 'Check the units and the powers of ten.'
+  if (like(want * 2) || like(want / 2)) return 'Check whether something was counted twice, or left halved.'
+  if (like(1 / want)) return 'Check which number is divided by which.'
+  return ''
 }

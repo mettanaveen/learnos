@@ -141,3 +141,17 @@ describe('link-only providers', () => {
     expect(l.every((x) => x.url.startsWith('https://') && x.url.includes('entropy%20%26%20heat'))).toBe(true)
   })
 })
+
+describe('doab and oapen', () => {
+  const rows = [{ handle: '20.500.12657/1', name: 'Open Thermodynamics', metadata: [{ key: 'dc.title', value: 'Open Thermodynamics' }, { key: 'dc.rights.uri', value: 'https://creativecommons.org/licenses/by/4.0/' }, { key: 'dc.date.issued', value: '2020' }, { key: 'dc.description.abstract', value: 'An open textbook about heat and entropy.' }] }, { name: 'No handle' }]
+  const env = () => ({ urls: [] as string[], now: () => new Date('2026-01-01'), fetchJson: async () => rows, fetchText: async () => '' }) as unknown as Parameters<typeof A.doab>[1]
+  it('map public DSpace records to open books and skip rows without a handle', async () => {
+    for (const [name, host] of [['doab', 'directory.doabooks.org'], ['oapen', 'library.oapen.org']] as const) {
+      const r = await A[name]('entropy', env())
+      expect(r).toHaveLength(1)
+      expect(r[0].provider).toBe(name)
+      expect(r[0].kind).toBe('oa-book')
+      expect(r[0].url).toBe(`https://${host}/handle/20.500.12657/1`)
+    }
+  })
+})

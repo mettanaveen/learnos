@@ -37,7 +37,7 @@ describe('pickProfile', () => {
   })
   it('takes the latest diagnosis patterns', () => {
     const st = Array.from({ length: 8 }, (_, i) => ({ conceptId: 'c' + i, updatedAt: i, state: { diag: { pattern: 'P' + i, reteach: '', focus: [] } } }))
-    const p = pickProfile([], [...st, { conceptId: 'z', updatedAt: 99, state: { diag: null } }], { conceptId: 'x', title: 't' })
+    const p = pickProfile(st.map((s) => ({ conceptId: s.conceptId, title: 'T', course: 'c', field: 'F', standing: 'progress' as const, last: 0 })), [...st, { conceptId: 'z', updatedAt: 99, state: { diag: null } }], { conceptId: 'x', title: 't', field: 'F' })
     expect(p.patterns).toEqual(['P7', 'P6', 'P5', 'P4', 'P3'])
   })
 })

@@ -20,8 +20,8 @@ describe('Settings: Lessons and plans / Quick checks', () => {
     const writer = (await screen.findByLabelText('Lessons and plans')) as HTMLSelectElement
     const worker = screen.getByLabelText('Quick checks') as HTMLSelectElement
     const dis = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.textContent)
-    expect(dis(writer)).toEqual(['NVIDIA', 'Custom'])
-    expect(dis(worker)).toEqual(['NVIDIA', 'Custom'])
+    expect(dis(writer)).toEqual(['NVIDIA', 'Groq', 'Custom'])
+    expect(dis(worker)).toEqual(['NVIDIA', 'Groq', 'Custom'])
     expect(writer.value).toBe('')
     fireEvent.change(writer, { target: { value: 'openrouter' } })
     fireEvent.change(worker, { target: { value: 'gemini' } })

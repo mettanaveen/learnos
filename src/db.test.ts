@@ -105,3 +105,20 @@ describe('restoring a backup', () => {
     expect(added.courses[0].updatedAt).toBeLessThan(n - 3500_000)
   })
 })
+
+describe('backup folder handle stays with the browser', () => {
+  it('is left out of an export', async () => {
+    ;(globalThis as any).localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+    vi.spyOn(db, 'table').mockImplementation(((t: string) => ({ toArray: async () => (t === 'meta' ? [{ key: 'backup-folder-handle', value: {} }, { key: 'cursor', value: 1 }] : []) })) as any)
+    const b = await exportAll()
+    expect((b.tables.meta as { key: string }[]).map((r) => r.key)).toEqual(['cursor'])
+  })
+  it.each([[{}], [{ keepStamps: true }]])('survives an import, and a handle from elsewhere is not taken (%o)', async (opts) => {
+    ;(globalThis as any).localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+    const data: Record<string, any[]> = { meta: [{ key: 'backup-folder-handle', value: 'mine', updatedAt: 7 }, { key: 'cursor', value: 1 }] }
+    vi.spyOn(db, 'table').mockImplementation(((t: string) => ({ toArray: async () => data[t] ?? [], clear: async () => { data[t] = [] }, bulkAdd: async (rows: any[]) => { data[t].push(...rows) } })) as any)
+    vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
+    await importAll({ app: 'learnos', schema: 2, exportedAt: '', tables: { meta: [{ key: 'backup-folder-handle', value: 'theirs' }, { key: 'cursor', value: 2 }] }, local: {} }, opts)
+    expect(data.meta.map((r) => [r.key, r.value]).sort()).toEqual([['backup-folder-handle', 'mine'], ['cursor', 2]])
+  })
+})

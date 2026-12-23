@@ -6,6 +6,7 @@
 // (No import from db.ts: the server uses this file, and db.ts is browser-only code.)
 import { syncNow } from './clock.ts'
 import { mergeExam } from './engine/examEvidence.ts'
+import { mergeStates } from './notes.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
@@ -22,6 +23,12 @@ function mergeMeta(a: Rec, b: Rec, now: number): Rec {
   if (k.startsWith('tried:') && Array.isArray(a.value) && Array.isArray(b.value)) return { ...newer(a, b, now), value: [...new Set([...a.value, ...b.value])].sort() }
   if (k.startsWith('exam:')) return { ...newer(a, b, now), value: mergeExam(a.value, b.value) } // results from both devices count
   return newer(a, b, now)
+}
+
+// One lesson saved on both devices: the newer row wins, but notes, handwriting and drafts are combined (see notes.ts). The server uses it too, for the small update of a closing page.
+export function mergeProgress(a: Rec, b: Rec, now = syncNow()): Rec {
+  const win = newer(a, b, now)
+  return { ...win, state: mergeStates(win.state, (win === a ? b : a).state) }
 }
 
 export type Tombstone = { kind: 'course' | 'project'; id: string; deletedAt: number }
@@ -56,7 +63,7 @@ export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow
   const out = new Map<unknown, Rec>(mine.map((r) => [r[key], r]))
   for (const r of disk) {
     const have = out.get(r[key])
-    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : newer(have, r, now))
+    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : newer(have, r, now))
   }
   return [...out.values()]
 }

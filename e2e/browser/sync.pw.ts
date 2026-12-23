@@ -4,8 +4,9 @@ import { answer, newCourse, openFirstLesson } from './flow.ts'
 
 // Two devices that share the copy saved on the computer (server/datafile.ts), which is kept in memory here.
 type Disk = { snapshot: any; savedAt: string; savedBy: string } | null
-async function join(page: Page, disk: { now: Disk; n: number }) {
+async function join(page: Page, disk: { now: Disk; n: number }, onSave?: () => Promise<void>) { // onSave: runs while this device's copy is on its way
   await setup(page)
+  await page.route('**/api/datapatch', (route) => route.fulfill({ status: 409, json: { code: 'NO_SNAPSHOT' } })) // the full save is what these tests follow
   await page.route('**/api/data*', async (route) => {
     const req = route.request(), url = new URL(req.url())
     if (url.pathname !== '/api/data') return route.fallback()
@@ -14,6 +15,7 @@ async function join(page: Page, disk: { now: Disk; n: number }) {
     if (disk.now && disk.now.savedBy !== snapshot.device && (req.headers()['x-learnos-base'] ?? '') < disk.now.savedAt) return route.fulfill({ status: 409, json: { code: 'CONFLICT' } })
     const savedAt = new Date(Date.now() + disk.n++).toISOString()
     disk.now = { snapshot, savedAt, savedBy: snapshot.device }
+    await onSave?.()
     return route.fulfill({ json: { ok: true, savedAt } })
   })
 }
@@ -135,5 +137,75 @@ test('results and a goal saved by the earlier version survive a sync that comes 
   await other.reload()
   await expect.poll(() => meta(disk.now, `exam:${id}`)?.marks.length).toBe(1)
   await expect.poll(() => meta(disk.now, 'aim')).toBe('GATE 2027')
+  await other.context().close()
+})
+
+const note = (page: Page) => page.getByLabel('Notes in your own words')
+// Home, then the last lesson; tried again when a sync reloads the page in between
+const lesson = (page: Page) => expect(async () => {
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click({ timeout: 1500 })
+  await page.getByRole('button', { name: /^Continue/ }).first().click({ timeout: 1500 })
+  await expect(note(page)).toBeVisible({ timeout: 1500 })
+}).toPass({ timeout: 15_000 })
+const states = (d: Disk): any[] => d?.snapshot.tables.progress.map((r: any) => r.state) ?? []
+
+test('opening a lesson on a second device keeps the note, choice and place saved on the first', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await you(other) // open and visible, away from the lesson
+
+  await answer(page, 'right')
+  await page.getByRole('button', { name: /^Next/ }).first().click()
+  await note(page).fill('Written on the laptop')
+  await answer(page, 'wrong', false) // chosen, not checked
+  await expect.poll(() => states(disk.now).some((s) => s.note === 'Written on the laptop' && s.idx === 1 && s.choice !== null)).toBe(true)
+  const laptop = disk.now!.savedBy, { choice } = states(disk.now)[0]
+
+  await lesson(other)
+  await expect.poll(() => disk.now!.savedBy !== laptop && !!meta(disk.now, 'resume')?.conceptId).toBe(true)
+  await expect(note(other)).toHaveValue('Written on the laptop')
+  expect(states(disk.now)[0]).toMatchObject({ note: 'Written on the laptop', choice, idx: 1 })
+  await back(page)
+  await lesson(page)
+  await expect(note(page)).toHaveValue('Written on the laptop')
+
+  // both write without seeing each other's text: both texts stay
+  await note(page).fill('Laptop again')
+  await expect.poll(() => states(disk.now)[0].note).toBe('Laptop again')
+  await note(other).fill('Tablet again')
+  await expect.poll(() => states(disk.now)[0].note).toMatch(/^(Laptop again\n\nTablet again|Tablet again\n\nLaptop again)$/)
+  await other.context().close()
+})
+
+test('an answer given while the combined copy is uploaded is saved too', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  let answering = false, answered = false
+  await join(other, disk, async () => {
+    if (!answering || answered) return
+    answered = true
+    await answer(other, 'right')
+    await expect(other.getByRole('button', { name: /^Next/ }).first()).toBeVisible()
+  })
+  await other.goto('/')
+  await expect(other.getByText(/Question 1 of/)).toBeVisible()
+  await note(page).fill('From the laptop')
+  await expect.poll(() => states(disk.now)[0].note).toBe('From the laptop')
+  answering = true
+  await other.locator('summary, [role=tab]').filter({ hasText: 'Notes' }).first().click()
+  await note(other).fill('From the tablet') // a change here: the two copies are combined and uploaded
+  await expect.poll(() => answered).toBe(true)
+  await expect.poll(() => disk.now?.snapshot.tables.evidence.length, { timeout: 15_000 }).toBe(1)
+  await expect.poll(() => other.evaluate(() => localStorage.getItem('learnos.dirty'))).toBeNull()
   await other.context().close()
 })

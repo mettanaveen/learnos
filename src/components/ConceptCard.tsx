@@ -40,6 +40,7 @@ import type { PartCite, Source } from '../types.ts'
 const ExplainBack = lazy(() => import('./ExplainBack.tsx')) // rarely opened: kept out of the first download
 import { bridgeFromPack, cleanGuess, MAX_GUESS, SAVER_LINE } from '../engine/guess.ts'
 import { db, courseIdOf, getTeach, putTeach } from '../db.ts'
+import { edited } from '../notes.ts'
 import { earlierTrap } from '../engine/errortags.ts'
 import { addVersion, alreadyShown, earlier, latest, parseTeach, setDiagnosis, usedMethods, type Teach, type TeachVersion } from '../engine/teachlog.ts'
 import { currentQuestion } from '../resume.ts'
@@ -325,11 +326,23 @@ export default function ConceptCard(p: Props) {
 
   // Save after every change so the learner can stop at any moment and return to this exact spot.
   // The callback is kept in a ref so a new function identity on each parent render cannot retrigger the save.
+  // Opening is not a change: what the card starts with, and a place it corrects by itself, is not saved. On another device it would count as newer than what was written there.
   const saveRef = useRef(p.onProgress)
   saveRef.current = p.onProgress
+  const known = useRef<unknown[] | null>(null) // the values last loaded or saved
+  const byItself = useRef(false)
+  const kept = useRef({ note, noteV: I?.noteV, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
-    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, note, ink, diag, bridge })
+    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
+    if (known.current && now.every((v, i) => Object.is(v, known.current![i]))) return
+    const quiet = !known.current || byItself.current
+    known.current = now
+    byItself.current = false
+    if (quiet) return
+    const k = kept.current
+    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
+    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
   }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 
   // Reopening: the current question comes from the answers on record (the first one in this batch with none), so it cannot drift from the saved position. Runs once, when the step's questions are known.
@@ -342,10 +355,11 @@ export default function ConceptCard(p: Props) {
     reconciled.current = true
     const q = currentQuestion(r.items, p.evidence, batchStart)
     const answeredHere = r.items.some((it) => p.evidence.some((e) => e.itemId === it.id))
-    if (!I && answeredHere && q > 0 && q < r.items.length) { setPhase('practice'); setIdx(q); toQuestion() } // progress lost but answers kept: continue at the next question, not the explanation
+    if (!I && answeredHere && q > 0 && q < r.items.length) { byItself.current = true; setPhase('practice'); setIdx(q); toQuestion() } // progress lost but answers kept: continue at the next question, not the explanation
     else if (I && phase === 'practice') {
       const cur = r.items[idx]
       if (!result && cur && p.evidence.some((e) => e.itemId === cur.id)) { // the answer was recorded but the position was not
+        byItself.current = true
         if (q >= r.items.length) setPhase('done'); else setIdx(q)
         resetItem()
       }

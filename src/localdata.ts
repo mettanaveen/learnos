@@ -1,7 +1,6 @@
 import Dexie from 'dexie'
 import { db, exportAll, importAll, moveOldLocal, TABLES, validateBackup } from './db.ts'
 import { learnOffset, loadOffset, offsetValue } from './clock.ts'
-import { mergeBackups } from './merge.ts'
 import { HOSTED } from './keys.ts'
 import { adoptHead, canProtect, isEnvelope, isUnlocked, NeedSecret, openValue, protectionOn, sealObject } from './protect.ts'
 
@@ -32,10 +31,12 @@ const SEEN = 'learnos.diskSavedAt'
 const seen = () => localStorage.getItem(SEEN) ?? ''
 // "This device changed something since it last agreed with the copy on the computer." Kept per device (never in the snapshot).
 const DIRTY = 'learnos.dirty'
-let mutations = 0
-const markDirty = () => { mutations++; try { localStorage.setItem(DIRTY, '1') } catch { /* no localStorage */ } }
-const isDirty = () => { try { return localStorage.getItem(DIRTY) === '1' } catch { return false } }
-const clearDirty = () => { try { localStorage.removeItem(DIRTY) } catch { /* no localStorage */ } }
+// Each change writes a new mark (tabs share it), so the mark is only cleared when nothing changed since the export that was saved.
+let marks = 0
+const markDirty = () => { try { localStorage.setItem(DIRTY, `${dev().slice(0, 8)}.${Date.now()}.${++marks}`) } catch { /* no localStorage */ } }
+const dirtyMark = () => { try { return localStorage.getItem(DIRTY) } catch { return null } }
+const isDirty = () => dirtyMark() !== null
+const clearDirty = (mark: string | null) => { if (dirtyMark() !== mark) return false; try { localStorage.removeItem(DIRTY) } catch { /* no localStorage */ } return true }
 // A short non-blocking message about a sync that happened (shown on every screen, survives the reload that follows an import).
 const noticeL = new Set<(m: string) => void>()
 let notice = ''
@@ -92,9 +93,8 @@ async function reconcile(): Promise<'none' | 'blocked' | 'taken' | 'merged'> {
   if (!j?.exists) return 'none'
   const snap = await plainSnap(j.snapshot)
   if (!snap) { setNewer(j.savedAt ?? m.savedAt ?? ''); return 'blocked' } // protected and cannot be opened here: the visible Load / Keep question
-  const dirty = isDirty()
-  const theirs = validateBackup(snap)
-  await importAll(dirty ? mergeBackups(await exportAll(), theirs) : theirs, { keepStamps: true })
+  let dirty = false
+  await bringIn(snap, () => (dirty = isDirty()))
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt ?? m.savedAt ?? '')
   setNewer('')
@@ -102,8 +102,11 @@ async function reconcile(): Promise<'none' | 'blocked' | 'taken' | 'merged'> {
   say(dirty ? 'Combined this device\'s progress with the copy saved on this computer.' : 'Synced with the copy saved on this computer.')
   return dirty ? 'merged' : 'taken'
 }
-const settle = () => new Promise((r) => setTimeout(r, 150)) // let the import's own change events pass before the dirty flag is cleared
-async function finishTaken() { await settle(); clearDirty(); reload() }
+// Puts a saved copy into this browser. The import's own change event is not a change by the learner; every other one marks this device as unsaved, up to the reload.
+let importing = false
+async function bringIn(snap: unknown, mergeIf: () => boolean) {
+  try { await importAll(validateBackup(snap), { keepStamps: true, mergeIf: () => { const m = mergeIf(); importing = true; return m } }) } finally { importing = false }
+}
 
 // Load the disk copy into this browser (replacing what is here), or keep this device's copy (the next save replaces the disk one).
 export async function takeDiskCopy(): Promise<void> {
@@ -111,11 +114,13 @@ export async function takeDiskCopy(): Promise<void> {
   if (!j?.exists) return
   const snap = await plainSnap(j.snapshot)
   if (!snap) return
-  await importAll(snap, { keepStamps: true })
+  let mark: string | null = null
+  await bringIn(snap, () => { mark = dirtyMark(); return false })
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt)
+  clearDirty(mark)
   say('Loaded the copy saved on this computer.')
-  await finishTaken()
+  reload()
 }
 export function keepThisDevice(): void { markSeen(newer || new Date().toISOString()); setNewer(''); markDirty(); say('Kept this device\'s progress; it will replace the copy on this computer.') }
 
@@ -157,11 +162,13 @@ export async function syncNow(): Promise<boolean> {
   busy = true
   try {
     const r = await reconcile()
-    if (r === 'taken') { imported = false; await finishTaken(); return true }
-    if (r === 'merged') { imported = false; const ok = await push(); if (ok) clearDirty(); await settle(); reload(); return true }
+    if (r === 'taken') { imported = false; reload(); return true }
+    if (r === 'merged') { imported = false; await push(); reload(); return true }
     return false
-  } catch (e: any) { setSaveErr(`Could not sync with the copy on this computer (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`); return false } finally { busy = false }
+  } catch (e: any) { setSaveErr(`Could not sync with the copy on this computer (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`); return false } finally { free() }
 }
+// The next save, if one was asked for meanwhile.
+const free = () => { busy = false; if (again) { again = false; void saveToDisk() } }
 
 let busy = false
 let imported = false // a disk copy was taken or merged into this browser: it reloads once the save is done
@@ -174,9 +181,10 @@ async function push(): Promise<boolean> {
     plainOnce = false
     const keep = keepOnce
     keepOnce = false
+    const mark = dirtyMark()
     const body = await sealObject({ ...(await exportAll()), device: dev(), ...(keep ? { keepErased: true } : {}), ...(plain && !protectionOn() ? { allowPlain: true } : {}) })
     const r = await timedFetch(URL_, { method: 'POST', headers: { ...hdr, 'x-learnos-base': seen() }, body })
-    if (r.ok) { const j = await r.json(); if (j?.savedAt) markSeen(j.savedAt); setSaveErr(''); return true }
+    if (r.ok) { const j = await r.json(); if (j?.savedAt) markSeen(j.savedAt); setSaveErr(''); if (clearDirty(mark)) { pend.progress.clear(); pend.resume = undefined } return true } // changed meanwhile: stays unsaved, saved again
     const j = await r.json().catch(() => null)
     if (r.status === 409 && j?.code === 'CONFLICT' && attempt === 0) { // another device saved after what we last saw: pull, merge, send again
       if (plain) plainOnce = true
@@ -207,21 +215,15 @@ export async function saveToDisk(): Promise<void> {
   if (HOSTED || halted || erased) return
   if (busy) { again = true; return }
   busy = true
-  const started = mutations
   try {
     if (await isEmpty()) return // never replace a saved snapshot with an empty one
     if (protectionOn() && !isUnlocked()) { setSaveErr('Protection is on but locked, so your progress is not being copied to this computer. Unlock protection to save it.'); return }
     const r = await reconcile() // another device may have saved first: take or merge its copy before writing ours
     if (r === 'blocked') return
-    if (r === 'taken') { imported = false; await finishTaken(); return }
-    if (await push()) {
-      if (imported || mutations === started) { clearDirty(); pend.progress.clear(); pend.resume = undefined } // changed meanwhile: stays dirty, saved again
-    }
-    if (imported) { imported = false; await settle(); reload() }
-  } catch (e: any) { setSaveErr(`Saving a copy on this computer failed (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`) } finally {
-    busy = false
-    if (again) { again = false; void saveToDisk() }
-  }
+    if (r === 'taken') { imported = false; reload(); return }
+    await push()
+    if (imported) { imported = false; reload() }
+  } catch (e: any) { setSaveErr(`Saving a copy on this computer failed (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`) } finally { free() }
 }
 
 // What a closing page can still do: send the changed progress rows and the current position (small, keepalive) to be merged into the copy on this computer.
@@ -242,7 +244,7 @@ export function sendPatch(): void {
 export function startAutosave(): () => void {
   if (HOSTED) return () => {}
   let t: number | undefined
-  const later = () => { markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
+  const later = () => { if (importing) return; markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
   const now = () => { window.clearTimeout(t); if (isDirty()) { sendPatch(); void saveToDisk() } }
   const hide = () => { if (document.visibilityState === 'hidden') now() }
   Dexie.on('storagemutated', later)

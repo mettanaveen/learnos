@@ -261,7 +261,9 @@ export interface CardState {
   wrongs: number
   dismissed: number[]
   note?: string // the learner's own words about this concept
+  noteV?: Record<string, number> // versions of the note and of the handwriting, so two devices can be combined (see notes.ts)
   ink?: Record<string, Stroke[]> // handwriting per question id
+  inkV?: Record<string, number>
   diag?: Diag | null // the last "where it went wrong" for the rung
   bridge?: Bridge | null // what the lesson said about the learner's first guess on this rung
 }

@@ -3,7 +3,8 @@ import { forgetCleared, forgetTried, hasClearedFlag, rememberCleared, rememberRu
 import { conceptCleared } from './engine/depth.ts'
 import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
-import { isTombstone, pruneTombstones, type Tombstone } from './merge.ts'
+import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
+import { foldNotes } from './notes.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
@@ -122,14 +123,17 @@ export async function exportAll(): Promise<Backup> {
 // Replace mode only: the caller must have confirmed. One transaction, so a failure leaves data untouched.
 // A restore by the learner (the default) re-stamps the rows with the current time: the disk copy and the other device may still hold tombstones for what the old
 // backup brings back, and rows with their old stamps would be deleted again by the next merge. Sync (disk copy taken or merged) passes keepStamps.
-export async function importAll(json: unknown, opts: { keepStamps?: boolean } = {}): Promise<void> {
-  const b = validateBackup(json)
+// `mergeIf` is asked once no other write can come in between: true combines the file with what is here instead of replacing it.
+export async function importAll(json: unknown, opts: { keepStamps?: boolean; mergeIf?: () => boolean } = {}): Promise<void> {
+  let b = validateBackup(json)
   const now = syncNow() // the corrected clock: restored rows must not be older than another device's tombstones
   const STAMPED = ['courses', 'packs', 'progress', 'meta', 'projects']
-  stamping = false
   try {
     await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
+      const here = opts.mergeIf ? await exportAll() : undefined // read first: every earlier write is done, and later ones wait for this transaction
+      if (here && opts.mergeIf!()) b = validateBackup(mergeBackups(here, b))
       const own = ((await db.table('meta').toArray()) as Rec[]).filter(localOnly) // this browser's folder outlives the import; one from elsewhere is never taken
+      stamping = false // only from here on: an edit still waiting for its turn before the import gets its stamp
       b.tables.meta = b.tables.meta.filter((r) => !localOnly(r))
       for (const t of TABLES) {
         await db.table(t).clear()
@@ -299,9 +303,15 @@ export const putPack = (pack: ConceptPack) => { note(pack); return db.packs.put(
 export async function getProgress(conceptId: string): Promise<CardState | null> {
   return (await db.progress.get(conceptId))?.state ?? null
 }
+const sent = new Map<string, string>() // the note this window saved last, per lesson
 export const putProgress = (conceptId: string, state: CardState): Promise<ProgressRec> => {
   const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: syncNow() }
-  return db.progress.put(rec).then(() => rec)
+  return db.transaction('rw', db.progress, async () => {
+    const old = await db.progress.get(conceptId)
+    if (old) rec.state = foldNotes(state, old.state, sent.get(conceptId)) // another tab may have written a note this one has not seen
+    await db.progress.put(rec)
+    return rec
+  }).then((r) => { sent.set(conceptId, state.note ?? ''); return r })
 }
 
 // Where the learner is, kept in the database (not only localStorage) so it travels in the saved copy to the other device. updatedAt is stamped by the meta hook.

@@ -350,7 +350,7 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           {cfiles.length > 0 && <p className="small muted">{cfiles.map((f) => f.name.slice(0, 40)).join(', ')}</p>}
           <label className="small" htmlFor="cexam">Exam date (optional)</label>
           <input id="cexam" type="date" value={cexam} onChange={(e) => setCexam(e.target.value)} disabled={busy} />
-          <p className="small muted">Only course content is needed. Do not add student numbers or names. Files are read on this computer and stay here; the AI only gets a short outline of topics and key terms.</p>
+          <p className="small muted">Only course content is needed. Do not add student numbers or names. Files are read and kept in this browser. Your AI provider gets an outline of them, or your module's text. With each lesson it gets the file name and up to two short extracts.</p>
           {prog && <p className="small muted" role="status">Reading file {prog.fileIndex} of {prog.files}{prog.pages ? ` \u2014 page ${nf(prog.page)} of ${nf(prog.pages)}` : ''}</p>}
           {!prog && readNote && <p className="small muted" role="status">{readNote}</p>}
           <div className="row">

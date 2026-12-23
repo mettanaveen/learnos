@@ -44,7 +44,7 @@ try { notice = sessionStorage.getItem('learnos.syncmsg') ?? ''; sessionStorage.r
 export const onSyncNotice = (f: (m: string) => void) => { noticeL.add(f); if (notice) f(notice); return () => { noticeL.delete(f) } }
 export const clearSyncNotice = () => { notice = ''; noticeL.forEach((f) => f('')) }
 const say = (m: string) => { notice = m; try { sessionStorage.setItem('learnos.syncmsg', m) } catch { /* ignore */ } noticeL.forEach((f) => f(m)) }
-const reload = () => location.reload()
+const reload = () => { if (halted) owed = true; else location.reload() }
 // The few rows a closing page can still send with keepalive: where the learner is and the progress rows changed since the last full save.
 const pend = { progress: new Map<string, unknown>(), resume: undefined as unknown }
 export const notePatch = (p: { progress?: { conceptId: string }; resume?: unknown }) => { if (p.progress) pend.progress.set(p.progress.conceptId, p.progress); if (p.resume) pend.resume = p.resume }
@@ -168,7 +168,7 @@ export async function syncNow(): Promise<boolean> {
   } catch (e: any) { setSaveErr(`Could not sync with the copy on this computer (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`); return false } finally { free() }
 }
 // The next save, if one was asked for meanwhile.
-const free = () => { busy = false; if (again) { again = false; void saveToDisk() } }
+const free = () => { busy = false; idle.forEach((f) => f()); idle.clear(); if (again) { again = false; void saveToDisk() } }
 
 let busy = false
 let imported = false // a disk copy was taken or merged into this browser: it reloads once the save is done
@@ -206,11 +206,13 @@ const erasedL = new Set<(e: boolean) => void>()
 const setErased = (e: boolean) => { if (erased === e) return; erased = e; if (e) setSaveErr(''); erasedL.forEach((f) => f(e)); if (e) say('This computer\'s copy was erased from another device. Erase this device too, or keep your data and upload it again.') }
 export const onErasedElsewhere = (f: (e: boolean) => void) => { erasedL.add(f); if (erased) f(true); return () => { erasedL.delete(f) } }
 // The two answers to "erased from another device": wipe this browser too, or keep it and send it back (the server accepts it once).
-export async function eraseThisDevice(): Promise<void> { const m = await import('./db.ts'); await m.wipeEverything() }
+export async function eraseThisDevice(): Promise<void> { const m = await import('./erase.ts'); await m.wipeEverything({ onlyHere: true }) }
 export async function keepAndReupload(): Promise<void> { keepOnce = true; setErased(false); await saveToDisk() }
-let stopper: (() => void) | undefined
-// Erase-everything: no save may run from now on (the page reloads straight after).
-export function haltSaving(): void { halted = true; stopper?.() }
+// Erase-everything: no save may start from now on. Resolves once a save that is under way has ended. resumeSaving: nothing was erased after all.
+let owed = false // a reload that was asked for meanwhile
+const idle = new Set<() => void>()
+export function haltSaving(): Promise<void> { halted = true; return busy ? new Promise((ok) => idle.add(ok)) : Promise.resolve() }
+export function resumeSaving(): void { halted = false; markDirty(); if (owed) reload(); else void saveToDisk() }
 export async function saveToDisk(): Promise<void> {
   if (HOSTED || halted || erased) return
   if (busy) { again = true; return }
@@ -244,7 +246,7 @@ export function sendPatch(): void {
 export function startAutosave(): () => void {
   if (HOSTED) return () => {}
   let t: number | undefined
-  const later = () => { if (importing) return; markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
+  const later = () => { if (importing || halted) return; markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
   const now = () => { window.clearTimeout(t); if (isDirty()) { sendPatch(); void saveToDisk() } }
   const hide = () => { if (document.visibilityState === 'hidden') now() }
   Dexie.on('storagemutated', later)
@@ -253,7 +255,6 @@ export function startAutosave(): () => void {
   document.addEventListener('visibilitychange', show)
   window.addEventListener('pagehide', now)
   if (isDirty()) later() // changes from an earlier visit that never reached the computer
-  stopper = () => { window.clearTimeout(t); Dexie.on('storagemutated').unsubscribe(later) }
   return () => {
     window.clearTimeout(t)
     Dexie.on('storagemutated').unsubscribe(later)

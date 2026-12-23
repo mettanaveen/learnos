@@ -185,6 +185,7 @@ export async function migrateOnce(): Promise<void> {
   }
 }
 
+export const deletedCourses = async (): Promise<string[]> => { const [t, here] = await Promise.all([db.tombstones.toArray(), db.courses.toCollection().primaryKeys()]); return t.filter((x) => x.kind === 'course' && !here.includes(x.id)).map((x) => x.id) }
 export const listCourses = () => db.courses.orderBy('lastActiveAt').reverse().filter((c) => !c.archived).toArray()
 export type ArchivedCourse = Course & { archivedAt?: number }
 export const listArchived = () => db.courses.filter((c) => !!c.archived).toArray().then((a) => a.sort((x, y) => ((y as ArchivedCourse).archivedAt ?? y.lastActiveAt) - ((x as ArchivedCourse).archivedAt ?? x.lastActiveAt)) as ArchivedCourse[])
@@ -313,8 +314,8 @@ export const loadEngineState = async (): Promise<void> => {
     settleFinished(courses, evidence)
   } catch { /* the lessons still open; locks fall back to the live evidence */ }
 }
-const engineLoaded = loadEngineState()
-export const engineReady = () => engineLoaded
+let engineLoaded: Promise<void> | undefined // read when the app starts, not when this file is loaded: before the age question nothing is stored, not even an empty database
+export const engineReady = () => (engineLoaded ??= loadEngineState())
 export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return putMeta(`tried:${conceptId}`, triedOf(conceptId)) }
 // From now on this topic's steps still to come count (see complete.ts).
 export const countSteps = async (conceptId: string) => { if (isCounted(conceptId)) return; rememberCounted(conceptId); await putMeta(`steps:${conceptId}`, true) }
@@ -371,22 +372,6 @@ export async function getCursor(): Promise<{ courseId: string; conceptId: string
   return ((await db.meta.get('cursor'))?.value as { courseId: string; conceptId: string }) ?? null
 }
 export const setCursor = (courseId: string, conceptId: string) => db.meta.put({ key: 'cursor', value: { courseId, conceptId } })
-
-export async function wipeEverything() {
-  // Order matters: stop the autosave first (a save after the delete would recreate the copy on this computer), delete the browser data, then erase the copy.
-  try { (await import('./localdata.ts')).haltSaving() } catch { /* not running in the app */ }
-  dropUnsaved(() => true)
-  await db.delete()
-  // Offline or hosted: nothing to erase there.
-  try { await fetch('/api/dataerase', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: 'erase' }) }) } catch { /* no local server */ }
-  try {
-    // every setting and name this app keeps in the browser, not only the old course keys
-    Object.keys(localStorage).filter((k) => k.startsWith('learnos.')).forEach((k) => localStorage.removeItem(k))
-  } catch {
-    /* ignore */
-  }
-  location.reload()
-}
 
 export async function askPersist() {
   try {

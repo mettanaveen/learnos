@@ -1,6 +1,6 @@
 // Persistent store for extracted documents, in its own IndexedDB database ('learnos-docs'), keyed by course id and file hash (SHA-256 of the bytes).
 // Re-uploading the same file is instant: nothing is read again.
-// PRIVACY: this database is never part of the server snapshot or any sync. Uploaded files and their text stay on the device that read them.
+// PRIVACY: this database is never part of a backup, the server snapshot or any sync. What of it reaches the AI: see compact.ts.
 import Dexie, { type Table } from 'dexie'
 import { readDocs, type ReadDoc, type ReadOpts, type ReadResult } from './docread'
 import { buildOutline, toPlanText, type Outline } from './docoutline'
@@ -29,8 +29,9 @@ class DexieDocs extends Dexie {
   }
 }
 
+let docsDb: DexieDocs | undefined
 export function dexieStore(): DocStore {
-  const db = new DexieDocs()
+  const db = docsDb ??= new DexieDocs()
   return {
     async getDoc(courseId, hash) { return (await db.docs.get(`${courseId}:${hash}`))?.doc },
     async putDoc(courseId, doc) { await db.docs.put({ id: `${courseId}:${doc.hash}`, courseId, hash: doc.hash, name: doc.name, bytes: textBytes(doc), at: Date.now(), doc }) },
@@ -69,6 +70,15 @@ export function defaultStore(): DocStore {
 }
 
 export const deleteCourseDocs = (courseId: string, store: DocStore = defaultStore()) => store.deleteCourse(courseId)
+// Everything, for good: a file still being read when this is called is not stored any more.
+export const eraseDocs = async (): Promise<void> => { if (typeof indexedDB === 'undefined') return; dexieStore(); await docsDb!.delete() }
+export const pauseDocs = (stop: boolean) => { if (docsDb) { if (stop) docsDb.close(); else docsDb.open().catch(() => {}) } }
+// Courses deleted on another device, or whose files could not be removed at the time: their files go at the next start.
+export async function eraseDeletedDocs(deleted: string[]): Promise<void> {
+  if (!deleted.length || !(await Dexie.exists('learnos-docs'))) return
+  const store = dexieStore(), gone = new Set(deleted)
+  for (const id of [...await docsDb!.docs.orderBy('courseId').uniqueKeys(), ...await docsDb!.courses.toCollection().primaryKeys()]) if (gone.has(String(id))) await store.deleteCourse(String(id))
+}
 export const docUsage = (courseId?: string, store: DocStore = defaultStore()) => store.usage(courseId)
 
 export interface PlanStats {

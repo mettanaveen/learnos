@@ -27,7 +27,7 @@ import { NO_SOURCE_ASK_ID, noSourceAsk, weakSources } from './nosource.ts'
 import { modelAsks, mergeAsks, regionAsk, fieldAsk, notationAsk, defConflictAsk, capCodeAsks, syllabusConflict, droppedSyllabus, mapSyllabus } from './triggers.ts'
 import { stageOf } from '../src/engine/levels.ts'
 import { splitTopics } from '../src/engine/topics.ts'
-import { logCall, recentCalls } from './calllog.ts'
+import { logCall, recentCalls, resetCalls } from './calllog.ts'
 import { SHARE_MAX, putShared, removeShared, listShared, getShared, guestCfg, setGuestCfg } from './share.ts'
 import { webSearch, SEARCH_PROVIDERS, SearchError, type SearchProvider, type WebHit } from './agents/websearch.ts'
 import { scoreCandidate, THRESHOLD } from '../src/engine/relevance.ts'
@@ -1402,7 +1402,7 @@ export function handleApi(req: IncomingMessage, res: ServerResponse, ctx: ApiCtx
       const body = await readBody(req, bodyCap(name))
       if (name === 'guestcfg') return send(200, setGuestCfg(body))
       if (name === 'share') { try { if (!ctx.lan) throw new HttpError(409, 'NOT_SHARING', 'Sharing on the network is off. Start with npm run tablet.'); if (body.remove) removeShared(String(body.id ?? '')); else putShared(String(body.id ?? ''), String(body.by ?? ''), body.pack); return send(200, { ok: true }) } catch (e: any) { throw e?.status && !(e instanceof HttpError) ? new HttpError(e.status, e.code, e.message) : e } }
-      if (name === 'dataerase') { if (body?.confirm !== 'erase') return send(400, { error: 'confirm required', code: 'BAD_REQUEST' }); return send(200, eraseSnapshot()) } // local owner only (guest 403, hosted 404 above)
+      if (name === 'dataerase') { if (body?.confirm !== 'erase') return send(400, { error: 'confirm required', code: 'BAD_REQUEST' }); resetCalls(); try { return send(200, eraseSnapshot()) } catch (e: any) { throw e?.status ? new HttpError(e.status, e.code, e.message) : e } } // local owner only (guest 403, hosted 404 above)
       if (name === 'datapatch') { try { return send(200, patchSnapshot(body)) } catch (e: any) { throw e?.status ? new HttpError(e.status, e.code, e.message) : e } }
       if (name === 'data') { try { return send(200, saveSnapshot(body, { base: typeof req.headers['x-learnos-base'] === 'string' ? req.headers['x-learnos-base'] : undefined })) } catch (e: any) { throw e?.status ? new HttpError(e.status, e.code, e.message) : e } }
       if (name === 'keytest') return send(200, await testKey(getEnv(), body.provider))

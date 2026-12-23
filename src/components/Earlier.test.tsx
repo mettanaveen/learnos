@@ -54,7 +54,7 @@ describe('linked tag, switch, legal', () => {
     render(<Settings open={true} onClose={() => {}} demo={false} onDemo={() => {}} name="" onName={() => {}} aiLine="" onKeysChanged={() => {}} />)
     const box = screen.getByLabelText('Link new lessons to what I already learned') as HTMLInputElement
     expect(box.checked).toBe(true)
-    expect(screen.getByText(/Off sends only the topic\./)).toBeTruthy()
+    expect(screen.getByText(/Off leaves these notes out\./)).toBeTruthy()
     fireEvent.click(box)
     expect(localStorage.getItem('learnos.link')).toBe('0')
     fireEvent.click(box)

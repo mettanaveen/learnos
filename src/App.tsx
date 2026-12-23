@@ -11,7 +11,7 @@ import { compactForPlan } from './engine/compact.ts'
 import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
-  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
+  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
   countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
@@ -59,7 +59,8 @@ import { stripMath } from './engine/latex.ts'
 import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { onWaiting, retryNow } from './saving.ts'
-import { deleteCourseDocs } from './engine/docstore.ts'
+import { followErase } from './erase.ts'
+import { deleteCourseDocs, eraseDeletedDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
 
@@ -67,7 +68,22 @@ type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { cours
 
 const loading = <p className="muted" role="status">Loading…</p>
 
+// Nothing is read or stored before the learner has said that they are old enough: the app itself starts after that.
 export default function App() {
+  const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const f = () => setHash(location.hash)
+    window.addEventListener('hashchange', f)
+    return () => window.removeEventListener('hashchange', f)
+  }, [])
+  if (adult) return <Main />
+  if (hash === '#/privacy') return <Suspense fallback={loading}><Legal /></Suspense>
+  if (hash === '#/shared') return <SharedView />
+  return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
+}
+
+function Main() {
   const [status, setStatus] = useState<Status | null>(null)
   const [ready, setReady] = useState(false)
   const [courses, setCourses] = useState<Course[]>([])
@@ -84,10 +100,10 @@ export default function App() {
   const [showLog, setShowLog] = useState(location.hash === '#/log')
   const [showLegal, setShowLegal] = useState(location.hash === '#/privacy')
   const [showShared, setShowShared] = useState(location.hash === '#/shared')
-  const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
   const [dbOk, setDbOk] = useState(true)
   const [unsavedText, setUnsavedText] = useState(false) // a note, draft or drawing waits for another try
   useEffect(() => onWaiting(setUnsavedText), [])
+  useEffect(followErase, [])
   const [lost, setLost] = useState(() => pageNotFound(location.pathname, location.hash))
   const coursesRef = useRef<Course[]>([])
   coursesRef.current = courses
@@ -204,6 +220,7 @@ export default function App() {
         setEvidence(ev)
         setCur(cur)
         if (cur) setCursorState(await getProgress(cur.conceptId))
+        deletedCourses().then(eraseDeletedDocs).catch(() => {}) // tried again at the next start
         askPersist()
         stopSave = startAutosave()
       } catch {
@@ -615,7 +632,7 @@ export default function App() {
   }
   const removeForever = async (id: string) => {
     await deleteCourse(id).catch(() => setDbOk(false))
-    void deleteCourseDocs(id).catch(() => {}) // uploaded files read for this course (local only)
+    void deleteCourseDocs(id).catch(() => {}) // uploaded files read for this course (local only); what is left goes at the next start
     setArchived((x) => x.filter((y) => y.id !== id))
     commitCourses((cs) => cs.filter((y) => y.id !== id))
     setEvidence((ev) => ev.filter((e) => courseIdOf(e.conceptId) !== id))
@@ -651,7 +668,6 @@ export default function App() {
   if (showLegal) return <Suspense fallback={loading}><Legal /></Suspense>
   if (showShared) return <SharedView />
   if (lost) return <div className="shell"><main className="wrap"><NotFound onHome={() => { history.replaceState(null, '', '/'); setLost(false) }} /></main></div>
-  if (!adult) return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
   if (!status || !ready) return <div className="shell"><p className="muted" role="status">Starting…</p></div>
 
   const course = 'courseId' in view ? findCourse(view.courseId) : undefined

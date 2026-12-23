@@ -506,6 +506,17 @@ async function compatCall(url: string, label: string, key: string, model: string
       if (r.status === 400) r = await call('plain')
     } else r = await call('plain')
   }
+  if (r.status === 413) {
+    // Groq counts the prompt plus the output ceiling against tokens per minute and names both numbers: "Limit 8000, Requested 33128". Ask for what fits, once.
+    const m = /limit\s+(\d+),\s*requested\s+(\d+)/i.exec((await r.text()).slice(0, 600))
+    const limit = Number(m?.[1]), room = limit - (Number(m?.[2]) - cap) - 100 // 100: their count of the prompt can move a little
+    if (m && room >= 512) {
+      cap = Math.min(cap, room)
+      log(`[llm] ${label} ${model} 413, retrying once with cap=${cap}`)
+      r = await call(first)
+    }
+    if (r.status === 413) throw new HttpError(502, 'LLM_ERROR', m ? `Your ${label} account allows ${limit} tokens a minute for this model, which is too few for this request. Choose another model or provider in Settings.` : `${label} says this request is too large for this model. Choose another model or provider in Settings.`)
+  }
   if (r.status === 429) {
     const ra = Number(r.headers?.get?.('retry-after'))
     o.H?.record(model, '429', 0, ra > 0 ? ra : undefined)

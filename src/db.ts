@@ -4,6 +4,7 @@ import { conceptCleared } from './engine/depth.ts'
 import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
 import { isTombstone, pruneTombstones, type Tombstone } from './merge.ts'
+import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
 // Everything the learner owns lives in this browser (IndexedDB). Lessons are stored too, so
@@ -216,7 +217,7 @@ export async function deleteCourse(id: string): Promise<void> {
     await db.packs.bulkDelete(ownedKeys(await db.packs.toArray(), id, ids, (r) => r.conceptId, (r) => r.conceptId, (r) => r.courseId) as string[])
     await db.progress.bulkDelete(ownedKeys(await db.progress.toArray(), id, ids, (r) => r.conceptId, (r) => r.conceptId, (r) => r.courseId) as string[])
     await db.projects.where('courseId').equals(id).delete()
-    await db.meta.delete(`ideas:${id}`)
+    await db.meta.bulkDelete([`ideas:${id}`, `exam:${id}`])
     const cur = (await db.meta.get('cursor'))?.value as { courseId?: string } | undefined
     if (cur?.courseId === id) await db.meta.delete('cursor')
     await db.courses.delete(id)
@@ -359,3 +360,45 @@ export async function getIdeas(courseId: string): Promise<Idea[]> {
   return ((await db.meta.get(`ideas:${courseId}`))?.value as Idea[]) ?? []
 }
 export const setIdeas = (courseId: string, ideas: Idea[]) => db.meta.put({ key: `ideas:${courseId}`, value: ideas })
+
+// Practice exam results and "Working toward" live in db.meta, so they are saved to the computer and combined with other devices like all other progress.
+// Earlier versions kept them in localStorage: moveOldLocal moves them at startup, and a read moves what a restored older backup brought.
+const takeOld = (key: string): string | null => { try { return localStorage.getItem(key) } catch { return null } }
+const dropOld = (key: string) => { try { localStorage.removeItem(key) } catch { /* no localStorage */ } }
+const changeExam = (courseId: string, change: (log: ExamLog) => ExamLog, stamp?: (marks: Mark[]) => number): Promise<Mark[]> => db.transaction('rw', db.meta, async () => {
+  const next = change(parseExam((await db.meta.get(`exam:${courseId}`))?.value))
+  await db.meta.put({ key: `exam:${courseId}`, value: next, ...(stamp ? { updatedAt: stamp(next.marks) } : {}) })
+  return next.marks
+})
+export async function getExam(courseId: string): Promise<Mark[]> {
+  const old = `learnos.course:${courseId}:exam`, raw = takeOld(old)
+  if (raw !== null) {
+    let marks: unknown = []
+    try { marks = JSON.parse(raw) } catch { /* unreadable: nothing to move */ }
+    await changeExam(courseId, (log) => mergeExam(log, { marks }), (all) => all.at(-1)?.at ?? 1) // stamped with when it was taken, so moving it does not look like new work on a course deleted elsewhere
+    dropOld(old)
+  }
+  return parseExam((await db.meta.get(`exam:${courseId}`))?.value).marks
+}
+export const addExam = (courseId: string, marks: Mark[]) => changeExam(courseId, (log) => mergeExam(log, { marks }))
+export const clearExam = (courseId: string) => changeExam(courseId, (log) => ({ marks: [], clearedAt: Math.max(log.clearedAt ?? 0, ...log.marks.map((m) => m.at)) }))
+
+const OLD_AIM = 'learnos.aim'
+export async function getAim(): Promise<string> {
+  const row = await db.meta.get('aim'), old = takeOld(OLD_AIM)
+  if (old !== null) {
+    if (!row && old) await db.meta.put({ key: 'aim', value: old, updatedAt: 1 }) // its age is unknown: a text typed since on another device wins
+    dropOld(OLD_AIM)
+  }
+  return typeof row?.value === 'string' ? row.value : row ? '' : old ?? ''
+}
+export const setAim = (value: string) => db.meta.put({ key: 'aim', value })
+// Run before the first sync, which may replace everything in localStorage. True when something was moved, so it still has to be saved.
+export async function moveOldLocal(): Promise<boolean> {
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage) } catch { /* no localStorage */ }
+  const courses = keys.map((k) => /^learnos\.course:([^:]+):exam$/.exec(k)?.[1]).filter((id): id is string => !!id)
+  for (const id of courses) await getExam(id)
+  if (keys.includes(OLD_AIM)) await getAim()
+  return courses.length > 0 || keys.includes(OLD_AIM)
+}

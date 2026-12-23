@@ -1,25 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { getConcept, gradeItem } from '../api.ts'
 import { masteryProb } from '../engine/mastery.ts'
-import { getPack } from '../db.ts'
+import { addExam, clearExam, getExam, getPack } from '../db.ts'
 import type { Course, Evidence, Item } from '../types.ts'
 import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 
 type Entry = { conceptId:string; item:Item; rung:number; outcomes:string[]; choice?:number; answer?:string }
 import { type Mark, freshTransfer, examSummary } from '../engine/examEvidence.ts'
-function history(key:string):Mark[] {
-  try {
-    const rows = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(rows) ? rows.filter(m => typeof m?.prompt === 'string' && Array.isArray(m.outcomes) && typeof m.ok === 'boolean').slice(-100) : []
-  } catch { return [] }
-}
-
 export default function ExamCheck({course,evidence}:{course:Course;evidence:Evidence[]}) {
-  const key = 'learnos.course:'+course.id+':exam'
   const [openedAt] = useState(()=>Date.now())
-  const [past,save] = useState(() => history(key))
+  const [past,save] = useState<Mark[]>([])
+  useEffect(()=>{ let on=true; getExam(course.id).then(rows=>{ if(on) save(rows) }).catch(()=>{ /* no database: starts empty */ }); return ()=>{ on=false } },[course.id])
   const [ids,select] = useState<string[]>([])
   const [batch,set] = useState<Entry[]>([])
   const [result,finish] = useState<Mark[]>([])
@@ -62,15 +55,14 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
         const prior=evidence.some(e=>e.conceptId===q.conceptId)?masteryProb(evidence,q.conceptId):undefined
         marks.push({prior,delayed:!!last && Date.now()-last>=7*86400000,conceptId:q.conceptId,at:Date.now(),rung:q.rung,kind:q.item.kind,format:q.item.type,ok,prompt:q.item.prompt,outcomes:q.outcomes})
       }
-      const next = [...past,...marks].slice(-100)
-      save(next); finish(marks); set([])
-      try { localStorage.setItem(key,JSON.stringify(next)) } catch { warn('Results are available in this tab only.') }
+      finish(marks); set([])
+      try { save(await addExam(course.id,marks)) } catch { save([...past,...marks]); warn('Results are available in this tab only.') }
     } catch { warn('Grading failed. Your answers are still here. Retry or discard the check.') }
     finally { wait(false) }
   }
   return <details className="about">
     <summary>Independent practice exam</summary>
-    <p className="small">Test yourself on up to three topics you have started: new questions, no hints, and your lesson progress does not change. Your AI provider sees the topic and earlier questions. Results stay on this device.</p>
+    <p className="small">Test yourself on up to three topics you have started: new questions, no hints, and your lesson progress does not change. Your AI provider sees the topic and earlier questions. Results are saved with your courses.</p>
     {!!outcomes.length && <details><summary>Syllabus coverage</summary>{outcomes.map(o=><p key={o.id}>{o.text} — {course.concepts.filter(c=>mapped(c.id).includes(o)).map(c=>c.title).join(', ') || 'Unmapped'} · {past.filter(m=>m.outcomes.includes(o.id)).length} checks on linked topics</p>)}</details>}
     {!batch.length && !result.length && !started.length && <p>Finish a step in a topic first. Then you can test yourself on it here.</p>}
     {!batch.length && !result.length && !!started.length && <fieldset disabled={busy}><legend>Topics</legend>
@@ -92,14 +84,14 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
     {!!result.length && <div role="status"><b>{result.filter(m=>m.ok).length} of {result.length} correct</b>
       {result.map(m => <p key={m.conceptId}>{title(m.conceptId)} · {m.ok?'Correct':'Review this topic'} · {m.format}</p>)}
       <button onClick={()=>finish([])}>Another check</button></div>}
-    {!!past.length && <details><summary>Local results · last {past.length} questions</summary>
+    {!!past.length && <details><summary>Past results · last {past.length} questions</summary>
       {examSummary(past).length>0 && <>
         <p>Earlier knowledge estimate compared with unaided exam results</p>
         {examSummary(past).map(b=><p key={b.range}>{b.range} · {b.correct}/{b.count} correct{b.delayed>0 && ' · '+b.retained+'/'+b.delayed+' correct after 7+ days'}</p>)}
         <p className="small">Only topics with prior lesson evidence are grouped. A different question, outside study or a small sample can change these results.</p>
       </>}
       {[...past].reverse().map((m,i)=><p key={i}>{new Date(m.at).toLocaleDateString()} · {title(m.conceptId)} · Step {m.rung+1} · {m.ok?'Correct':'Missed'} · {m.prompt}</p>)}
-      <button disabled={busy} onClick={()=>{localStorage.removeItem(key);save([])}}>Clear local exam results</button></details>}
+      <button disabled={busy} onClick={async()=>{ try { save(await clearExam(course.id)) } catch { warn('The results could not be cleared.') } }}>Clear exam results</button></details>}
     {error && <p role="alert">{error}</p>}
   </details>
 }

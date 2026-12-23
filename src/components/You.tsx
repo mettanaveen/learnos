@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getAim, setAim as storeAim } from '../db.ts'
 import type { Course, Evidence } from '../types.ts'
 import { cardText, youOf, type Skill } from '../engine/you.ts'
 import { agoText } from '../engine/review.ts'
@@ -6,18 +7,19 @@ import { levelName } from '../engine/levels.ts'
 import { stickList } from '../engine/stick.ts'
 import MathText from './MathText.tsx'
 
-const AIM = 'learnos.aim'
 interface Props { courses: Course[]; active: Course[]; demo: boolean; onStick: (conceptId?: string) => void; evidence: Evidence[]; name: string; onName: (v: string) => void; onOpen: (courseId: string, conceptId: string) => void; onHome: () => void }
 
-// The learner's own page: a name, what they are working toward, and what their answers show. It lives on this device.
+// The learner's own page: a name, what they are working toward, and what their answers show. It is saved with the rest of the learning data, not published.
 export default function You({ courses, active, demo, onStick, evidence, name, onName, onOpen, onHome }: Props) {
   const y = useMemo(() => youOf(courses, evidence), [courses, evidence])
   const [now] = useState(() => Date.now())
   const st = useMemo(() => stickList(active, evidence, now, demo), [active, evidence, now, demo])
   const inDays = (at: number) => { const d = Math.max(1, Math.ceil((at - now) / 86400000)); return d === 1 ? 'tomorrow' : `in ${d} days` }
-  const [aim, setAim] = useState(() => { try { return localStorage.getItem(AIM) ?? '' } catch { return '' } })
+  const [aim, setAim] = useState('')
+  const typed = useRef(false) // typing before the saved text has loaded wins
+  useEffect(() => { getAim().then((v) => { if (!typed.current) setAim(v) }).catch(() => { /* no database: starts empty */ }) }, [])
   const [msg, setMsg] = useState('')
-  const saveAim = (v: string) => { setAim(v); try { localStorage.setItem(AIM, v) } catch { /* kept for this visit */ } }
+  const saveAim = (v: string) => { typed.current = true; setAim(v); void storeAim(v).catch(() => { /* kept for this visit */ }) }
   const copy = async () => {
     try { await navigator.clipboard.writeText(cardText(name, aim, y)); setMsg('Copied. Paste it wherever you like.') } catch { setMsg('This browser did not allow copying.') }
   }

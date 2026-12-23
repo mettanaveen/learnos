@@ -1,0 +1,139 @@
+import { expect, test, type Page } from '@playwright/test'
+import { fake, setup } from './fake.ts'
+import { answer, newCourse, openFirstLesson } from './flow.ts'
+
+// Two devices that share the copy saved on the computer (server/datafile.ts), which is kept in memory here.
+type Disk = { snapshot: any; savedAt: string; savedBy: string } | null
+async function join(page: Page, disk: { now: Disk; n: number }) {
+  await setup(page)
+  await page.route('**/api/data*', async (route) => {
+    const req = route.request(), url = new URL(req.url())
+    if (url.pathname !== '/api/data') return route.fallback()
+    if (req.method() === 'GET') return route.fulfill({ json: !disk.now ? { exists: false } : url.searchParams.has('meta') ? { exists: true, savedAt: disk.now.savedAt, savedBy: disk.now.savedBy } : { exists: true, ...disk.now } })
+    const snapshot = JSON.parse(req.postData()!)
+    if (disk.now && disk.now.savedBy !== snapshot.device && (req.headers()['x-learnos-base'] ?? '') < disk.now.savedAt) return route.fulfill({ status: 409, json: { code: 'CONFLICT' } })
+    const savedAt = new Date(Date.now() + disk.n++).toISOString()
+    disk.now = { snapshot, savedAt, savedBy: snapshot.device }
+    return route.fulfill({ json: { ok: true, savedAt } })
+  })
+}
+const back = async (page: Page) => { await page.reload(); await expect(page.locator('.dock, nav').first()).toBeVisible() }
+// Tried again when the app, still reopening the last lesson, moves away from it.
+const openCourse = (page: Page) => expect(async () => {
+  await page.getByRole('navigation', { name: 'Course contents' }).getByRole('button', { name: /guided course$/ }).click({ timeout: 3000 })
+  await page.getByRole('tab', { name: 'Learn' }).click({ timeout: 1500 })
+}).toPass({ timeout: 15_000 })
+const meta = (d: Disk, key: string) => d?.snapshot.tables.meta.find((r: any) => r.key === key)?.value
+const you = (page: Page) => page.getByRole('button', { name: 'You', exact: true }).click()
+const aim = (page: Page) => page.getByLabel('Working toward')
+
+test.beforeEach(() => { fake.tweak = undefined })
+
+test('a goal outlives a save from another device', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await expect.poll(() => disk.now?.snapshot.tables.courses.length).toBe(1)
+  await you(page)
+  await aim(page).fill('GATE 2027')
+  await expect.poll(() => meta(disk.now, 'aim')).toBe('GATE 2027') // saved by itself, with no other change
+
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await you(other)
+  await expect(aim(other)).toHaveValue('GATE 2027')
+  await aim(other).fill('A portfolio')
+  await expect.poll(() => meta(disk.now, 'aim')).toBe('A portfolio')
+
+  await back(page)
+  await you(page)
+  await expect(aim(page)).toHaveValue('A portfolio')
+  await other.context().close()
+})
+
+test('practice exams taken on two devices are both kept, and clearing them clears both', async ({ page, browser }) => {
+  page.setDefaultTimeout(8000)
+  const disk = { now: null as Disk, n: 0 }
+  const exam = async (p: Page) => {
+    const again = p.getByRole('button', { name: 'Another check' })
+    await (await again.isVisible() ? again : p.locator('summary', { hasText: 'Independent practice exam' })).click()
+    await p.getByRole('group', { name: 'Topics' }).getByRole('checkbox').first().check()
+    await p.getByRole('button', { name: 'Generate exam' }).click()
+    await p.getByRole('radio', { name: /a larger/ }).check()
+    await p.getByRole('button', { name: 'Submit all answers' }).click()
+    await expect(p.getByText('1 of 1 correct')).toBeVisible()
+  }
+  const course = async (p: Page) => { // the app reopens where the learner was, so go to the course page from its contents list
+    await p.goto('/')
+    await openCourse(p)
+    await p.locator('summary', { hasText: 'Independent practice exam' }).waitFor()
+  }
+  const saved = () => { const m = disk.now?.snapshot.tables.meta.find((r: any) => r.key.startsWith('exam:')); return m?.value.marks.length ?? 0 }
+
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await answer(page, 'right')
+  await expect.poll(() => disk.now?.snapshot.tables.evidence.length).toBeGreaterThan(0)
+  await course(page)
+  let asked = 0 // an exam only takes questions the learner has not seen; the fake writes the same ones every time
+  fake.tweak = (kind, json) => { if (kind === 'concept') { const n = ++asked; for (const r of json.rungs) for (const i of r.items) i.prompt = `Set ${n}. ${i.prompt}` } return json }
+  // results from the version that kept them in this browser only
+  await page.evaluate(async () => {
+    const id = await new Promise<string>((ok) => { const o = indexedDB.open('learnos'); o.onsuccess = () => { const g = o.result.transaction('courses').objectStore('courses').getAllKeys(); g.onsuccess = () => { o.result.close(); ok(String(g.result[0])) } } })
+    localStorage.setItem(`learnos.course:${id}:exam`, JSON.stringify([{ conceptId: id + '.0', at: 1000, rung: 0, kind: 'transfer', format: 'mcq', ok: true, prompt: 'An older question', outcomes: [] }]))
+  })
+  await course(page)
+  await expect.poll(saved).toBe(1)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.endsWith(':exam')))).toEqual([])
+  await exam(page)
+  await expect.poll(saved).toBe(2)
+
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await course(other)
+  await expect(other.getByText('last 2 questions')).toHaveCount(1)
+  // both devices now test themselves without seeing each other's result
+  await exam(other)
+  await expect.poll(saved).toBe(3)
+  await exam(page)
+  await expect.poll(saved).toBe(4)
+
+  await course(page)
+  await page.locator('summary', { hasText: 'Independent practice exam' }).click()
+  await page.getByText('last 4 questions').click()
+  await page.getByRole('button', { name: 'Clear exam results' }).click()
+  await expect.poll(saved).toBe(0)
+  await course(other)
+  await expect(other.getByText(/last \d+ questions/)).toHaveCount(0)
+  await other.context().close()
+})
+
+test('results and a goal saved by the earlier version survive a sync that comes first', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await expect.poll(() => disk.now?.snapshot.tables.courses.length).toBe(1)
+  const id = disk.now!.snapshot.tables.courses[0].id as string
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await expect(other.getByRole('button', { name: 'You', exact: true })).toBeVisible()
+  // the first device saves something newer before the other one opens again
+  const before = disk.now!.savedAt
+  await openCourse(page)
+  await page.getByRole('textbox', { name: 'Exam date' }).fill('2027-02-01')
+  await expect.poll(() => disk.now!.savedAt > before).toBe(true)
+  // what the earlier version left in this browser, there before the app starts
+  await other.addInitScript((c) => {
+    if (sessionStorage.getItem('old-left')) return
+    sessionStorage.setItem('old-left', '1')
+    localStorage.setItem(`learnos.course:${c}:exam`, JSON.stringify([{ conceptId: c + '.0', at: 1000, rung: 0, kind: 'transfer', format: 'mcq', ok: true, prompt: 'An older question', outcomes: [] }]))
+    localStorage.setItem('learnos.aim', 'GATE 2027')
+  }, id)
+  await other.reload()
+  await expect.poll(() => meta(disk.now, `exam:${id}`)?.marks.length).toBe(1)
+  await expect.poll(() => meta(disk.now, 'aim')).toBe('GATE 2027')
+  await other.context().close()
+})

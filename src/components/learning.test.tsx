@@ -11,7 +11,8 @@ import {supports} from '../engine/cites.ts'
 import {convert} from '../engine/units.ts'
 import {getConcept,gradeItem} from '../api.ts'
 vi.mock('../api.ts',()=>({getConcept:vi.fn(),gradeItem:vi.fn()}))
-vi.mock('../db.ts',()=>({getPack:async()=>null}))
+const saved=vi.hoisted(()=>({marks:[] as unknown[]}))
+vi.mock('../db.ts',()=>({getPack:async()=>null,getExam:async()=>saved.marks,addExam:async(_:string,m:unknown[])=>(saved.marks=[...saved.marks,...m])}))
 afterEach(()=>{cleanup();localStorage.clear();vi.clearAllMocks()})
 
 describe('subject reference checks',()=>{
@@ -70,5 +71,6 @@ it('keeps assessment isolated and grades only after submission',async()=>{
   expect(gradeItem).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('Submit all answers'))
   expect(await screen.findByText('1 of 1 correct')).toBeTruthy()
-  expect(localStorage.getItem('learnos.course:a:exam')).not.toContain('sealed')
+  expect(saved.marks).toHaveLength(1)
+  expect(JSON.stringify(saved.marks)).not.toContain('sealed')
 })

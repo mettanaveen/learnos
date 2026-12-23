@@ -12,7 +12,7 @@ export const staleLesson = (course: { rebuiltAt?: number }, concept: { earlier?:
 
 const failed = new Map<string, number>() // this session; the db.meta key `renewfail:<id>` survives a reload
 export const renewFailedAt = async (id: string): Promise<number | undefined> => failed.get(id) ?? ((await db.meta.get(`renewfail:${id}`).catch(() => undefined))?.value as number | undefined)
-export const markRenewFailed = (id: string, at: number) => { failed.set(id, at); return db.meta.put({ key: `renewfail:${id}`, value: at }).catch(() => {}) }
+export const markRenewFailed = (id: string, at: number) => { failed.set(id, at); return db.meta.put({ key: `renewfail:${id}`, value: at }).catch(() => {}) } // lost only costs one more request
 
 export interface RebuildDeps {
   id: string

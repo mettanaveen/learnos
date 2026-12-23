@@ -6,6 +6,7 @@ import { syncNow } from './clock.ts'
 import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
 import { foldNotes } from './notes.ts'
 import { applyEdit, stampEdit } from './courses.ts'
+import { dropUnsaved, keepTrying, unsaved } from './saving.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
@@ -215,6 +216,7 @@ export function courseMetaKeys(keys: string[], courseId: string, conceptIds: str
 }
 
 export async function deleteCourse(id: string): Promise<void> {
+  dropUnsaved((k) => courseIdOf(k.slice(k.indexOf(':') + 1)) === id)
   await db.transaction('rw', [db.courses, db.evidence, db.packs, db.progress, db.projects, db.meta, db.tombstones], async () => {
     await db.tombstones.put({ kind: 'course', id, deletedAt: syncNow() })
     const c = await db.courses.get(id)
@@ -269,7 +271,8 @@ export async function addEvidence(e: Evidence): Promise<number | undefined> {
   }
   return id
 }
-export const markCleared = (conceptId: string) => { rememberCleared(conceptId); return db.meta.put({ key: `cleared:${conceptId}`, value: true }).catch(() => {}) }
+const putMeta = (key: string, value: unknown) => keepTrying(key, value, () => db.meta.put({ key, value })) // full storage: shown, and tried again
+export const markCleared = (conceptId: string) => { rememberCleared(conceptId); return putMeta(`cleared:${conceptId}`, true) }
 // A test-out is marked tried BEFORE the first question shows, so leaving or reloading mid-check cannot be used to see questions for free.
 // (The old marker lived in localStorage; it is still honoured.)
 export const markTestOutTried = (conceptId: string) => db.meta.put({ key: `testout-tried:${conceptId}`, value: true })
@@ -303,10 +306,10 @@ export const loadEngineState = async (): Promise<void> => {
 }
 const engineLoaded = loadEngineState()
 export const engineReady = () => engineLoaded
-export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return db.meta.put({ key: `tried:${conceptId}`, value: triedOf(conceptId) }).catch(() => {}) }
-export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach((await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
-export const putTeach = (conceptId: string, t: Teach) => db.meta.put({ key: `teach:${conceptId}`, value: t }).catch(() => {})
-export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([db.meta.put({ key: `testout:${conceptId}`, value: true }), db.meta.put({ key: `cleared:${conceptId}`, value: true })]).catch(() => {}) }
+export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return putMeta(`tried:${conceptId}`, triedOf(conceptId)) }
+export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach(unsaved(`teach:${conceptId}`) ?? (await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
+export const putTeach = (conceptId: string, t: Teach) => putMeta(`teach:${conceptId}`, t)
+export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([putMeta(`testout:${conceptId}`, true), putMeta(`cleared:${conceptId}`, true)]) }
 export const putPack = (pack: ConceptPack) => { note(pack); return db.packs.put({ conceptId: pack.id, courseId: courseIdOf(pack.id), pack, fetchedAt: Date.now() }) }
 // A rewritten lesson takes the place of the old one in one step, so there is a whole lesson at every moment. Only the steps just written count as asked for.
 export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<unknown> => {
@@ -316,17 +319,22 @@ export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<unknown
 }
 
 export async function getProgress(conceptId: string): Promise<CardState | null> {
-  return (await db.progress.get(conceptId))?.state ?? null
+  return unsaved<CardState>(`progress:${conceptId}`) ?? (await db.progress.get(conceptId))?.state ?? null
 }
 const sent = new Map<string, string>() // the note this window saved last, per lesson
-export const putProgress = (conceptId: string, state: CardState): Promise<ProgressRec> => {
-  const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: syncNow() }
+export const putProgress = (conceptId: string, state: CardState, at = syncNow()): Promise<ProgressRec> => {
+  const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: at }
   return db.transaction('rw', db.progress, async () => {
     const old = await db.progress.get(conceptId)
     if (old) rec.state = foldNotes(state, old.state, sent.get(conceptId)) // another tab may have written a note this one has not seen
     await db.progress.put(rec)
     return rec
   }).then((r) => { sent.set(conceptId, state.note ?? ''); return r })
+}
+// Never rejects: a refused save is shown and tried again with the time it was written at, and getProgress gives this state meanwhile.
+export const saveProgress = (conceptId: string, state: CardState, saved: (rec: ProgressRec) => void) => {
+  const at = syncNow()
+  return keepTrying(`progress:${conceptId}`, state, () => putProgress(conceptId, state, at).then(saved))
 }
 
 // Where the learner is, kept in the database (not only localStorage) so it travels in the saved copy to the other device. updatedAt is stamped by the meta hook.
@@ -354,6 +362,7 @@ export const setCursor = (courseId: string, conceptId: string) => db.meta.put({ 
 export async function wipeEverything() {
   // Order matters: stop the autosave first (a save after the delete would recreate the copy on this computer), delete the browser data, then erase the copy.
   try { (await import('./localdata.ts')).haltSaving() } catch { /* not running in the app */ }
+  dropUnsaved(() => true)
   await db.delete()
   // Offline or hosted: nothing to erase there.
   try { await fetch('/api/dataerase', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: 'erase' }) }) } catch { /* no local server */ }

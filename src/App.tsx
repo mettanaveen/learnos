@@ -12,7 +12,7 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  migrateOnce, markTried, putCourse, putPack, putProgress, replacePack, setCursor, touchCourse,
+  migrateOnce, markTried, putCourse, putPack, replacePack, saveProgress, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
@@ -58,6 +58,7 @@ import { answersOf, mergeClarifications, toClarifications } from './engine/sylla
 import { stripMath } from './engine/latex.ts'
 import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
+import { onWaiting, retryNow } from './saving.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
@@ -84,6 +85,8 @@ export default function App() {
   const [showShared, setShowShared] = useState(location.hash === '#/shared')
   const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
   const [dbOk, setDbOk] = useState(true)
+  const [unsavedText, setUnsavedText] = useState(false) // a note, draft or drawing waits for another try
+  useEffect(() => onWaiting(setUnsavedText), [])
   const [lost, setLost] = useState(() => pageNotFound(location.pathname, location.hash))
   const coursesRef = useRef<Course[]>([])
   coursesRef.current = courses
@@ -219,12 +222,12 @@ export default function App() {
     const l = latest.current
     if (l) {
       latest.current = null
-      putProgress(l.id, l.s).then((rec) => notePatch({ progress: rec })).catch(() => {})
+      void saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
       notePatch({ progress: { conceptId: l.id, courseId: courseIdOf(l.id), state: l.s, updatedAt: syncNow() } as { conceptId: string } })
     }
   }, [])
   useEffect(() => {
-    const f = () => flush()
+    const f = () => { void retryNow(); flush() }
     window.addEventListener('pagehide', f)
     document.addEventListener('visibilitychange', f)
     return () => {
@@ -679,7 +682,7 @@ export default function App() {
       <ServerBanner />
       <DiskNotice />
       <GuestBar />
-      {!dbOk && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
+      {(!dbOk || unsavedText) && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
       {!status.configured && <Suspense fallback={null}><Setup onDone={refreshStatus} /></Suspense>}
 
       {status.configured && view.name === 'home' && (

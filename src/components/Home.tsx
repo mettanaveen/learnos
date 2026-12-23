@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { fieldOf } from '../types.ts'
 import type { ConceptPack, Course, Evidence, Outline, CardState, Depth } from '../types.ts'
 import { stickList } from '../engine/stick.ts'
-import { agoText, dueConcepts, dueQueue, examDays, withoutOpen, type QItem } from '../engine/review.ts'
+import { agoText, dueConcepts, dueQueue, examDays, nextDay, withoutOpen, type QItem } from '../engine/review.ts'
 import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
 import { levelName } from '../engine/levels.ts'
@@ -26,6 +26,7 @@ interface Props {
   onNewCourse: (q: string, o: Outline, depth?: Depth) => void
   onAddToCourse: (c: Course, title: string) => void
   onMixed?: () => void
+  onNextDay?: (courseId: string, conceptId: string) => void
   onStick?: () => void
   onRename: (subject: string, to: string) => void
   onArchive: (id: string) => void
@@ -54,7 +55,9 @@ export default function Home(p: Props) {
   const [packs, setPacks] = useState<ConceptPack[]>([])
   const [open, setOpen] = useState<QItem | null>(null) // kept apart from the list: answering makes the card not due, but its formula must stay on screen
   useEffect(() => { listPacks().then(setPacks).catch(() => setPacks([])) }, [p.courses])
-  const stick = useMemo(() => stickList(p.courses, p.evidence, Date.now(), p.demo).ready.length, [p.courses, p.evidence, p.demo])
+  const held = useMemo(() => stickList(p.courses, p.evidence, Date.now(), p.demo).ready, [p.courses, p.evidence, p.demo])
+  const stick = held.length
+  const last = useMemo(() => { const t = nextDay(p.courses, p.evidence); return t && !held.some((x) => x.conceptId === t.conceptId) ? t : null }, [p.courses, p.evidence, held]) // a week later "Did it stick?" asks instead
   const due = useMemo(() => withoutOpen(dueQueue(p.courses, p.evidence, packs, Date.now(), p.demo), open), [p.courses, p.evidence, packs, p.demo, open])
   const exams = useMemo(() => p.courses.map((c) => ({ c, days: examDays(c), n: dueConcepts([c], p.evidence, Date.now(), p.demo, 999).length })).filter((x) => x.days !== null), [p.courses, p.evidence, p.demo])
   const byField = useMemo(() => {
@@ -113,9 +116,10 @@ export default function Home(p: Props) {
           <section className="due" aria-labelledby="due-h">
             <h2 id="due-h" className="shelfh">Due for a look</h2>
             {p.onStick && stick > 0 && <p><button onClick={p.onStick}>Did it stick? {stick === 1 ? '1 topic is' : `${stick} topics are`} ready</button></p>}
+            {p.onNextDay && last && <p><button className="chipbtn" onClick={() => p.onNextDay!(last.courseId, last.conceptId)}>One question from last time<span className="muted small"> · {last.title}</span></button></p>}
             {open?.formula && <FormulaCard key={open.formula.id} pack={packs.find((k) => k.id === open.conceptId)!} rung={open.formula.rung} onEvidence={p.onEvidence} onDone={() => setOpen(null)} />}
             {due.length === 0 && !open ? (
-              <p className="muted small">Nothing is fading yet.</p>
+              !last && <p className="muted small">Nothing is fading yet.</p>
             ) : (
               <ul className="plain due">
                 {due.slice(0, 5).map((d) => (

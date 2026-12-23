@@ -63,7 +63,7 @@ import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
 
-type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
+type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { courseId: string; conceptId: string } } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
 const loading = <p className="muted" role="status">Loading…</p>
 
@@ -706,6 +706,7 @@ export default function App() {
           name={name}
           onOpenField={(f) => go({ name: 'field', field: f })}
           onMixed={() => go({ name: 'mixed' })}
+          onNextDay={(courseId, conceptId) => go({ name: 'mixed', next: { courseId, conceptId } })}
           onStick={() => go({ name: 'stick' })}
           onOpenCourse={(id) => go({ name: 'course', courseId: id })}
           onOpenConcept={openConcept}
@@ -726,7 +727,7 @@ export default function App() {
       )}
 
       {status.configured && view.name === 'mixed' && (
-        <Suspense fallback={loading}><MixedReview courses={courses} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
+        <Suspense fallback={loading}><MixedReview courses={view.next ? courses.filter((c) => c.id === view.next!.courseId) : courses} onlyIds={view.next && findCourse(view.next.courseId) ? [view.next.conceptId] : undefined} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
       )}
 
       {status.configured && !gone.ok && <NotFound gone courseId={gone.courseId} onHome={() => go({ name: 'home' })} onCourse={(id) => go({ name: 'course', courseId: id })} />}

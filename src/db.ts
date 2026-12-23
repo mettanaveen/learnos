@@ -261,12 +261,14 @@ export async function loadAllEvidence(): Promise<Evidence[]> {
   return db.evidence.toArray()
 }
 // Only the first answer to an item is ever evidence: a second tab (or a replay) answering the same item writes nothing. Formula cards (f: ids) are
-// asked again on purpose, so each review of one is kept.
+// asked again on purpose, so each review of one is kept. So is a question that comes back in a review a day later (all others on that step were answered):
+// it still counts once towards passing and mastery, but without it the topic would be offered again after every reload.
+const NEXT_DAY = 20 * 3600_000
 export async function addEvidence(e: Evidence): Promise<number | undefined> {
   const rec = { ...e, courseId: courseIdOf(e.conceptId) } // a formula card f:course.n:rung belongs to its course
   const isFormula = e.conceptId.startsWith('f:')
   const id = await db.transaction('rw', db.evidence, async () => {
-    if (!isFormula && (await db.evidence.where('conceptId').equals(e.conceptId).filter((x) => x.itemId === e.itemId).count()) > 0) return undefined
+    if (!isFormula && (await db.evidence.where('conceptId').equals(e.conceptId).filter((x) => x.itemId === e.itemId && (e.source === 'testout' || e.at - x.at < NEXT_DAY)).count()) > 0) return undefined
     return db.evidence.add(rec)
   })
   if (id !== undefined && !isFormula && !hasClearedFlag(e.conceptId)) {

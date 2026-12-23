@@ -21,7 +21,7 @@ Issues are the live list. This file gives the order and the reasons.
 ## 4. Better to use
 
 - Compare with another course from a file (#25, Account A, PR #45 waiting for review)
-- Similar field names share a shelf: the function is on `main` (#30); calling it (#47) waits for step 1
+- Similar field names share a shelf: the function is on `main` (#30); calling it (#48) waits for step 1
 - Smaller first load (#31, waits for step 1)
 
 ## Not verified by anyone yet

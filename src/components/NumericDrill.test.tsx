@@ -24,3 +24,30 @@ describe('NumericDrill plot', () => {
     expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/marked point a = 2, result = 7/)
   })
 })
+
+describe('NumericDrill unit', () => {
+  const show = () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0) // v = 50, so the answer is 5000 m
+    const onEvidence = vi.fn()
+    const drill = { expr: 'v * 100', vars: { v: { min: 50, max: 60, step: 1 } }, question: 'How far at {v} m/s in 100 s?', unit: 'm', unitCheck: 'ok' } as never
+    const { container, unmount } = render(<NumericDrill drill={drill} conceptId="c" rung={1} evidence={[]} onEvidence={onEvidence} />)
+    const type = (value: string) => { fireEvent.change(container.querySelector('input')!, { target: { value } }); fireEvent.click(container.querySelector('button.primary')!) }
+    return { type, onEvidence, unmount, text: () => container.textContent }
+  }
+  it.each([['5000', true], ['5000 m', true], ['5 km', true], ['5000 km', false], ['5000 s', false]])('%s is %s', (typed, ok) => {
+    const d = show()
+    d.type(typed)
+    expect(d.onEvidence.mock.calls[0][0]).toMatchObject({ correct: ok })
+    expect(d.text()).toContain(ok ? 'Right.' : 'Not quite.')
+    d.unmount()
+  })
+  it.each([['five', 'Type a number'], ['5000 furlongs', 'Use m, or type only the number.']])('%s is asked again and not counted', (typed, says) => {
+    const d = show()
+    d.type(typed)
+    expect(d.text()).toContain(says)
+    expect(d.onEvidence).not.toHaveBeenCalled()
+    d.type('5000')
+    expect(d.text()).not.toContain(says)
+    d.unmount()
+  })
+})

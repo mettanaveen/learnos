@@ -3,6 +3,7 @@ import { fieldOf } from './types.ts'
 import { buildStages } from './engine/stages.ts'
 import type { Ask, CardState, Clarification, ConceptPack, Course, Evidence, Outline, OutlineConcept, Depth } from './types.ts'
 import { loadProfile } from './profile.ts'
+import { lazyNow } from './lazyNow.ts'
 import { OPEN_CONCEPT_EVENT, getConcept, getStatus, extendOutline, readUrl, type Status } from './api.ts'
 import { NO_SOURCE_ASK_ID } from './engine/nosourceAsk.ts'
 import { takePickedFile, LINK_PREFIX, FILE_PREFIX } from './components/AskPanel.tsx'
@@ -59,7 +60,6 @@ import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
-import { lazyNow } from './lazyNow.ts'
 
 type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 

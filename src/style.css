@@ -133,6 +133,7 @@ main:focus { outline: none; }
 
 .notice { border: 1px dashed var(--ink); padding: var(--s3) var(--s4); margin: var(--s4) 0; background: var(--soft); }
 .notice p:last-child { margin-bottom: 0; }
+details.checkthese { margin-bottom: var(--s3); }
 
 /* reading text */
 .lead, .body, .example, .recap { max-width: 65ch; }

@@ -44,3 +44,24 @@ test('the first-start form fits a phone for every provider', async ({ page }) =>
   }
   expect(await axe(page)).toEqual([]); await shot(page, 'phone-first-start')
 })
+
+test('a question about the lesson stays one closed line, so each press shows the next part of the lesson', async ({ page }) => {
+  await newCourse(page) // the fake AI finds no open source, so every lesson comes with the "no source" question
+  await page.getByRole('button', { name: 'Start', exact: true }).last().tap()
+  const line = page.getByText('No good open source was found. Add one?')
+  const nothingOpen = async () => { await expect(line).toBeInViewport(); await expect(page.getByRole('radio', { name: 'I will paste a link' })).toHaveCount(0) }
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport(); await nothingOpen(); await shot(page, 'phone-about')
+  await expect(page.getByRole('button', { name: 'Start the lesson' })).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: 'Start the lesson' }).tap()
+  await expect(page.getByPlaceholder('Your best guess, in your own words')).toBeInViewport(); await nothingOpen(); await shot(page, 'phone-guess')
+  await expect(page.getByRole('button', { name: 'Show me the idea' })).toBeInViewport({ ratio: 1 })
+  await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows')
+  await page.getByRole('button', { name: 'Show me the idea' }).tap()
+  await expect(page.getByText('From your guess')).toBeInViewport(); await nothingOpen(); await shot(page, 'phone-idea')
+  expect(await fits(page)).toEqual(ok); expect(await small(page)).toEqual([]); expect(await axe(page)).toEqual([])
+  await line.tap() // still there for who wants it
+  await expect(page.getByRole('radio', { name: 'I will paste a link' })).toBeInViewport()
+  await page.getByText('Continue without').tap()
+  await page.getByRole('button', { name: 'Continue', exact: true }).tap()
+  await expect(line).toHaveCount(0)
+})

@@ -1,23 +1,33 @@
 import type { Ask, Clarification } from '../types.ts'
 import AskPanel from './AskPanel.tsx'
+import { NO_SOURCE_ASK_ID } from '../engine/nosourceAsk.ts'
 import { useState } from 'react'
 
 // "Check these": questions that did not block the plan or lesson. Answering stores them on the course and re-runs the step with the answers.
-export default function CheckThese({ asks, onAnswer }: { asks: Ask[]; onAnswer: (asks: Ask[], answers: Record<string, string>) => Promise<void> | void }) {
+// fold: inside a lesson they are one closed line until the learner opens it, so they never stand between the learner and the lesson.
+export default function CheckThese({ asks, onAnswer, fold }: { fold?: boolean; asks: Ask[]; onAnswer: (asks: Ask[], answers: Record<string, string>) => Promise<void> | void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [open, setOpen] = useState(false)
   if (!asks.length) return null
-  return (
-    <section className="notice checkthese" aria-label="Check these">
+  const body = (
+    <>
       <AskPanel
-        title="Check these"
+        title={fold ? undefined : 'Check these'}
         busy={busy}
         items={asks.slice(0, 3).map((a) => ({ id: a.id, question: a.ask, why: a.why, ...(a.options?.length ? { options: a.options } : {}) }))}
         onDone={async (ans) => { setBusy(true); setErr(''); try { await onAnswer(asks.slice(0, 3), ans) } catch (e: any) { setErr(e?.message || 'Could not apply your answers. They are saved.') } finally { setBusy(false) } }}
       />
-      <p className="small muted">The plan used its best guess until you answer.</p>
+      <p className="small muted">The {fold ? 'lesson' : 'plan'} used its best guess until you answer.</p>
       {err && <p className="err" role="alert">{err}</p>}
-    </section>
+    </>
+  )
+  if (!fold) return <section className="notice checkthese" aria-label="Check these">{body}</section>
+  return (
+    <details className="checkthese small" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{asks.length > 1 ? `${Math.min(asks.length, 3)} optional questions about this lesson` : asks[0].id === NO_SOURCE_ASK_ID ? 'No good open source was found. Add one?' : 'An optional question about this lesson'}</summary>
+      {open && body}
+    </details>
   )
 }
 

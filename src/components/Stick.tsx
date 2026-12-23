@@ -28,6 +28,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   const head = useRef<HTMLHeadingElement>(null)
   const said = useRef<HTMLDivElement>(null)
   const shownAt = useRef(0)
+  const gone = useRef(new Set<string>()) // questions the server retired during this round: never offered again
   const t = round[i] as StickItem | undefined
 
   useEffect(() => {
@@ -36,7 +37,8 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
     const course = courses.find((c) => c.id === t.courseId), at = course?.concepts.findIndex((k) => k.id === t.conceptId) ?? -1
     ;(async () => {
       const pack = await getPack(t.conceptId).catch(() => null)
-      let q = freshFor(pack, met, t.conceptId, t.rung)
+      const live = pack && { ...pack, rungs: pack.rungs.map((r) => ({ ...r, items: r.items.filter((x) => !gone.current.has(x.id)) })) }
+      let q = freshFor(live, met, t.conceptId, t.rung)
       if (!q) {
         if (!course || at < 0) throw new Error('This topic is no longer in a course.')
         if (on) setWriting(true)
@@ -68,7 +70,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
       record(g.ok, item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer)
       setResult({ ok: g.ok, note: g.ok ? '' : g.belief ? `A common reason for this answer: ${g.belief}` : g.feedback, after: g.ok ? g.afterwards || (item.keyId ? '' : item.afterwards) : '' })
     } catch (e: any) {
-      if (e?.code === 'KEY_GONE') { onceMore(); setErr('That question was retired, so it does not count. Here is another.') } else setErr(e.message)
+      if (e?.code === 'KEY_GONE') { gone.current.add(item.id); onceMore(); setErr('That question was retired, so it does not count. Here is another.') } else setErr(e.message)
     } finally { setBusy(false) }
   }
   function onceMore() { setErr(''); setItem(null); setChoice(null); setAnswer(''); setTries((n) => n + 1) }

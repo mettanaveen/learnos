@@ -4,6 +4,7 @@ import { getConcept, gradeItem } from '../api.ts'
 import { masteryProb } from '../engine/mastery.ts'
 import { getPack } from '../db.ts'
 import type { Course, Evidence, Item } from '../types.ts'
+import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 
 type Entry = { conceptId:string; item:Item; rung:number; outcomes:string[]; choice?:number; answer?:string }
@@ -82,6 +83,7 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
     {batch.map((q,i) => {
       const update = (patch:Partial<Entry>) => set(batch.map((x,j)=>i===j?{...x,...patch}:x))
       return <fieldset key={q.conceptId} disabled={busy}><legend>{i+1}. {title(q.conceptId)}</legend>
+        {q.item.figure && <Figure figure={q.item.figure} stems={[q.item.prompt]}/>}
         <MathText text={q.item.prompt}/>
         {q.item.type==='mcq' ? q.item.options?.map((o,j)=><div key={j}><label><input type="radio" name={'exam'+i} checked={q.choice===j} onChange={()=>update({choice:j})}/> <MathText text={o}/></label></div>) : <label>Your answer {q.item.answerUnit}<textarea value={q.answer??''} maxLength={1500} onChange={e=>update({answer:e.target.value})}/></label>}
       </fieldset>

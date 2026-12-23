@@ -1,3 +1,4 @@
+import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ConceptPack, Course, Evidence } from '../types.ts'
@@ -72,6 +73,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     <div className="testout">
       <h2 ref={head} tabIndex={-1}>{m.title}</h2>
       <p className="muted small">Question {i + 1} of {items.length}. No hints here, and the first answer counts.</p>
+      {item.figure && <Figure key={item.id} figure={item.figure} stems={[item.prompt]} />}
       <p><MathText text={item.prompt} /></p>
       {item.type === 'mcq' && (
         <fieldset disabled={!!result}><legend className="sr">Choose one</legend>

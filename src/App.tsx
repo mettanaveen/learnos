@@ -11,8 +11,8 @@ import { compactForPlan } from './engine/compact.ts'
 import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
-  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, dropPack, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  migrateOnce, markTried, putCourse, putPack, putProgress, setCursor, touchCourse,
+  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
+  migrateOnce, markTried, putCourse, putPack, putProgress, replacePack, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
@@ -275,7 +275,7 @@ export default function App() {
         const wanted = fresh.rungs.filter((r) => rungs.includes(r.rung))
         const added = wanted.reduce((n, r) => n + r.items.length, 0)
         await serial(c.id, async () => { // read-merge-write per concept in turn, so two lessons finishing together never overwrite each other
-          const old = (await getPack(c.id)) ?? null
+          const old = reteach ? null : (await getPack(c.id)) ?? null // a rewrite stands alone: it replaces the stored lesson
           let merged: ConceptPack
           if (!old) merged = { ...fresh, rungs: wanted }
           else {
@@ -287,10 +287,11 @@ export default function App() {
             merged = { ...old, rungs: [...by.values()].sort((a, b) => a.rung - b.rung), buildsOn: [...new Set([...(old.buildsOn ?? []), ...(fresh.buildsOn ?? [])])].slice(0, 3), ...(old.assumptions || fresh.assumptions ? { assumptions: old.assumptions ?? fresh.assumptions } : {}), ...(fresh.grounded ? { ...mergeGrounding(old, fresh, wanted.map((r) => r.rung)), grounded: old.grounded ?? fresh.grounded } : {}) }
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
-          await putPack(merged).catch(() => setDbOk(false))
+          const stored: Promise<unknown> = reteach ? replacePack(merged, rungs) : putPack(merged)
+          await stored.catch(() => setDbOk(false))
           setPacks((prev) => ({ ...prev, [c.id]: merged }))
+          if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
         })
-        await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
         setLoadErr((e) => {
           const { [c.id]: _g, ...rest } = e
           return rest
@@ -369,17 +370,22 @@ export default function App() {
   const changeAssumption = (c: Course, cl: Clarification, answer: string) =>
     answerAsks(c, [{ id: cl.askId, ask: cl.ask, why: '', freeText: true, step: cl.step, source: 'model', blocking: false, ...(cl.conceptId ? { conceptId: cl.conceptId } : {}) }], { [cl.askId]: answer }).catch(() => {})
 
-  // One lesson rebuilt in place (used by the card and by Rebuild this course); the old lesson comes back if the rewrite fails.
+  // One lesson rebuilt in place (used by the card and by Rebuild this course). The old lesson stays stored until the new one replaces it, and is shown again if the rewrite fails.
+  const renewing = useRef(new Map<string, Promise<void>>())
   const renewConcept = (course: Course, k: OutlineConcept) => {
     const id = k.id
-    return (async () => rebuildLesson({
+    const running = renewing.current.get(id)
+    if (running) return running // left and opened again meanwhile: one request is enough
+    const run = (async () => rebuildLesson({
       id, evidence, getTeach, putTeach,
       old: packs[id] ?? (await getPack(id)) ?? null,
-      drop: async () => { await dropPack(id); setPacks((m) => { const { [id]: _x, ...rest } = m; return rest }) },
+      drop: async () => { setPacks((m) => { const { [id]: _x, ...rest } = m; return rest }) },
       write: (rungs, reteach) => ensure(course, k, rungs, true, [], undefined, undefined, reteach),
-      restore: async (o) => { await putPack(o).catch(() => {}); setPacks((m) => ({ ...m, [id]: o })) }, // nothing is lost when the rewrite fails
+      restore: async (o) => { setPacks((m) => ({ ...m, [id]: o })) },
       read: () => getPack(id),
-    }))()
+    }))().finally(() => { renewing.current.delete(id) })
+    renewing.current.set(id, run)
+    return run
   }
 
   const navSeq = useRef(0)
@@ -403,10 +409,11 @@ export default function App() {
     commitCourses((cs) => cs.map((c) => (c.id === courseId ? { ...c, lastActiveAt: Date.now(), lastConceptId: conceptId } : c)))
     const stored = packs[conceptId] ?? (await getPack(conceptId))
     if (stored) {
-      setPacks((p) => ({ ...p, [conceptId]: stored }))
-      if (staleLesson(course, concept, stored, await renewFailedAt(conceptId))) { // written before the re-plan: rewrite it now; renewConcept puts the old lesson back if that fails
+      const running = renewing.current.has(conceptId)
+      if (!running) setPacks((p) => ({ ...p, [conceptId]: stored }))
+      if (running || staleLesson(course, concept, stored, await renewFailedAt(conceptId))) { // written before the re-plan: rewrite it now; renewConcept shows the old lesson again if that fails
         setLoadingId(conceptId)
-        try { await renewConcept(course, concept) } catch { if (course.rebuiltAt) void markRenewFailed(conceptId, course.rebuiltAt) /* the old lesson is back on screen; not retried on every open */ } finally { setLoadingId(null) }
+        try { await renewConcept(course, concept) } catch { if (course.rebuiltAt && !running) void markRenewFailed(conceptId, course.rebuiltAt) /* the old lesson is back on screen; not retried on every open */ } finally { setLoadingId(null) }
       }
       return
     }

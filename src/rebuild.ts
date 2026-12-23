@@ -20,8 +20,8 @@ export interface RebuildDeps {
   evidence: Evidence[]
   getTeach: (id: string) => Promise<Teach>
   putTeach: (id: string, t: Teach) => unknown
-  drop: () => Promise<unknown>
-  write: (rungs: number[], reteach: Reteach) => Promise<unknown> // fetches and stores the new lesson
+  drop: () => Promise<unknown> // takes the old lesson off the screen; it stays stored until the new one replaces it
+  write: (rungs: number[], reteach: Reteach) => Promise<unknown> // fetches the new lesson and stores it over the old one
   restore: (p: ConceptPack) => Promise<unknown>
   read: () => Promise<ConceptPack | undefined | null>
 }

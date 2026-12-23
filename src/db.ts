@@ -307,8 +307,13 @@ export const markTried = (conceptId: string, rungs: number[]) => { rememberTried
 export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach((await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
 export const putTeach = (conceptId: string, t: Teach) => db.meta.put({ key: `teach:${conceptId}`, value: t }).catch(() => {})
 export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([db.meta.put({ key: `testout:${conceptId}`, value: true }), db.meta.put({ key: `cleared:${conceptId}`, value: true })]).catch(() => {}) }
-export const dropPack = (conceptId: string) => { forgetTried(conceptId); db.meta.delete(`tried:${conceptId}`).catch(() => {}); return db.packs.delete(conceptId) }
 export const putPack = (pack: ConceptPack) => { note(pack); return db.packs.put({ conceptId: pack.id, courseId: courseIdOf(pack.id), pack, fetchedAt: Date.now() }) }
+// A rewritten lesson takes the place of the old one in one step, so there is a whole lesson at every moment. Only the steps just written count as asked for.
+export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<unknown> => {
+  forgetTried(pack.id)
+  rememberTried(pack.id, rungs)
+  return db.transaction('rw', db.packs, db.meta, async () => { await putPack(pack); await db.meta.put({ key: `tried:${pack.id}`, value: triedOf(pack.id) }) })
+}
 
 export async function getProgress(conceptId: string): Promise<CardState | null> {
   return (await db.progress.get(conceptId))?.state ?? null

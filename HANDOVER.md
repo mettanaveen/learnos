@@ -4,14 +4,14 @@ Each account edits only its own section.
 
 ## Account A
 
-- Updated: 2026-12-23, 18:50 (UTC+1)
-- `main` holds everything, including #60 (shelf matching) and #61 (smaller first load, every screen offline), both reviewed and merged. On a phone, the optional question is one closed line (#56) and only the pane scrolls (#57).
-- Checks: 3138 unit tests and 26 of 26 browser tests pass with a fake AI. If the wanted Chromium is missing, run Playwright with a local config that sets `launchOptions.executablePath`.
-- Offline: the production build was loaded once and the server stopped. The app opened, and the code of every screen loaded from the cache.
-- Not checked: a real AI provider, real phones and tablets
-- #58 is done: every checkbox in Settings has a line of its own.
-- Owner, 23 December, 18:45: all four applications run until 24 December, 21:00 Berlin time, and Account B does most of the building. Details: #53.
-- Next step: Account A reviews and merges, and keeps at least three `account-b` issues ready, each found from a different view. The first is #64 (phone: "Next" leaves the new question above the screen).
+- Updated: 2026-12-23, 22:20 (UTC+1)
+- `main` holds all finished work, last #88 (12 pull requests joined). No pull request is open.
+- Checks on 6d2e855: both type checks, lint without errors, 3246 unit tests, build. The browser tests passed in CI.
+- Not checked: a real AI provider, real phones and tablets, two real devices, Google Drive with a real account
+- Owner, 23 December, 21:50: Account B does about 80% and merges its own work when CI is green. Account A looks in a few times. Nothing new after 20:00 on 24 December, everything written down by 21:00. Details: #53.
+- Order of the open issues: #90, #97, #98 with #89, #91, #99, #95, then #92, #93, #94, and #96 last
+- Waits for the owner: #76 (a sample lesson before a key is needed)
+- Next step: check merges that touch saved data (#89, #90, #98), then the final record on 24 December.
 
 ## Account B
 

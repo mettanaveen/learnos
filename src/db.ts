@@ -6,7 +6,7 @@ import { syncNow } from './clock.ts'
 import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
 import { foldLate, foldNotes } from './notes.ts'
 import { applyEdit, applyLate, changedNow, stampEdit } from './courses.ts'
-import { mergePack, type PackRow } from './packs.ts'
+import { mergePack, sameLesson, type PackRow } from './packs.ts'
 import { mergeProject } from './projects.ts'
 import { dropUnsaved, keepTrying, unsaved } from './saving.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
@@ -355,7 +355,7 @@ export const putPack = (pack: ConceptPack, at = syncNow(), asked?: number[]) => 
     if (next.pack !== pack) note(next.pack)
     if (next === old) return
     await db.packs.put(next)
-    if (asked) await db.meta.put({ key: `tried:${pack.id}`, value: asked })
+    if (asked || (old && !sameLesson(row, old))) await db.meta.put({ key: `tried:${pack.id}`, value: asked ?? pack.rungs.map((r) => r.rung) }) // the steps asked for go with the lesson
   })
 }
 // Never rejects: a lesson the browser refuses is shown and tried again, and getPack gives this one meanwhile.

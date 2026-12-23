@@ -100,12 +100,12 @@ export function applyTombstones(tables: Record<string, Rec[]>, now = syncNow()):
   if (revived.size) tables.tombstones = (tables.tombstones ?? []).filter((t) => !revived.has(`${t.kind}\u0001${t.id}`))
 }
 
-// A lesson that was rewritten on one device: the steps asked for belong to that lesson, not to the older one of the other device.
+// A lesson that was rewritten on one device, or is there on one device only: the steps asked for belong to that lesson, not to what the other device knew of an older one.
 function keepAsked(out: Record<string, Rec[]>, mine: Record<string, Rec[]>, disk: Record<string, Rec[]>) {
-  const theirs = new Map((disk.packs ?? []).map((r) => [r.conceptId, r])), chosen = new Map((out.packs ?? []).map((r) => [r.conceptId, r])), swap = new Map<string, Rec | undefined>()
-  for (const r of mine.packs ?? []) {
-    const other = theirs.get(r.conceptId)
-    if (other && !sameLesson(r, other)) swap.set(`tried:${r.conceptId}`, ((chosen.get(r.conceptId) === other ? disk : mine).meta ?? []).find((m) => m.key === `tried:${r.conceptId}`))
+  const rows = (t: Record<string, Rec[]>) => new Map((t.packs ?? []).map((r) => [r.conceptId, r])), a = rows(mine), b = rows(disk), swap = new Map<string, Rec | undefined>()
+  for (const r of out.packs ?? []) {
+    const x = a.get(r.conceptId), y = b.get(r.conceptId), key = `tried:${r.conceptId}`
+    if (!x || !y || !sameLesson(x, y)) swap.set(key, ((r === x ? mine : disk).meta ?? []).find((m) => m.key === key))
   }
   if (swap.size) out.meta = [...(out.meta ?? []).filter((m) => !swap.has(m.key)), ...[...swap.values()].filter((m) => !!m)] as Rec[]
 }

@@ -61,6 +61,11 @@ it('a rewrite that waited is not lost to a small change of the old lesson', asyn
   await waits(() => replacePack(fresh, [0]), { ...packRow(pack({ matchedAt: NOW + later })), meta: { key: 'tried:c.1', value: [0, 1, 2], updatedAt: NOW } })
   expect(store.packs.get('c.1').pack.rungs[0].explanation).toBe('NEW'); expect(store.meta.get('tried:c.1').value).toEqual([0])
 })
+it('a change of the rewritten lesson, made while the rewrite still waits, does not bring the old steps back', async () => {
+  const fresh = pack({ meta: { at: NOW }, rungs: [{ rung: 0, explanation: 'NEW', items: [] }] })
+  await waits(async () => { await replacePack(fresh, [0]); await savePack({ ...fresh, matchedAt: NOW }) }, { ...packRow(pack(), NOW - 5), meta: { key: 'tried:c.1', value: [0, 1, 2], updatedAt: NOW - 5 } })
+  expect(store.packs.get('c.1').pack.rungs[0].explanation).toBe('NEW'); expect(store.meta.get('tried:c.1').value).toEqual([0])
+})
 it('tried: the longer list of another tab keeps its steps', async () => {
   await waits(() => markTried('c.1', [1, 2]), { meta: { key: 'tried:c.1', value: [0, 5, 6], updatedAt: NOW + later } })
   expect(store.meta.get('tried:c.1').value).toEqual([0, 1, 2, 5, 6])

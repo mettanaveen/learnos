@@ -66,7 +66,7 @@ function combine(win: CardState, lose: CardState): CardState {
   const n = mergeText({ t: noteOf(win.note), v: win.noteV, parts: win.noteParts }, { t: noteOf(lose.note), v: lose.noteV, parts: lose.noteParts })
   const i = mergeInk(inkOf(win.ink), win.inkV, inkOf(lose.ink), lose.inkV)
   const { noteParts: _old, ...out } = win
-  return { ...out, ...(blank(n.t) && win.note === undefined ? {} : { note: n.t }), ...(Object.keys(n.v).length ? { noteV: n.v } : {}), ...(n.parts ? { noteParts: n.parts } : {}), ...(blank(i.value) && win.ink === undefined ? {} : { ink: i.value }), ...(Object.keys(i.v).length ? { inkV: i.v } : {}) }
+  return { ...out, ...(win.note === undefined && lose.note === undefined ? {} : { note: n.t }), ...(Object.keys(n.v).length ? { noteV: n.v } : {}), ...(n.parts ? { noteParts: n.parts } : {}), ...(win.ink === undefined && lose.ink === undefined ? {} : { ink: i.value }), ...(Object.keys(i.v).length ? { inkV: i.v } : {}) }
 }
 
 // This window saves a lesson that another window of this browser may have saved since: the place is this window's, notes and drawings follow their versions.

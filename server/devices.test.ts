@@ -19,7 +19,7 @@ const tidy = (v: any): any => (Array.isArray(v) ? v.map(tidy) : v && typeof v ==
 
 export interface Step { what: string; tab: number; n: number } // n: the seed of the choices inside this step, so leaving steps out changes no other step
 const WHAT: [string, number][] = [['note', 14], ['draw', 6], ['place', 5], ['answer', 8], ['topic', 5], ['course', 5], ['ask', 3], ['plan', 1], ['lesson', 8], ['steps', 7], ['more', 9], ['match', 4], ['rewrite', 3], ['explain', 3], ['project', 14], ['aim', 2], ['exam', 3], ['ideas', 1], ['report', 2],
-  ['delete course', 1], ['delete project', 1], ['backup', 2], ['restore', 1], ['full', 5], ['room', 8], ['offline', 4], ['online', 7], ['save', 12], ['sync', 12], ['save and type', 4], ['close', 5]]
+  ['delete course', 1], ['delete project', 1], ['backup', 2], ['restore', 1], ['full', 5], ['room', 8], ['retry', 8], ['offline', 4], ['online', 7], ['save', 12], ['sync', 12], ['save and type', 4], ['close', 5]]
 export function stepsFor(seed: number, count: number): Step[] {
   const r = random(seed), bag = WHAT.flatMap(([w, n]) => Array<string>(n).fill(w))
   return Array.from({ length: count }, () => ({ what: bag[Math.floor(r() * bag.length)], tab: Math.floor(r() * 3), n: Math.floor(r() * 2 ** 31) }))
@@ -94,7 +94,8 @@ class World {
     const now = Date.now()
     use(tab)
     seen.courses ??= await app.listCourses()
-    const course = seen.courses.length ? pick(seen.courses as Rec[]) : undefined, concept = course && pick(course.concepts as Rec[])
+    const often = (a: Rec[], id: string) => (r() < 0.6 ? a.find((x) => x.id === id) : undefined) ?? pick(a) // often the same place, so the tabs meet there
+    const course = seen.courses.length ? often(seen.courses, 'c1') : undefined, concept = course && often(course.concepts, `${course.id}.k1`)
     const save = async (c: Rec, from: Rec) => {
       let stored: Rec | undefined
       seen.courses = seen.courses.map((x: Rec) => (x.id === c.id ? c : x))
@@ -228,11 +229,12 @@ class World {
         const after = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
         this.remove(this.wordsIn(before).filter((w) => !after.includes(w)))
         for (const k of this.last.keys()) this.last.set(k, undefined)
-        this.questions.clear()
+        this.questions.clear(); this.restored = true
         return this.reload(s.tab)
       }
       case 'full': tab.browser.full = true; return
-      case 'room': tab.browser.full = false; for (const t of [...tab.browser.tabs]) { use(t); await t.saving.retryNow() } return
+      case 'room': tab.browser.full = false; return // what waits is tried again up to a minute later: meanwhile another tab can save
+      case 'retry': await tab.saving.retryNow(); return
       case 'offline': tab.browser.online = false; return
       case 'online': tab.browser.online = true; return
       case 'save and type': case 'save': case 'sync':
@@ -246,6 +248,7 @@ class World {
     void db
   }
   deleted = new Set<string>()
+  restored = false
 
   // Everyone has room and network again, and every device syncs until nothing changes any more.
   async finish(): Promise<string | undefined> {
@@ -295,7 +298,7 @@ class World {
       if (got !== want) return `an older choice came back: ${k} is ${got}, not ${want}`
     }
     for (const [q, at] of this.questions) {
-      if (this.deleted.has(at.id.split('.')[0])) continue
+      if (this.deleted.has(at.id.split('.')[0]) || (this.restored && [...this.asked.keys()].filter((k) => k.startsWith(`${at.id} `)).length > 1)) continue // a rewrite takes them away, and a backup can bring the older lesson back
       const pack = tables.packs.find((p: Rec) => p.conceptId === at.id)?.pack
       const step = pack?.meta.at === at.lesson && pack.rungs.find((x: Rec) => x.explanation === at.step)
       if (step && step.items.filter((i: Rec) => i.id === q).length !== 1) return `a question of this lesson is lost or doubled: ${q}`

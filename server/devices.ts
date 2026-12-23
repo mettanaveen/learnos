@@ -95,7 +95,7 @@ export async function openTab(browser: Browser, session: Rec = storage()): Promi
   browser.tabs.push(tab)
   // as App does: first the copy on the computer, then what is here
   for (let n = 0; n < 4; n++) { if (!(await tab.disk.restoreFromDisk()) && !(await tab.disk.syncOnStart())) { if (!tab.reload) break } return reopen(tab) }
-  await tab.app.engineReady()
+  await tab.app.migrateOnce().catch(() => {}); await tab.app.engineReady()
   return tab
 }
 export const closeTab = (tab: Tab) => { use(tab); tab.saving.dropUnsaved(() => true); tab.heard = undefined; const i = tab.browser.tabs.indexOf(tab); if (i >= 0) tab.browser.tabs.splice(i, 1) }

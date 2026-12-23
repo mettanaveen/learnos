@@ -3,7 +3,8 @@ import InstallApp from './InstallApp.tsx'
 import { chooseBackupFolder, backupFolderName, saveFolderBackup, forgetBackupFolder, folderSupported } from '../backupFolder.ts'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import * as drive from '../drive.ts'
-import { HOSTED, apiHeaders, hostedKeys, loadRoutePrefs, loadTokenPrefs, saveRoutePrefs, saveTokenPrefs } from '../keys.ts'
+import { HOSTED, loadRoutePrefs, loadTokenPrefs, saveRoutePrefs, saveTokenPrefs } from '../keys.ts'
+import { callKeys as call, PRESETS, STEPS, TAIL, testProvider, type Keys, type Prov } from '../keysetup.ts'
 import CallLog from './CallLog.tsx'
 import { GuestSettings } from './Network.tsx'
 import { getStatus, type TokenView } from '../api.ts'
@@ -14,41 +15,12 @@ import { Protect } from './Protect.tsx'
 import DiskNotice from './DiskNotice.tsx'
 import { getTiers, setBilling, DATA_USE, SOURCE_TEXT, type TierRow } from '../tierapi.ts'
 
-interface Keys { groq?: { key: string; model: string; strong?: string } | null; gemini: string[]; geminiStrong?: string; openrouter: { key: string; model: string; strong?: string } | null; nvidia: { key: string; model: string; strong?: string } | null; custom?: { key: string; base?: string; host?: string; model: string; strong?: string } | null; search?: { provider: string; key: string } | null }
-type Prov = 'gemini' | 'openrouter' | 'nvidia' | 'groq' | 'custom'
-// Base addresses and key pages come from each vendor's own docs.
-const PRESETS = [
-  { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', keys: 'https://platform.openai.com/api-keys' },
-  { id: 'moonshot', name: 'Moonshot / Kimi', base: 'https://api.moonshot.ai/v1', keys: 'https://platform.kimi.ai/console/api-keys' },
-  { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com', keys: 'https://platform.deepseek.com/api_keys' },
-  { id: 'groq', name: 'Groq', base: 'https://api.groq.com/openai/v1', keys: 'https://console.groq.com/keys' },
-  { id: 'together', name: 'Together AI', base: 'https://api.together.ai/v1', keys: 'https://api.together.ai/settings/projects/~current/api-keys' },
-  { id: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', keys: 'https://console.mistral.ai' },
-  { id: 'xai', name: 'xAI', base: 'https://api.x.ai/v1', keys: 'https://console.x.ai/team/default/api-keys' },
-  { id: 'anthropic', name: 'Anthropic (its OpenAI-compatible address)', base: 'https://api.anthropic.com/v1', keys: 'https://platform.claude.com/keys/api-keys' },
-  { id: 'other', name: 'Other…', base: '', keys: '' },
-]
-const TAIL = ['Paste it above and press Add key. Never share this key or paste it into chat.', "Check the provider's page, steps can change. Provider terms may require you to be 18 or older.", 'If the key is paid, set a spending cap or budget alert in the provider account so a mistake cannot cost you much.']
-const STEPS: Record<string, string[]> = {
-  groq: ['Open console.groq.com/keys and sign in.', 'Create an API key and copy it.', 'Use Automatic models, or enter a model ID from console.groq.com/docs/models.'],
-  gemini: ['Open aistudio.google.com in your browser.', 'Sign in with your Google account.', 'Press "Get API key".', 'Press "Create API key" and pick a project if asked.', 'Press the copy button next to the new key.'],
-  openrouter: ['Open openrouter.ai in your browser.', 'Press Sign up and make an account.', 'Open the Keys page from your account menu.', 'Press "Create key" and give it any name.', 'Copy the key. Models whose names end in ":free" cost nothing.'],
-  nvidia: ['Open build.nvidia.com in your browser.', 'Sign in or make a free account.', 'Pick any model from the list.', 'Press "Get API key".', 'Copy the key. It starts with "nvapi-".'],
-}
 // Key pages checked against each service's own docs (Brave's dashboard domain is the one its docs are served from).
 const SEARCH_SVC: Record<string, { name: string; page: string; note: string }> = {
   tavily: { name: 'Tavily', page: 'https://app.tavily.com', note: 'The free plan includes monthly credits and needs no card.' },
   brave: { name: 'Brave Search', page: 'https://api-dashboard.search.brave.com/app/keys', note: 'Pick a plan first, then create the key on the API Keys page.' },
   exa: { name: 'Exa', page: 'https://dashboard.exa.ai/api-keys', note: 'New accounts get some free credits.' },
 }
-async function call(body: unknown): Promise<Keys> {
-  if (HOSTED) return hostedKeys(body)
-  const r = await fetch('/api/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(j.error ?? 'Could not save.')
-  return j
-}
-
 // Name, keys (free or paid, several allowed), demo mode and erase, all in one place. Keys live in a file on this computer, never in the browser.
 export default function Settings({ open, onClose, demo, onDemo, name, onName, aiLine, onKeysChanged }: { open: boolean; onClose: () => void; demo: boolean; onDemo: (v: boolean) => void; name: string; onName: (v: string) => void; aiLine: string; onKeysChanged: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -107,7 +79,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
   const testKey = async (p: string) => {
     setTests((t) => ({ ...t, [p]: 'Testing…' }))
     try {
-      const j = await (HOSTED ? fetch('/api/keytest', { method: 'POST', headers: { 'content-type': 'application/json', ...apiHeaders() }, body: JSON.stringify({ provider: p }) }) : fetch('/api/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'test', provider: p }) })).then((r) => r.json())
+      const j = await testProvider(p)
       setTests((t) => ({ ...t, [p]: j.ok ? `Works (${(j.ms / 1000).toFixed(1)} s)` : j.error ?? 'The key did not work.' }))
     } catch { setTests((t) => ({ ...t, [p]: 'Could not reach the app server.' })) }
   }
@@ -243,7 +215,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           </>
         )}
         {prov === 'openrouter' && !auto && <input aria-label="Questions and checks model" placeholder="vendor/model-name, another/model-name" value={model} onChange={(e) => setModel(e.target.value)} />}
-        {prov === 'groq' && !auto && <input aria-label="Questions and checks model (optional)" placeholder="openai/gpt-oss-20b" value={model} onChange={(e) => setModel(e.target.value)} />}
+        {prov === 'groq' && !auto && <><input aria-label="Questions and checks model (optional)" placeholder="openai/gpt-oss-20b" value={model} onChange={(e) => setModel(e.target.value)} /><p className="muted small">Model IDs are listed at console.groq.com/docs/models.</p></>}
         {prov === 'nvidia' && !auto && <input aria-label="Questions and checks model (optional)" placeholder="nvidia/nemotron-3-ultra-550b-a55b (default)" value={model} onChange={(e) => setModel(e.target.value)} />}
         {prov === 'custom' && (
           <>

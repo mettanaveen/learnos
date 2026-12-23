@@ -3,7 +3,7 @@ import { fieldOf } from './types.ts'
 import { buildStages } from './engine/stages.ts'
 import type { Ask, CardState, Clarification, ConceptPack, Course, Evidence, Outline, OutlineConcept, Depth } from './types.ts'
 import { loadProfile } from './profile.ts'
-import { ApiError, OPEN_CONCEPT_EVENT, getConcept, getStatus, saveKey, extendOutline, readUrl, type Status } from './api.ts'
+import { OPEN_CONCEPT_EVENT, getConcept, getStatus, extendOutline, readUrl, type Status } from './api.ts'
 import { NO_SOURCE_ASK_ID } from './engine/nosourceAsk.ts'
 import { takePickedFile, LINK_PREFIX, FILE_PREFIX } from './components/AskPanel.tsx'
 import { compactForPlan } from './engine/compact.ts'
@@ -35,11 +35,11 @@ import Contents from './components/Contents.tsx'
 import { OnlineBadge, ServerBanner, UpdateNotice } from './components/NetStatus.tsx'
 import Dock from './components/Dock.tsx'
 import type { Recent } from './components/Dock.tsx'
+const Setup = lazy(() => import('./components/Setup.tsx'))
 const Settings = lazy(() => import('./components/Settings.tsx'))
 import ArchiveDialog from './components/ArchiveDialog.tsx'
 import Legal, { AgeGate } from './components/Legal.tsx'
 const FieldView = lazy(() => import('./components/FieldView.tsx'))
-import { HOSTED, apiHeaders } from './keys.ts'
 import { setCrashView } from './crash.ts'
 import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
@@ -668,7 +668,7 @@ export default function App() {
       <DiskNotice />
       <GuestBar />
       {!dbOk && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
-      {!status.configured && <Setup onDone={refreshStatus} />}
+      {!status.configured && <Suspense fallback={null}><Setup onDone={refreshStatus} /></Suspense>}
 
       {status.configured && view.name === 'home' && (
         <Home
@@ -808,82 +808,6 @@ export default function App() {
         aiLine={status.configured ? `AI: ${status.provider}${status.models && status.models.length > 1 ? `, ${status.models.length} models with fallback` : status.model ? `, ${status.model}` : ''}.` : 'No key yet.'} /></Suspense>}
       <ArchiveDialog open={archiveOpen} onClose={() => setArchiveOpen(false)} archived={archived} onRestore={restore} onDelete={removeForever} />
       <QuickSwitch courses={courses} open={searchOpen} onClose={() => setSearchOpen(false)} onCourse={(id) => go({ name: 'course', courseId: id })} onConcept={(cid, kid) => { openConcept(cid, kid) }} />
-    </div>
-  )
-}
-
-function Setup({ onDone }: { onDone: () => void }) {
-  const [key, setKey] = useState('')
-  const [prov, setProv] = useState<'gemini' | 'openrouter'>('gemini')
-  const [model, setModel] = useState('')
-  const [err, setErr] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [test, setTest] = useState('')
-  const runTest = async () => {
-    setTest('Testing…')
-    try {
-      const j = await (HOSTED ? fetch('/api/keytest', { method: 'POST', headers: { 'content-type': 'application/json', ...apiHeaders() }, body: JSON.stringify({ provider: prov }) }) : fetch('/api/keys', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'test', provider: prov }) })).then((r) => r.json())
-      setTest(j.ok ? `The key works (${(j.ms / 1000).toFixed(1)} s).` : j.error ?? 'The key did not work.')
-    } catch { setTest('Could not reach the app server.') }
-  }
-  if (saved) return (
-    <div className="panel narrow">
-      <h1 className="h2">Key saved</h1>
-      <p>{HOSTED ? 'It stays in this browser.' : 'It is saved in a file on this computer.'} Check that it works before you start.</p>
-      <div className="stack">
-        <button onClick={runTest}>Test this key</button>
-        {test && <p role="status">{test}</p>}
-        <button className="primary" onClick={onDone}>Start learning</button>
-      </div>
-      <p className="muted small">More providers and a web search key can be added later in Settings.</p>
-    </div>
-  )
-  return (
-    <div className="panel narrow">
-      <h1 className="h2">One quick setup</h1>
-      <p>Lessons are written live by an AI model for whatever you type, so the app needs a model key. {HOSTED ? 'It stays in this browser and is sent only with your own requests.' : 'It is saved only in a local file on this computer and never sent to the browser.'}</p>
-      <ol className="howto">
-        <li>Get a free key at aistudio.google.com/apikey (Google Gemini), or an OpenRouter key.</li>
-        <li>Paste it here.</li>
-      </ol>
-      <div className="stack">
-        <label className="lbl" htmlFor="prov">Provider</label>
-        <select id="prov" value={prov} onChange={(e) => setProv(e.target.value as 'gemini' | 'openrouter')}>
-          <option value="gemini">Google Gemini</option>
-          <option value="openrouter">OpenRouter</option>
-        </select>
-        {prov === 'openrouter' && (
-          <>
-            <label className="lbl" htmlFor="mod">Model name</label>
-            <input id="mod" placeholder="vendor/model-name" value={model} onChange={(e) => setModel(e.target.value)} />
-          </>
-        )}
-        <label className="lbl" htmlFor="key">API key</label>
-        <input id="key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-        <button
-          className="primary"
-          disabled={busy || key.length < 15 || (prov === 'openrouter' && model.length < 3)}
-          onClick={async () => {
-            setBusy(true)
-            setErr('')
-            try {
-              await saveKey(key.trim(), prov, model.trim())
-              setKey('')
-              setSaved(true)
-              void runTest()
-            } catch (e: any) {
-              setErr(e instanceof ApiError ? e.message : String(e))
-            } finally {
-              setBusy(false)
-            }
-          }}
-        >
-          Save key
-        </button>
-      </div>
-      {err && <p className="err" role="alert">{err}</p>}
-      <p className="muted small">Free tiers may use prompts to improve the provider’s products. For testing, type topics, not personal details.</p>
     </div>
   )
 }

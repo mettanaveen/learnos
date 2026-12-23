@@ -74,7 +74,7 @@ export const DEVLOG: LogEntry[] = [
       'Inside a course: a contents tree on the left with the state of every concept, divider tabs Map / Lessons / Projects, and a Book button. Lessons keep hints, results, sources and notes in a margin beside the question.',
       'Ctrl or Cmd + K jumps to any course or concept. Focus mode gives one calm reading column.',
       'An independent Opus review found 18 issues across the desk and shelf work (hidden drawer reachable by Tab, focus rings on black, tab ARIA, contents state on phones, lost tab on return, shelf rename merging). All were fixed.',
-      'Known gap: the planner is not told which shelves already exist, so near-duplicate field names (Robotics, Robotics Engineering) can still split a shelf. Exact matches ignoring case are merged.',
+      'A new course goes on an existing shelf when the names mean the same field (Robotics, Robotics Engineering). When that is not sure, it gets its own shelf. Existing courses never move.',
     ],
   },
   {

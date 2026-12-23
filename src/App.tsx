@@ -11,12 +11,12 @@ import { compactForPlan } from './engine/compact.ts'
 import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
-  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, dropPack, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  migrateOnce, markTried, putCourse, putPack, putProgress, setCursor, touchCourse,
+  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
+  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
-import { setWriting, wasTried } from './engine/complete.ts'
+import { isSettled, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
 import { stickList } from './engine/stick.ts'
@@ -58,11 +58,12 @@ import { answersOf, mergeClarifications, toClarifications } from './engine/sylla
 import { stripMath } from './engine/latex.ts'
 import { buildTaught } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
+import { onWaiting, retryNow } from './saving.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
 
-type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
+type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { courseId: string; conceptId: string } } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
 const loading = <p className="muted" role="status">Loading…</p>
 
@@ -79,16 +80,24 @@ export default function App() {
   const [cursorState, setCursorState] = useState<CardState | null>(null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<Record<string, string>>({})
+  const [stepsErr, setStepsErr] = useState<Record<string, string>>({}) // the next steps of a topic: '' while they are written, else why they could not be
   const [showLog, setShowLog] = useState(location.hash === '#/log')
   const [showLegal, setShowLegal] = useState(location.hash === '#/privacy')
   const [showShared, setShowShared] = useState(location.hash === '#/shared')
   const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
   const [dbOk, setDbOk] = useState(true)
+  const [unsavedText, setUnsavedText] = useState(false) // a note, draft or drawing waits for another try
+  useEffect(() => onWaiting(setUnsavedText), [])
   const [lost, setLost] = useState(() => pageNotFound(location.pathname, location.hash))
   const coursesRef = useRef<Course[]>([])
   coursesRef.current = courses
   // The one way to change the course list: the ref moves first, so a following read in the same tick sees it.
   const commitCourses = (next: Course[] | ((cs: Course[]) => Course[])) => { coursesRef.current = typeof next === 'function' ? next(coursesRef.current) : next; setCourses(coursesRef.current) }
+  // Shows and stores a changed course. `base` is the one it was made from: only the difference is written, and what another tab added meanwhile then shows here too.
+  const saveCourse = async (next: Course, base: Course) => {
+    commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x)))
+    await storeCourse(next, base, (got) => commitCourses((cs) => cs.map((x) => (x === next ? got : x)))) // changed again meanwhile: that write brings it
+  }
   const paneRef = useRef<HTMLElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
@@ -213,12 +222,12 @@ export default function App() {
     const l = latest.current
     if (l) {
       latest.current = null
-      putProgress(l.id, l.s).then((rec) => notePatch({ progress: rec })).catch(() => {})
+      void saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
       notePatch({ progress: { conceptId: l.id, courseId: courseIdOf(l.id), state: l.s, updatedAt: syncNow() } as { conceptId: string } })
     }
   }, [])
   useEffect(() => {
-    const f = () => flush()
+    const f = () => { void retryNow(); flush() }
     window.addEventListener('pagehide', f)
     document.addEventListener('visibilitychange', f)
     return () => {
@@ -244,9 +253,9 @@ export default function App() {
   const ensure = useCallback(
     async (course: Course, c: OutlineConcept, rungs: number[], force = false, asked: string[] = [], itemCount?: number, weak?: Weak, reteach?: Reteach): Promise<number> => {
       const key = `${c.id}:${rungs.join(',')}`
+      if (rungs.includes(0)) setLoadErr(({ [c.id]: _old, ...rest }) => rest) // working on it again: the old error goes at once
       if (!force && inflight.current.has(key)) return 0
       inflight.current.add(key)
-      setWriting(c.id, rungs, true)
       try {
         const idx = course.concepts.findIndex((x) => x.id === c.id)
         // More questions: send what the learner read on this rung, so new items are checked against it (no answers inside).
@@ -263,13 +272,13 @@ export default function App() {
           const cur = coursesRef.current.find((x) => x.id === course.id)
           const known = new Set([...(cur?.pendingAsks ?? []).map((a) => a.id + (a.conceptId ?? '')), ...(cur?.clarifications ?? []).map((x) => x.askId + (x.conceptId ?? ''))])
           const add = fresh.asks.filter((a) => !known.has(a.id + (a.conceptId ?? '')))
-          if (cur && add.length) { const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), ...add].slice(0, 9) }; commitCourses((cs) => cs.map((x) => (x.id === nx.id ? nx : x))); await putCourse(nx).catch(() => {}) }
+          if (cur && add.length) { const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), ...add].slice(0, 9) }; await saveCourse(nx, cur) }
         }
         delete fresh.asks
         const wanted = fresh.rungs.filter((r) => rungs.includes(r.rung))
         const added = wanted.reduce((n, r) => n + r.items.length, 0)
         await serial(c.id, async () => { // read-merge-write per concept in turn, so two lessons finishing together never overwrite each other
-          const old = (await getPack(c.id)) ?? null
+          const old = reteach ? null : (await getPack(c.id)) ?? null // a rewrite stands alone: it replaces the stored lesson
           let merged: ConceptPack
           if (!old) merged = { ...fresh, rungs: wanted }
           else {
@@ -281,20 +290,16 @@ export default function App() {
             merged = { ...old, rungs: [...by.values()].sort((a, b) => a.rung - b.rung), buildsOn: [...new Set([...(old.buildsOn ?? []), ...(fresh.buildsOn ?? [])])].slice(0, 3), ...(old.assumptions || fresh.assumptions ? { assumptions: old.assumptions ?? fresh.assumptions } : {}), ...(fresh.grounded ? { ...mergeGrounding(old, fresh, wanted.map((r) => r.rung)), grounded: old.grounded ?? fresh.grounded } : {}) }
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
-          await putPack(merged).catch(() => setDbOk(false))
-          setPacks((prev) => ({ ...prev, [c.id]: merged }))
-        })
-        await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
-        setLoadErr((e) => {
-          const { [c.id]: _g, ...rest } = e
-          return rest
+          await (reteach ? replacePack(merged, rungs) : savePack(merged))
+          if (!force && wanted.length) await countSteps(c.id)
+          if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
+          setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
         })
         return added
       } catch (e: any) {
         if (rungs.includes(0) && !force) setLoadErr((prev) => ({ ...prev, [c.id]: e.message }))
         throw e
       } finally {
-        setWriting(c.id, rungs, false)
         inflight.current.delete(key)
       }
     },
@@ -308,12 +313,12 @@ export default function App() {
       if (!old) return
       const merged: Pack = { ...old, ...(got ? { cites: got.cites, sources: got.sources } : {}), matchedAt: Date.now() }
       if (merged.grounded) merged.grounded = groundedOf(merged)
-      await putPack(merged).catch(() => setDbOk(false))
+      await savePack(merged)
       setPacks((prev) => ({ ...prev, [conceptId]: merged }))
       const cur = coursesRef.current.find((x) => x.id === course.id)
       if (cur && wantsBookAsk(merged) && ![...(cur.pendingAsks ?? []), ...(cur.clarifications ?? []).map((x) => ({ id: x.askId }))].some((a) => a.id === BOOK_ASK_ID)) {
         const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), bookAsk(conceptId)].slice(0, 9) }
-        commitCourses((cs) => cs.map((x) => (x.id === nx.id ? nx : x))); await putCourse(nx).catch(() => {})
+        await saveCourse(nx, cur)
       }
     })
   }, [])
@@ -324,7 +329,8 @@ export default function App() {
     const cl = toClarifications(asks, answers)
     let next: Course = { ...c, clarifications: mergeClarifications(c.clarifications, cl), pendingAsks: (c.pendingAsks ?? []).filter((a) => !asks.some((x) => x.id === a.id && (x.conceptId ?? '') === (a.conceptId ?? ''))) }
     if (!next.pendingAsks?.length) delete next.pendingAsks
-    const put = async (n: Course) => { commitCourses((cs) => cs.map((x) => (x.id === n.id ? n : x))); await putCourse(n).catch(() => setDbOk(false)) }
+    let base = c
+    const put = async (n: Course) => { const from = base; base = n; await saveCourse(n, from) }
     // "I will paste a link" / "I will upload a file": the source is added to the course first (an error leaves the question open); "Continue without" rebuilds nothing.
     const ns = answers[NO_SOURCE_ASK_ID] ?? ''
     let gotSource = false
@@ -362,17 +368,22 @@ export default function App() {
   const changeAssumption = (c: Course, cl: Clarification, answer: string) =>
     answerAsks(c, [{ id: cl.askId, ask: cl.ask, why: '', freeText: true, step: cl.step, source: 'model', blocking: false, ...(cl.conceptId ? { conceptId: cl.conceptId } : {}) }], { [cl.askId]: answer }).catch(() => {})
 
-  // One lesson rebuilt in place (used by the card and by Rebuild this course); the old lesson comes back if the rewrite fails.
+  // One lesson rebuilt in place (used by the card and by Rebuild this course). The old lesson stays stored until the new one replaces it, and is shown again if the rewrite fails.
+  const renewing = useRef(new Map<string, Promise<void>>())
   const renewConcept = (course: Course, k: OutlineConcept) => {
     const id = k.id
-    return (async () => rebuildLesson({
+    const running = renewing.current.get(id)
+    if (running) return running // left and opened again meanwhile: one request is enough
+    const run = (async () => rebuildLesson({
       id, evidence, getTeach, putTeach,
       old: packs[id] ?? (await getPack(id)) ?? null,
-      drop: async () => { await dropPack(id); setPacks((m) => { const { [id]: _x, ...rest } = m; return rest }) },
+      drop: async () => { setPacks((m) => { const { [id]: _x, ...rest } = m; return rest }) },
       write: (rungs, reteach) => ensure(course, k, rungs, true, [], undefined, undefined, reteach),
-      restore: async (o) => { await putPack(o).catch(() => {}); setPacks((m) => ({ ...m, [id]: o })) }, // nothing is lost when the rewrite fails
+      restore: async (o) => { setPacks((m) => ({ ...m, [id]: o })) },
       read: () => getPack(id),
-    }))()
+    }))().finally(() => { renewing.current.delete(id) })
+    renewing.current.set(id, run)
+    return run
   }
 
   const navSeq = useRef(0)
@@ -396,10 +407,11 @@ export default function App() {
     commitCourses((cs) => cs.map((c) => (c.id === courseId ? { ...c, lastActiveAt: Date.now(), lastConceptId: conceptId } : c)))
     const stored = packs[conceptId] ?? (await getPack(conceptId))
     if (stored) {
-      setPacks((p) => ({ ...p, [conceptId]: stored }))
-      if (staleLesson(course, concept, stored, await renewFailedAt(conceptId))) { // written before the re-plan: rewrite it now; renewConcept puts the old lesson back if that fails
+      const running = renewing.current.has(conceptId)
+      if (!running) setPacks((p) => ({ ...p, [conceptId]: stored }))
+      if (running || staleLesson(course, concept, stored, await renewFailedAt(conceptId))) { // written before the re-plan: rewrite it now; renewConcept shows the old lesson again if that fails
         setLoadingId(conceptId)
-        try { await renewConcept(course, concept) } catch { if (course.rebuiltAt) void markRenewFailed(conceptId, course.rebuiltAt) /* the old lesson is back on screen; not retried on every open */ } finally { setLoadingId(null) }
+        try { await renewConcept(course, concept) } catch { if (course.rebuiltAt && !running) void markRenewFailed(conceptId, course.rebuiltAt) /* the old lesson is back on screen; not retried on every open */ } finally { setLoadingId(null) }
       }
       return
     }
@@ -438,6 +450,20 @@ export default function App() {
     return () => clearTimeout(t)
   }, [near, ready])
 
+  // The next steps to write, two at a time: up to the stage ceiling, not written yet and not left out by the writer.
+  const stepsToWrite = (course: Course, pack: ConceptPack) => {
+    const have = new Set(pack.rungs.map((r) => r.rung))
+    return Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(pack.id, r)).slice(0, 2)
+  }
+  const writeSteps = (course: Course, c: OutlineConcept, want: number[]) => {
+    if (inflight.current.has(`${c.id}:${want.join(',')}`)) return
+    const show = (text?: string) => setStepsErr(({ [c.id]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [c.id]: text }))
+    show('')
+    ensure(course, c, want).then(() => { if (![...inflight.current].some((k) => k.startsWith(`${c.id}:`))) show() }, (e) => { // the pair after it may be under way
+      want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1))
+      show(e.message)
+    })
+  }
   // Background: deeper levels up to the stage ceiling, then the next concept's first level.
   useEffect(() => {
     if (view.name !== 'card') return
@@ -447,9 +473,9 @@ export default function App() {
     const c = course.concepts.find((x) => x.id === view.conceptId)
     if (!c) return
     if (unmetPrereqs(evidence, course, c.id, demo ? DEMO_CONFIG : DEFAULT_CONFIG).length > 0) return // no paid writing for a concept that cannot be opened
-    const have = new Set(pack.rungs.map((r) => r.rung))
-    const want = Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(c.id, r) && (retries.current.get(`${c.id}:${r}`) ?? 0) < 2).slice(0, 2)
-    if (want.length) ensure(course, c, want).catch(() => want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1)))
+    const want = stepsToWrite(course, pack)
+    if (want.length && !isSettled(c.id)) void countSteps(c.id)
+    if (want.length && want.every((r) => (retries.current.get(`${c.id}:${r}`) ?? 0) < 2)) writeSteps(course, c, want) // no later step while an earlier one is missing
     const i = course.concepts.findIndex((x) => x.id === view.conceptId)
     const nx = course.concepts[i + 1]
     if (nx && !attempted.current.has(`${nx.id}:0`) && unmetPrereqs(evidence, course, nx.id, demo ? DEMO_CONFIG : DEFAULT_CONFIG).length === 0) {
@@ -493,9 +519,7 @@ export default function App() {
     const day = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
     const fresh: OutlineConcept[] = titles.filter((t, i) => !sameTitle(course, t) && titles.findIndex((u) => sameKey(u) === sameKey(t)) === i).slice(0, 60).map((t, i) => ({ id: `${course.id}.t${stamp}${i}`, title: t.slice(0, 120), oneLine: 'Added by you', prereqs: ((prev) => (prev ? [prev] : []))(i ? `${course.id}.t${stamp}${i - 1}` : course.concepts[course.concepts.length - 1]?.id) }))
     const updated: Course = { ...course, concepts: [...course.concepts, ...fresh], addedFromClass: { ...course.addedFromClass, ...Object.fromEntries(fresh.map((c) => [c.id, day])) }, lastActiveAt: Date.now() }
-    coursesRef.current = coursesRef.current.map((c) => (c.id === course.id ? updated : c))
-    commitCourses(coursesRef.current)
-    await putCourse(updated).catch(() => setDbOk(false))
+    await saveCourse(updated, course)
   }
   const sameKey = (t: string) => normTitle(t) || t.trim().toLowerCase() // plural-insensitive: "Derivative" is "Derivatives"
   const sameTitle = (course: Course, title: string) => course.concepts.find((k) => sameKey(k.title) === sameKey(title))
@@ -511,9 +535,7 @@ export default function App() {
       addedFromClass: { ...course.addedFromClass, [id]: new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) },
       lastActiveAt: Date.now(),
     }
-    coursesRef.current = coursesRef.current.map((c) => (c.id === course.id ? updated : c)) // visible to the next add before the next render
-    commitCourses(coursesRef.current)
-    await putCourse(updated).catch(() => setDbOk(false))
+    await saveCourse(updated, course) // in the ref at once: visible to the next add before the next render
     // open it straight away: the first level is generated while the learner reads the heading
     setInitial((m) => ({ ...m, [id]: null }))
     setView({ name: 'card', courseId: course.id, conceptId: id })
@@ -532,9 +554,7 @@ export default function App() {
     const more = await extendOutline(c0, depth)
     const c = coursesRef.current.find((x) => x.id === c0.id) ?? c0 // the latest copy: a compare may have added topics meanwhile
     const next: Course = { ...c, concepts: ((all: OutlineConcept[]) => { more.forEach((m) => { const ok = m.prereqs.filter((p) => all.some((k) => k.id === p)); all.push({ ...m, prereqs: ok.length || !all.length ? ok : [all[all.length - 1].id] }) }); return all })([...c.concepts]), plannedDepth: depth }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
     return more.length
   }
   // Only from Rebuild this course: saved plans are never changed on load.
@@ -544,9 +564,7 @@ export default function App() {
     const stages = buildStages(concepts) // Rebuild course is the only place stages are stored
     if (JSON.stringify(concepts) === JSON.stringify(c.concepts) && JSON.stringify(stages) === JSON.stringify(c.stages)) return
     const next: Course = { ...c, concepts, stages }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const addMissing = async (c0: Course, picks: Missing[]) => {
     const c = coursesRef.current.find((x) => x.id === c0.id) ?? c0
@@ -562,26 +580,20 @@ export default function App() {
       concepts.splice(pos, 0, { id, title: m.title, oneLine: m.oneLine || 'Added from another course', ...(m.term ? { term: m.term } : {}), prereqs: ((ok) => (ok.length || pos <= 0 ? ok : [concepts[pos - 1].id]))(m.prereqs.filter((p) => concepts.findIndex((k) => k.id === p) >= 0 && concepts.findIndex((k) => k.id === p) < pos)) })
     })
     const next: Course = { ...c, concepts, lastActiveAt: Date.now() }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const setDepth = async (c: Course, depth: Depth) => {
     const next = { ...c, depth }
-    commitCourses((cs) => cs.map((x) => (x.id === c.id ? next : x)))
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const setExam = async (c: Course, date: string | null) => {
     const { examDate: _x, ...rest } = c
     const next: Course = date ? { ...rest, examDate: date } : rest
-    commitCourses((cs) => cs.map((x) => (x.id === c.id ? next : x)))
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const rename = async (field: string, to: string) => {
     if (courses.some((c) => fieldOf(c).toLowerCase() === to.toLowerCase() && fieldOf(c) !== field) && !confirm(`There is already a shelf called “${to}”. Put these courses on it?`)) return
-    const next = courses.map((c) => (fieldOf(c) === field ? { ...c, field: to } : c))
-    commitCourses(next)
-    await Promise.all(next.filter((c) => fieldOf(c) === to).map((c) => putCourse(c))).catch(() => setDbOk(false))
+    await Promise.all(coursesRef.current.filter((c) => fieldOf(c) === field).map((c) => saveCourse({ ...c, field: to }, c)))
   }
   const archive = async (id: string) => {
     commitCourses((cs) => cs.filter((c) => c.id !== id))
@@ -589,7 +601,7 @@ export default function App() {
     if (c) {
       const a = { ...c, archived: true, archivedAt: Date.now() } as Course
       setArchived((x) => [a, ...x])
-      await putCourse(a).catch(() => {})
+      await putCourse(a, c).catch(() => setDbOk(false))
     }
   }
   const restore = async (id: string) => {
@@ -599,7 +611,7 @@ export default function App() {
     const back = { ...rest, archived: false } as Course
     setArchived((x) => x.filter((y) => y.id !== id))
     commitCourses((cs) => [back, ...cs])
-    await putCourse(back).catch(() => {})
+    await putCourse(back, c).catch(() => setDbOk(false))
   }
   const removeForever = async (id: string) => {
     await deleteCourse(id).catch(() => setDbOk(false))
@@ -679,7 +691,7 @@ export default function App() {
       <ServerBanner />
       <DiskNotice />
       <GuestBar />
-      {!dbOk && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
+      {(!dbOk || unsavedText) && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
       {!status.configured && <Suspense fallback={null}><Setup onDone={refreshStatus} /></Suspense>}
 
       {status.configured && view.name === 'home' && (
@@ -694,6 +706,7 @@ export default function App() {
           name={name}
           onOpenField={(f) => go({ name: 'field', field: f })}
           onMixed={() => go({ name: 'mixed' })}
+          onNextDay={(courseId, conceptId) => go({ name: 'mixed', next: { courseId, conceptId } })}
           onStick={() => go({ name: 'stick' })}
           onOpenCourse={(id) => go({ name: 'course', courseId: id })}
           onOpenConcept={openConcept}
@@ -714,7 +727,7 @@ export default function App() {
       )}
 
       {status.configured && view.name === 'mixed' && (
-        <Suspense fallback={loading}><MixedReview courses={courses} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
+        <Suspense fallback={loading}><MixedReview courses={view.next ? courses.filter((c) => c.id === view.next!.courseId) : courses} onlyIds={view.next && findCourse(view.next.courseId) ? [view.next.conceptId] : undefined} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
       )}
 
       {status.configured && !gone.ok && <NotFound gone courseId={gone.courseId} onHome={() => go({ name: 'home' })} onCourse={(id) => go({ name: 'course', courseId: id })} />}
@@ -800,6 +813,8 @@ export default function App() {
             onGrounding={(got) => void saveGrounding(course, cardConcept.id, got)}
             onChangeAssumption={(cl, ans) => void changeAssumption(course, cl, ans)}
             onRetry={() => openConcept(course.id, cardConcept.id)}
+            stepsError={stepsErr[cardConcept.id]}
+            onRetrySteps={() => writeSteps(course, cardConcept, stepsToWrite(course, packs[cardConcept.id]))}
             {...((nx) => (nx ? { onNext: () => openConcept(course.id, nx.id), nextTitle: nx.title } : {}))(course.concepts[course.concepts.findIndex((k) => k.id === cardConcept.id) + 1])}
             onRenew={() => renewConcept(course, cardConcept)}
             onHome={() => { flush(); setView({ name: 'home' }) }}

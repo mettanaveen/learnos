@@ -1,7 +1,7 @@
 import { writePrivate } from './privatefile.ts'
 import fs from 'node:fs'
 import path from 'node:path'
-import { applyTombstones, isTombstone, pruneTombstones, stampOf } from '../src/merge.ts'
+import { applyTombstones, isTombstone, mergeProgress, pruneTombstones, stampOf } from '../src/merge.ts'
 
 // Local mode only: one snapshot of the learner's data (the same JSON as the in-app backup, no API keys) kept in a file on this computer.
 export const DATA_MAX = 50 * 1024 * 1024
@@ -128,7 +128,7 @@ export function patchSnapshot(patch: unknown, opts: { backupGapMs?: number } = {
     const list = rows(t)
     const i = list.findIndex((r) => r?.[key] === row[key])
     if (i >= 0 && (list[i].updatedAt ?? 0) >= row.updatedAt) return
-    if (i >= 0) list[i] = row; else list.push(row)
+    if (i >= 0) list[i] = t === 'progress' ? mergeProgress(row, list[i]) : row; else list.push(row)
     changed = true
   }
   for (const r of Array.isArray(patch.progress) ? patch.progress.slice(0, 50) : []) {

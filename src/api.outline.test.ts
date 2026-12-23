@@ -29,6 +29,27 @@ describe('getOutline stage', () => {
       expect(o.clarify).toMatch(/level/)
     }
   })
+  it.each([['undergraduate', 'undergrad'], ['Undergraduate student', 'undergrad'], ['university', 'undergrad'], ['High School', 'high'], ['secondary', 'high'], ['elementary school', 'primary'], ['junior high', 'middle'], ["Master's", 'postgrad'], ['PhD', 'postgrad'], ['working professional', 'professional']])('reads %j as %s', async (stage, want) => {
+    const o = await run({ stage })
+    expect(o.ok).toBe(true); expect(o.intent.stage).toBe(want); expect(o.concepts).toHaveLength(1)
+  })
+  it('still asks when a word names no one level, and keeps the plan meanwhile', async () => {
+    for (const stage of ['beginner', 'advanced', 'high school or university', 'class 9', 'college-prep', 7, null, {}]) {
+      const o = await run({ stage })
+      expect(o.ok, String(stage)).toBe(false); expect(o.concepts).toEqual([])
+      const calls = vi.fn(); vi.stubGlobal('fetch', calls)
+      const done: any = await getOutline('railways', undefined, undefined, undefined, { held: o.held, stage: 'high' })
+      vi.unstubAllGlobals()
+      expect(calls).not.toHaveBeenCalled() // the finished plan is used, nothing is asked of the AI again
+      expect(done.ok).toBe(true); expect(done.intent.stage).toBe('high'); expect(done.intent.level).toBe('MSc'); expect(done.concepts).toHaveLength(1)
+    }
+  })
+  it('a known level (a course being planned again) fills a missing one, but never replaces the plan\'s own', async () => {
+    const again = async (intent: object) => { vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => reply(intent) })); const o: any = await getOutline('q', undefined, undefined, undefined, { stage: 'middle' }); vi.unstubAllGlobals(); return o.intent }
+    expect((await again({ stage: '', level: '' })).stage).toBe('middle')
+    expect((await again({ stage: '', level: '' })).level).toBe('Middle school')
+    expect((await again({ stage: 'PhD' })).stage).toBe('postgrad')
+  })
   it('keeps a valid stage', async () => { expect((await run({})).intent.stage).toBe('postgrad') })
 })
 

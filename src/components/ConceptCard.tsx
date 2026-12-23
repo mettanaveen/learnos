@@ -1,6 +1,6 @@
 import Calculator from './Calculator.tsx'
 import { methodHistory } from '../engine/skillEvidence.ts'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Practical, Bridge, Depth, CardState, OutlineConcept, ConceptPack, Evidence, Diag, Intent, Item, Phase, Rung, Stroke, Worked, Ask, Clarification } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import Scratchpad from './Scratchpad.tsx'
@@ -40,6 +40,7 @@ import type { PartCite, Source } from '../types.ts'
 const ExplainBack = lazy(() => import('./ExplainBack.tsx')) // rarely opened: kept out of the first download
 import { bridgeFromPack, cleanGuess, MAX_GUESS, SAVER_LINE } from '../engine/guess.ts'
 import { db, courseIdOf, getTeach, putTeach } from '../db.ts'
+import { edited } from '../notes.ts'
 import { earlierTrap } from '../engine/errortags.ts'
 import { addVersion, alreadyShown, earlier, latest, parseTeach, setDiagnosis, usedMethods, type Teach, type TeachVersion } from '../engine/teachlog.ts'
 import { currentQuestion } from '../resume.ts'
@@ -60,6 +61,8 @@ interface Props {
   onEvidence: (e: Evidence) => void
   onMore: (rung: number, asked: string[], count?: number, weak?: Weak) => Promise<number>
   onRetry: () => void
+  stepsError?: string // the next steps: '' while they are written, else why they could not be
+  onRetrySteps?: () => void
   onNext?: () => void // the next topic in the course, if there is one
   nextTitle?: string
   onRenew: () => Promise<void>
@@ -90,17 +93,34 @@ type Result = { ok: boolean; feedback?: string; belief?: string; afterwards?: st
 // The working side of an idea: the formula, where it comes from, why it looks that way, what moves it, and one worked number.
 // Fading: the more you have shown, the less is handed over. The check here is practice only; it records nothing.
 // A fully worked solution: every step with its why, then the final answer written the way an exam expects.
+// The first step with a reason asks for it before showing it: thinking of the reason yourself teaches more than reading it. Never graded or kept.
 export function WorkedSolution({ w, n }: { w: Worked; n: number }) {
+  const asks = w.steps.findIndex((x) => x.why?.trim())
   return (
     <div className="example worked">
       <b>Worked solution{n > 0 ? ` ${n + 1}` : ''}</b>
       <p><MathText text={w.problem} /></p>
       {w.figure && <Figure figure={w.figure} />}
-      <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
+      <ol className="derive">{w.steps.map((x, i) => (<li key={i}><MathText text={x.do} />{x.unchecked && <span className="muted small"> (not checked by the app)</span>}{i === asks ? <WhyStep why={x.why} /> : x.why && <div className="muted small">Why: <MathText text={x.why} /></div>}</li>))}</ol>
       <p><b>Answer: </b><MathText text={w.answer} />{w.unit && !w.answer.includes(w.unit) ? <> <MathText text={unitMath(w.unit)} /></> : null}</p>
       {w.unchecked && <p className="small" role="note">This answer does not match the app’s own calculation. Work it out yourself before you rely on it.</p>}
       <div className="writeas"><b>How to write it</b><p><MathText text={w.writeAs} /></p></div>
       {carrySteps(w) && <CarryPanel steps={carrySteps(w)!.computed} compute={(k, f) => carry(w, k, f)} />}
+    </div>
+  )
+}
+
+function WhyStep({ why }: { why: string }) {
+  const [shown, setShown] = useState(false)
+  const [typed, setTyped] = useState('')
+  const id = useId()
+  const reason = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (shown) reason.current?.focus({ preventScroll: true }) }, [shown]) // the button is gone: the keyboard goes on to the reason
+  return (
+    <div className="whystep">
+      <label htmlFor={id} className="small">Why does this step work?</label>
+      <textarea id={id} rows={2} maxLength={300} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Your own words. Not graded or saved." />
+      {shown ? <div className="muted small" ref={reason} tabIndex={-1}>Why: <MathText text={why} /></div> : <button type="button" onClick={() => setShown(true)}>Show the reason</button>}
     </div>
   )
 }
@@ -325,11 +345,23 @@ export default function ConceptCard(p: Props) {
 
   // Save after every change so the learner can stop at any moment and return to this exact spot.
   // The callback is kept in a ref so a new function identity on each parent render cannot retrigger the save.
+  // Opening is not a change: what the card starts with, and a place it corrects by itself, is not saved. On another device it would count as newer than what was written there.
   const saveRef = useRef(p.onProgress)
   saveRef.current = p.onProgress
+  const known = useRef<unknown[] | null>(null) // the values last loaded or saved
+  const byItself = useRef(false)
+  const kept = useRef({ note, noteV: I?.noteV, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
-    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, note, ink, diag, bridge })
+    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
+    if (known.current && now.every((v, i) => Object.is(v, known.current![i]))) return
+    const quiet = !known.current || byItself.current
+    known.current = now
+    byItself.current = false
+    if (quiet) return
+    const k = kept.current
+    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
+    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
   }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 
   // Reopening: the current question comes from the answers on record (the first one in this batch with none), so it cannot drift from the saved position. Runs once, when the step's questions are known.
@@ -342,10 +374,11 @@ export default function ConceptCard(p: Props) {
     reconciled.current = true
     const q = currentQuestion(r.items, p.evidence, batchStart)
     const answeredHere = r.items.some((it) => p.evidence.some((e) => e.itemId === it.id))
-    if (!I && answeredHere && q > 0 && q < r.items.length) { setPhase('practice'); setIdx(q); toQuestion() } // progress lost but answers kept: continue at the next question, not the explanation
+    if (!I && answeredHere && q > 0 && q < r.items.length) { byItself.current = true; setPhase('practice'); setIdx(q); toQuestion() } // progress lost but answers kept: continue at the next question, not the explanation
     else if (I && phase === 'practice') {
       const cur = r.items[idx]
       if (!result && cur && p.evidence.some((e) => e.itemId === cur.id)) { // the answer was recorded but the position was not
+        byItself.current = true
         if (q >= r.items.length) setPhase('done'); else setIdx(q)
         resetItem()
       }
@@ -404,7 +437,7 @@ export default function ConceptCard(p: Props) {
     return () => { live = false }
   }, [p.conceptId, p.pack])
 
-  if (p.loadError)
+  if (p.loadError && !p.loading)
     return (
       <div className="panel">
         <p className="err">{p.loadError}</p>
@@ -583,6 +616,7 @@ export default function ConceptCard(p: Props) {
     resetItem()
     if (idx + 1 >= items.length) setPhase('done')
     else setIdx(idx + 1)
+    toQuestion() // on a phone the page is still down at the notes
   }
 
   async function more(count?: number) {
@@ -601,6 +635,7 @@ export default function ConceptCard(p: Props) {
       setIdx(start)
       setPhase('practice')
       resetItem()
+      toQuestion()
     } catch (e: any) {
       setErr(e.message)
     } finally {
@@ -736,7 +771,7 @@ export default function ConceptCard(p: Props) {
           {useHist && newest ? <Versions now={newest} before={before} figures={rung.figures} legacy={rung.figure} /> : (!diag || !showDiag || !diag.reteach || showOrig) && <Rich text={shownExplain} figures={orig ? rung.figures : undefined} legacy={orig ? rung.figure : undefined} stems={openStems} after={tryAfter} />}
           {rung.terms?.some((t) => t.term && t.plain) ? <details className="small"><summary>Words in this lesson</summary><ul className="plain">{rung.terms.filter((t) => t.term && t.plain).map((t) => <li key={t.term}><b>{t.term}</b>: <MathText text={t.plain} /></li>)}</ul></details> : null}
           {orig && <ConceptImages query={buildSourceQuery(p.sourceTerm || p.conceptTitle, p.intent.subject, p.intent.field)} concept={{ title: p.conceptTitle, term: p.sourceTerm }} course={{ courseTitle: p.intent.topic, subject: p.intent.subject, field: p.intent.field, level: p.intent.level }} />}
-          {orig && rung.worked?.map((w, i) => <WorkedSolution key={i} w={w} n={i} />)}
+          {orig && rung.worked?.map((w, i) => <WorkedSolution key={`${i}-${w.problem}`} w={w} n={i} />)}
           {orig && rung.example && (
             <div className="example">
               <b>Think of it like this: </b>
@@ -820,7 +855,7 @@ export default function ConceptCard(p: Props) {
       {phase === 'done' && (
         <>
           {srcOn && <SourcesPanel sources={p.pack.sources ?? []} groundShare={(() => { const g = groundCounts(p.pack); return g.parts ? g.cited / g.parts : 0 })()} query={p.conceptTitle} />}
-          <h1 className="h2">{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
+          <h1 className="h2" ref={qRef}>{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
           {mastered ? (
             <p className="body">
               You showed it on new questions, including a new situation and a “why”. That counts as understanding, not memorising.
@@ -834,6 +869,12 @@ export default function ConceptCard(p: Props) {
             </p>
           )}
           {err && <p className="err">{err}</p>}
+          {nextRung === undefined && p.stepsError !== undefined && (p.stepsError === '' ? <p className="muted small" role="status">Writing the next steps…</p> : (
+            <div className="invite" role="status">
+              <p>The next steps of this topic could not be written. {p.stepsError}</p>
+              <button onClick={p.onRetrySteps}>Try again</button>
+            </div>
+          ))}
           {mastered && nextState === 'offered' && nextRung !== undefined && (
             <div className="invite">
               <p>

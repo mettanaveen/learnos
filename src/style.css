@@ -420,6 +420,8 @@ kbd { font: var(--fs-xs) var(--font-ui); opacity: 0.7; margin-inline-start: var(
 .settings::backdrop { background: oklch(0 0 0 / 0.45); }
 .settings .shelfh { margin: var(--s5) 0 var(--s2); border-bottom: var(--rule-ink); padding-bottom: var(--s1); }
 .settings input:not([type=checkbox]), .settings select { width: 100%; }
+.settings label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); }
+.settings label > input[type="checkbox"] { flex: none; }
 .upnext { border: var(--rule-ink); border-inline-start-width: 8px; padding: var(--s4) var(--s5); background: var(--paper); margin-bottom: var(--s4); }
 .upnext h3 { font-size: var(--fs-xl); }
 
@@ -432,6 +434,7 @@ kbd { font: var(--fs-xs) var(--font-ui); opacity: 0.7; margin-inline-start: var(
 .symbols dd { margin: 0; }
 .derive, .factors { margin: var(--s2) 0; padding-inline-start: var(--s5); }
 .derive li, .factors li { margin-bottom: var(--s2); }
+.whystep textarea { display: block; width: 100%; box-sizing: border-box; margin: var(--s1) 0 var(--s2); }
 
 .contents li button.locked { color: var(--muted); }
 .contents li button.locked .dot { border-style: dashed; }

@@ -65,4 +65,11 @@ describe('RebuildCourse', () => {
     await waitFor(() => expect(txt()).toContain('Your AI key hit its limit. Try again later; 1 of 3 done.'))
     expect(rebuildOne).toHaveBeenCalledTimes(2)
   })
+  it.each(['QUOTA', 'KEY_REFUSED', 'NO_CREDIT', 'COST_CAP', 'OFFLINE'])('%s stops the run too, and says why in its own words', async (code) => {
+    const rebuildOne = vi.fn(async (id: string) => { if (id === 'b') throw Object.assign(new Error('What went wrong.'), { code }) })
+    render(<RebuildCourse course={course} rebuildOne={rebuildOne} />)
+    await open()
+    await waitFor(() => expect(txt()).toContain('What went wrong. 1 of 3 done.'))
+    expect(rebuildOne).toHaveBeenCalledTimes(2)
+  })
 })

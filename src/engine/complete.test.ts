@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Evidence } from '../types.ts'
-import { conceptComplete, progressOf, rememberRungs, rememberTestedOut, rungsFor, setWriting, stepsOf } from './complete.ts'
+import { conceptComplete, progressOf, rememberRungs, rememberCounted, rememberTestedOut, rememberTried, rungsFor, settleFinished, stepsOf } from './complete.ts'
 import { topicReached } from './depth.ts'
 
 // n answers on a rung, `right` of them correct, each a distinct item
@@ -29,14 +29,28 @@ describe('conceptComplete', () => {
 
 describe('steps a concept really has', () => {
   const c = { depth: 'advanced', intent: { stage: 'high' } } // ceiling 6
-  it('drops a skipped step that has a later one, and keeps the tail', () => {
-    rememberRungs('t', [0, 1, 2, 6])
+  it('a step not written yet still counts; one the writer left out does not', () => {
+    rememberRungs('t', [0])
+    expect(stepsOf(c, 't')).toEqual([0, 1, 2, 3, 4, 5, 6])
+    rememberRungs('t', [0, 1, 2]); rememberTried('t', [0, 1, 2, 3, 4])
+    expect(stepsOf(c, 't')).toEqual([0, 1, 2, 5, 6])
+    rememberRungs('t', [0, 1, 2, 6]); rememberTried('t', [5, 6])
     expect(stepsOf(c, 't')).toEqual([0, 1, 2, 6])
-    rememberRungs('u', [0, 1, 2])
-    expect(stepsOf(c, 'u')).toEqual([0, 1, 2]) // tail only counts while it is being written
-    setWriting('u', [3], true)
-    expect(stepsOf(c, 'u')).toEqual([0, 1, 2, 3])
-    setWriting('u', [3], false)
+  })
+  it('a topic finished in an older version stays finished, an unfinished one gets its steps back', () => {
+    const topics = ['old1', 'old2', 'old3', 'new1', 'low'].map((id) => ({ id, prereqs: [] }))
+    for (const k of topics) rememberRungs(k.id, [0, 1])
+    rememberRungs('low', [0, 1, 2, 3]) // written before the depth was lowered
+    rememberCounted('new1')
+    const two = (id: string, n = 4) => [...run(0, 4, 4, id), ...run(1, 4, n, id)]
+    const all = [...two('old1'), ...two('old2', 1), ...two('new1'), ...two('low'), ...run(2, 4, 4, 'low')]
+    settleFinished([{ ...c, concepts: topics.slice(0, 4) }, { depth: 'basic', intent: c.intent, concepts: topics.slice(4) }], all)
+    expect(stepsOf(c, 'old1')).toEqual([0, 1])
+    expect(conceptComplete(all, 'old1', stepsOf(c, 'old1'))).toBe(true)
+    for (const id of ['old2', 'old3', 'new1']) expect(stepsOf(c, id)).toHaveLength(7)
+    expect(stepsOf({ depth: 'basic', intent: c.intent }, 'low')).toEqual([0, 1, 2])
+    rememberRungs('old1', [0, 1, 2]); rememberCounted('old1') // a new step was written: it is open again
+    expect(stepsOf(c, 'old1')).toHaveLength(7)
   })
   it('a theory-only concept completes after its own steps, and the line follows them', () => {
     const steps = [0, 1, 2]
@@ -51,16 +65,15 @@ describe('one source of truth for completion', () => {
   const all = (id: string, rs: number[]) => rs.flatMap((r) => run(r, 4, 4, id))
   it('ultra asks for steps 0..7', () => expect(rungsFor(ultra)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]))
   it('a course without intent falls back to steps 0..2', () => expect(rungsFor({})).toEqual([0, 1, 2]))
-  it('a medium theory topic completes after steps 0-2 once nothing else is being written', () => {
+  it('a medium theory topic completes after steps 0-2 once the writer left out the rest', () => {
     const c = { depth: 'medium', intent: { stage: 'high' }, concepts: [{ id: 'm1', prereqs: [] }, { id: 'm2', prereqs: ['m1'] }] }
     rememberRungs('m1', [0, 1, 2])
     expect(topicReached(run(0, 4, 2, 'm1'), c, 'm2')).toBe(false)
     const done = all('m1', [0, 1, 2])
+    expect(conceptComplete(done, 'm1', stepsOf(c, 'm1'))).toBe(false) // not asked for yet, or it failed
+    rememberTried('m1', [3, 4])
     expect(conceptComplete(done, 'm1', stepsOf(c, 'm1'))).toBe(true)
     expect(topicReached(done, c, 'm2')).toBe(true) // the card's answer and the gate agree
-    setWriting('m1', [3], true) // while a write is in flight it is still required
-    expect(conceptComplete(done, 'm1', stepsOf(c, 'm1'))).toBe(false)
-    setWriting('m1', [3], false)
   })
   it('a passed test-out completes the topic and unlocks the next, and later answers never undo it', () => {
     const c = { depth: 'basic', intent: { stage: 'high' }, concepts: [{ id: 't1', prereqs: [] }, { id: 't2', prereqs: ['t1'] }] }

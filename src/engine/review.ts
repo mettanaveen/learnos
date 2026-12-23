@@ -1,6 +1,6 @@
 import type { ConceptPack, Course, Evidence, Item } from '../types.ts'
 import { interleave } from './habits.ts'
-import { isTestOut, rungPassed, started } from './depth.ts'
+import { isTestOut, rungPassed, started, topMastered } from './depth.ts'
 import { dueAt, next, replay, retrievability, type Grade, type Mem, type Review } from './fsrs.ts'
 
 // Revisit schedule without streaks: a concept comes back after growing gaps (in days).
@@ -197,3 +197,21 @@ export function stageMixDue(course: Course, conceptIds: string[], evidence: Evid
   return dueConcepts([course], real, now, true, 999).filter((d) => ids.has(d.conceptId) && started(evidence, d.conceptId))
 }
 export const stageHasStarted = (conceptIds: string[], evidence: Evidence[]) => conceptIds.some((id) => started(evidence, id) && evidence.some((e) => e.conceptId === id && e.correct && e.hintsUsed < 3 && !isTestOut(evidence, e)))
+
+// "One question from last time": the topic worked on last, once it has rested for 20 hours, while it has a step passed and is not mastered yet.
+// Only a topic a stage round would take too (see stageMixDue), because that round asks the question. It changes no review date.
+const REST = 20 * 3600_000
+export function nextDay(courses: Course[], evidence: Evidence[], now = Date.now()): { courseId: string; conceptId: string; title: string } | null {
+  const by = new Map<string, Evidence[]>()
+  for (const e of evidence) { const l = by.get(e.conceptId); if (l) l.push(e); else by.set(e.conceptId, [e]) }
+  const rungs = [0, 1, 2, 3, 4, 5, 6, 7]
+  let best: { courseId: string; conceptId: string; title: string } | null = null, bestAt = 0
+  for (const c of courses) for (const k of c.concepts) {
+    const mine = by.get(k.id)
+    if (!mine) continue
+    const last = Math.max(...mine.map((e) => e.at))
+    if (last <= bestAt || now - last < REST || !stageHasStarted([k.id], mine) || !rungs.some((r) => rungPassed(mine, k.id, r)) || topMastered(mine, k.id, rungs) >= 0) continue
+    best = { courseId: c.id, conceptId: k.id, title: k.title }; bestAt = last
+  }
+  return best
+}

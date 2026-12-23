@@ -129,3 +129,30 @@ describe('typed line asks', () => {
     expect(onNew.mock.calls[0][1].asks.map((a: { id: string }) => a.id)).toEqual(['which-level', 'exam-date'])
   })
 })
+
+describe('a finished plan without a level', () => {
+  const NOLEVEL = { ...OUT({ concepts: [] }), ok: false, clarify: 'Tell me your level, for example a class, a year, or beginner.', held: { raw: 'plan' } }
+  const type = (t: string) => { fireEvent.change(screen.getByLabelText('What do you want to learn?'), { target: { value: t } }); fireEvent.click(screen.getByRole('button', { name: 'Start' })) }
+  it('is kept: one press on a level opens the course with it', async () => {
+    getOutline.mockResolvedValueOnce(NOLEVEL).mockResolvedValueOnce(OUT())
+    const onNew = open()
+    type('railways')
+    fireEvent.click(await screen.findByRole('button', { name: 'High school and entrance exams' }))
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1))
+    expect(onNew.mock.calls[0][0]).toBe('railways')
+    expect(getOutline.mock.calls[1][4]).toMatchObject({ held: { raw: 'plan' }, stage: 'high' })
+    expect(screen.queryByRole('button', { name: 'High school and entrance exams' })).toBeNull()
+  })
+  it('after a round of questions the level is asked in the open, not behind the dialog, and the answers stay', async () => {
+    const ask = { id: 'which', ask: 'Which one?', why: '', options: ['A', 'B'], step: 'outline' as const, source: 'model' as const, blocking: true }
+    getOutline.mockResolvedValueOnce({ ...OUT({ concepts: [] }), ok: false, clarify: 'Which one?', asks: [ask] }).mockResolvedValueOnce(NOLEVEL).mockResolvedValueOnce(OUT())
+    const onNew = open()
+    type('mercury')
+    fireEvent.click(await screen.findByRole('radio', { name: 'A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'University' }))
+    expect(document.querySelector('dialog')).toBeNull()
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1))
+    expect(onNew.mock.calls[0][3].clarifications).toMatchObject([{ askId: 'which', answer: 'A' }])
+  })
+})

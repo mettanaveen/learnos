@@ -85,3 +85,7 @@ describe('schemas: provider helpers', () => {
     expect(schemaComplaint('rate limited')).toBe(false)
   })
 })
+
+it('the outline names the six levels, so a model that follows the schema cannot invent a seventh', () => {
+  expect((SCHEMAS.outline.schema as any).properties.intent.properties.stage.enum).toEqual(['primary', 'middle', 'high', 'undergrad', 'postgrad', 'professional'])
+})

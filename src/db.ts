@@ -1,9 +1,12 @@
 import Dexie, { type Table } from 'dexie'
-import { forgetCleared, forgetTried, hasClearedFlag, rememberCleared, rememberRungs, rememberTestedOut, rememberTried, triedOf } from './engine/complete.ts'
+import { forgetCleared, forgetTried, hasClearedFlag, isCounted, rememberCleared, rememberCounted, rememberRungs, rememberTestedOut, rememberTried, settleFinished, triedOf } from './engine/complete.ts'
 import { conceptCleared } from './engine/depth.ts'
 import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
-import { isTombstone, pruneTombstones, type Tombstone } from './merge.ts'
+import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
+import { foldNotes } from './notes.ts'
+import { applyEdit, stampEdit } from './courses.ts'
+import { dropUnsaved, keepTrying, unsaved } from './saving.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
@@ -40,11 +43,12 @@ db.version(4).stores({ tombstones: '[kind+id]' })
 // Version 3: courses get an updatedAt, so two devices that both changed can be merged row by row (see merge.ts). No index change.
 db.version(3).stores({}).upgrade((tx) => tx.table('courses').toCollection().modify((c: { updatedAt?: number; lastActiveAt?: number; createdAt?: number }) => { if (c.updatedAt === undefined) c.updatedAt = c.lastActiveAt ?? c.createdAt ?? 0 }))
 
-// Every write to courses and meta stamps updatedAt, so no call site has to remember. Rows brought in by an import or merge keep the stamp they came with.
+// Every edit of courses and meta stamps updatedAt, so no call site has to remember. Rows brought in by an import or merge keep the stamp they came with.
+// A course that was only opened gets no stamp, and an edited one also remembers which fields changed (see courses.ts).
 let stamping = true
 const stampOn = (t: 'courses' | 'meta') => {
   db.table(t).hook('creating', (_k, obj: { updatedAt?: number }) => { if (stamping && obj.updatedAt === undefined) obj.updatedAt = syncNow() })
-  db.table(t).hook('updating', (mods: object) => (stamping && !('updatedAt' in mods) ? { updatedAt: syncNow() } : undefined))
+  db.table(t).hook('updating', (mods: object, _k, old: object) => (!stamping || 'updatedAt' in mods ? undefined : t === 'courses' ? stampEdit(Object.keys(mods), old, syncNow()) : { updatedAt: syncNow() }))
 }
 stampOn('courses')
 stampOn('meta')
@@ -122,14 +126,17 @@ export async function exportAll(): Promise<Backup> {
 // Replace mode only: the caller must have confirmed. One transaction, so a failure leaves data untouched.
 // A restore by the learner (the default) re-stamps the rows with the current time: the disk copy and the other device may still hold tombstones for what the old
 // backup brings back, and rows with their old stamps would be deleted again by the next merge. Sync (disk copy taken or merged) passes keepStamps.
-export async function importAll(json: unknown, opts: { keepStamps?: boolean } = {}): Promise<void> {
-  const b = validateBackup(json)
+// `mergeIf` is asked once no other write can come in between: true combines the file with what is here instead of replacing it.
+export async function importAll(json: unknown, opts: { keepStamps?: boolean; mergeIf?: () => boolean } = {}): Promise<void> {
+  let b = validateBackup(json)
   const now = syncNow() // the corrected clock: restored rows must not be older than another device's tombstones
   const STAMPED = ['courses', 'packs', 'progress', 'meta', 'projects']
-  stamping = false
   try {
     await db.transaction('rw', TABLES.map((t) => db.table(t)), async () => {
+      const here = opts.mergeIf ? await exportAll() : undefined // read first: every earlier write is done, and later ones wait for this transaction
+      if (here && opts.mergeIf!()) b = validateBackup(mergeBackups(here, b))
       const own = ((await db.table('meta').toArray()) as Rec[]).filter(localOnly) // this browser's folder outlives the import; one from elsewhere is never taken
+      stamping = false // only from here on: an edit still waiting for its turn before the import gets its stamp
       b.tables.meta = b.tables.meta.filter((r) => !localOnly(r))
       for (const t of TABLES) {
         await db.table(t).clear()
@@ -198,8 +205,8 @@ export function scrubLocal(keys: string[], recentJson: string | null, courseId: 
   return { remove, recent }
 }
 
-// Pure: this course's per-concept meta keys (teach:/tried:/cleared:/testout:/testout-tried:), judged by the concept id inside the key.
-const CONCEPT_META = ['teach:', 'tried:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:']
+// Pure: this course's per-concept meta keys (teach:/tried:/steps:/cleared:/testout:/testout-tried:), judged by the concept id inside the key.
+const CONCEPT_META = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:']
 export function courseMetaKeys(keys: string[], courseId: string, conceptIds: string[]): string[] {
   const own = new Set(conceptIds)
   return keys.filter((k) => {
@@ -209,6 +216,7 @@ export function courseMetaKeys(keys: string[], courseId: string, conceptIds: str
 }
 
 export async function deleteCourse(id: string): Promise<void> {
+  dropUnsaved((k) => courseIdOf(k.slice(k.indexOf(':') + 1)) === id)
   await db.transaction('rw', [db.courses, db.evidence, db.packs, db.progress, db.projects, db.meta, db.tombstones], async () => {
     await db.tombstones.put({ kind: 'course', id, deletedAt: syncNow() })
     const c = await db.courses.get(id)
@@ -232,7 +240,20 @@ export async function deleteCourse(id: string): Promise<void> {
     if (recent !== null) localStorage.setItem('learnos.recent', recent)
   } catch { /* no localStorage */ }
 }
-export const putCourse = (c: Course) => db.courses.put(c) // updatedAt is stamped by the courses hook
+// `base` is the course `c` was made from: only the difference is written, so what another tab added meanwhile stays. Returns the course as it is stored now,
+// or nothing when it was deleted meanwhile. updatedAt is stamped by the courses hook.
+export const putCourse = (c: Course, base?: Course): Promise<Course | undefined> => db.transaction('rw', db.courses, db.tombstones, async () => {
+  const old = await db.courses.get(c.id)
+  if (!old && base && (await db.tombstones.get(['course', c.id]))) return undefined
+  const next: Course = old ? (base ? applyEdit(old, base, c) : { ...c, updatedAt: old.updatedAt, at: old.at }) : { ...c }
+  await db.courses.put(next)
+  return next
+})
+// Never rejects: a refused edit is shown and tried again. An edit made meanwhile goes along, so it is counted from the last course that was stored.
+export const saveCourse = (next: Course, from: Course, saved: (c: Course) => void) => {
+  const key = `course:${next.id}`, base = unsaved<{ base: Course }>(key)?.base ?? from
+  return keepTrying(key, { base }, async () => { const c = await putCourse(next, base); if (c) saved(c) })
+}
 export const touchCourse = (id: string, conceptId?: string) =>
   db.courses.update(id, { lastActiveAt: Date.now(), ...(conceptId ? { lastConceptId: conceptId } : {}) })
 
@@ -240,12 +261,14 @@ export async function loadAllEvidence(): Promise<Evidence[]> {
   return db.evidence.toArray()
 }
 // Only the first answer to an item is ever evidence: a second tab (or a replay) answering the same item writes nothing. Formula cards (f: ids) are
-// asked again on purpose, so each review of one is kept.
+// asked again on purpose, so each review of one is kept. So is a question that comes back in a review a day later (all others on that step were answered):
+// it still counts once towards passing and mastery, but without it the topic would be offered again after every reload.
+const NEXT_DAY = 20 * 3600_000
 export async function addEvidence(e: Evidence): Promise<number | undefined> {
   const rec = { ...e, courseId: courseIdOf(e.conceptId) } // a formula card f:course.n:rung belongs to its course
   const isFormula = e.conceptId.startsWith('f:')
   const id = await db.transaction('rw', db.evidence, async () => {
-    if (!isFormula && (await db.evidence.where('conceptId').equals(e.conceptId).filter((x) => x.itemId === e.itemId).count()) > 0) return undefined
+    if (!isFormula && (await db.evidence.where('conceptId').equals(e.conceptId).filter((x) => x.itemId === e.itemId && (e.source === 'testout' || e.at - x.at < NEXT_DAY)).count()) > 0) return undefined
     return db.evidence.add(rec)
   })
   if (id !== undefined && !isFormula && !hasClearedFlag(e.conceptId)) {
@@ -255,7 +278,8 @@ export async function addEvidence(e: Evidence): Promise<number | undefined> {
   }
   return id
 }
-export const markCleared = (conceptId: string) => { rememberCleared(conceptId); return db.meta.put({ key: `cleared:${conceptId}`, value: true }).catch(() => {}) }
+const putMeta = (key: string, value: unknown) => keepTrying(key, value, () => db.meta.put({ key, value })) // full storage: shown, and tried again
+export const markCleared = (conceptId: string) => { rememberCleared(conceptId); return putMeta(`cleared:${conceptId}`, true) }
 // A test-out is marked tried BEFORE the first question shows, so leaving or reloading mid-check cannot be used to see questions for free.
 // (The old marker lived in localStorage; it is still honoured.)
 export const markTestOutTried = (conceptId: string) => db.meta.put({ key: `testout-tried:${conceptId}`, value: true })
@@ -268,7 +292,7 @@ export async function testOutTried(conceptId: string): Promise<boolean> {
 
 const note = (p: ConceptPack) => rememberRungs(p.id, p.rungs.map((r) => r.rung)) // which steps this concept really has
 export async function getPack(conceptId: string): Promise<ConceptPack | null> {
-  const p = (await db.packs.get(conceptId))?.pack ?? null
+  const p = unsaved<ConceptPack>(`pack:${conceptId}`) ?? (await db.packs.get(conceptId))?.pack ?? null
   if (p) note(p)
   return p
 }
@@ -278,30 +302,52 @@ export const listPacks = async () => (await db.packs.toArray()).map((r) => r.pac
 export const loadEngineState = async (): Promise<void> => {
   if (typeof indexedDB === 'undefined') return
   try {
-    const [packs, meta] = await Promise.all([db.packs.toArray(), db.meta.toArray()])
+    const [packs, meta, courses, evidence] = await Promise.all([db.packs.toArray(), db.meta.toArray(), db.courses.toArray(), db.evidence.toArray()])
     packs.forEach((r) => note(r.pack)) // after a reload, earlier topics still know their steps
     meta.forEach((r) => {
       if (r.key.startsWith('tried:')) rememberTried(r.key.slice(6), r.value as number[])
+      else if (r.key.startsWith('steps:')) rememberCounted(r.key.slice(6))
       else if (r.key.startsWith('testout:')) rememberTestedOut(r.key.slice(8))
       else if (r.key.startsWith('cleared:')) rememberCleared(r.key.slice(8))
     })
+    settleFinished(courses, evidence)
   } catch { /* the lessons still open; locks fall back to the live evidence */ }
 }
 const engineLoaded = loadEngineState()
 export const engineReady = () => engineLoaded
-export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return db.meta.put({ key: `tried:${conceptId}`, value: triedOf(conceptId) }).catch(() => {}) }
-export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach((await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
-export const putTeach = (conceptId: string, t: Teach) => db.meta.put({ key: `teach:${conceptId}`, value: t }).catch(() => {})
-export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([db.meta.put({ key: `testout:${conceptId}`, value: true }), db.meta.put({ key: `cleared:${conceptId}`, value: true })]).catch(() => {}) }
-export const dropPack = (conceptId: string) => { forgetTried(conceptId); db.meta.delete(`tried:${conceptId}`).catch(() => {}); return db.packs.delete(conceptId) }
+export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return putMeta(`tried:${conceptId}`, triedOf(conceptId)) }
+// From now on this topic's steps still to come count (see complete.ts).
+export const countSteps = async (conceptId: string) => { if (isCounted(conceptId)) return; rememberCounted(conceptId); await putMeta(`steps:${conceptId}`, true) }
+export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach(unsaved(`teach:${conceptId}`) ?? (await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
+export const putTeach = (conceptId: string, t: Teach) => putMeta(`teach:${conceptId}`, t)
+export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([putMeta(`testout:${conceptId}`, true), putMeta(`cleared:${conceptId}`, true)]) }
 export const putPack = (pack: ConceptPack) => { note(pack); return db.packs.put({ conceptId: pack.id, courseId: courseIdOf(pack.id), pack, fetchedAt: Date.now() }) }
+// Never rejects: a lesson the browser refuses is shown and tried again, and getPack gives this one meanwhile.
+export const savePack = (pack: ConceptPack) => keepTrying(`pack:${pack.id}`, pack, () => putPack(pack))
+// A rewritten lesson takes the place of the old one in one step, so there is a whole lesson at every moment. Only the steps just written count as asked for.
+export const replacePack = (pack: ConceptPack, rungs: number[]): Promise<boolean> => {
+  forgetTried(pack.id)
+  rememberTried(pack.id, rungs)
+  return keepTrying(`pack:${pack.id}`, pack, () => db.transaction('rw', db.packs, db.meta, async () => { await putPack(pack); await db.meta.put({ key: `tried:${pack.id}`, value: triedOf(pack.id) }) }))
+}
 
 export async function getProgress(conceptId: string): Promise<CardState | null> {
-  return (await db.progress.get(conceptId))?.state ?? null
+  return unsaved<CardState>(`progress:${conceptId}`) ?? (await db.progress.get(conceptId))?.state ?? null
 }
-export const putProgress = (conceptId: string, state: CardState): Promise<ProgressRec> => {
-  const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: syncNow() }
-  return db.progress.put(rec).then(() => rec)
+const sent = new Map<string, string>() // the note this window saved last, per lesson
+export const putProgress = (conceptId: string, state: CardState, at = syncNow()): Promise<ProgressRec> => {
+  const rec = { conceptId, courseId: courseIdOf(conceptId), state, updatedAt: at }
+  return db.transaction('rw', db.progress, async () => {
+    const old = await db.progress.get(conceptId)
+    if (old) rec.state = foldNotes(state, old.state, sent.get(conceptId)) // another tab may have written a note this one has not seen
+    await db.progress.put(rec)
+    return rec
+  }).then((r) => { sent.set(conceptId, state.note ?? ''); return r })
+}
+// Never rejects: a refused save is shown and tried again with the time it was written at, and getProgress gives this state meanwhile.
+export const saveProgress = (conceptId: string, state: CardState, saved: (rec: ProgressRec) => void) => {
+  const at = syncNow()
+  return keepTrying(`progress:${conceptId}`, state, () => putProgress(conceptId, state, at).then(saved))
 }
 
 // Where the learner is, kept in the database (not only localStorage) so it travels in the saved copy to the other device. updatedAt is stamped by the meta hook.
@@ -329,6 +375,7 @@ export const setCursor = (courseId: string, conceptId: string) => db.meta.put({ 
 export async function wipeEverything() {
   // Order matters: stop the autosave first (a save after the delete would recreate the copy on this computer), delete the browser data, then erase the copy.
   try { (await import('./localdata.ts')).haltSaving() } catch { /* not running in the app */ }
+  dropUnsaved(() => true)
   await db.delete()
   // Offline or hosted: nothing to erase there.
   try { await fetch('/api/dataerase', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: 'erase' }) }) } catch { /* no local server */ }

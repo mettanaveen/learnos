@@ -48,6 +48,7 @@ export interface Outline {
   examDate?: string // earliest exam date in the description
   asks?: Ask[] // questions the planner needs answered (blocking ones come with no concepts)
   assumed?: { id: string; choice: string }[] // what the planner chose for the questions the learner left to its judgement
+  held?: unknown // ok is false only because no level was named: the finished plan, to go on with once the learner has said it
 }
 
 export interface Basis { title: string; url: string }
@@ -236,6 +237,8 @@ export interface Course {
   createdAt: number
   lastActiveAt: number
   lastConceptId?: string
+  updatedAt?: number // the last edit (opening is none), and the last edit of each field; both are written by the database (see courses.ts)
+  at?: Record<string, number>
   archived?: boolean
   plannedDepth?: Depth // the depth the concept list was planned for
   examDate?: string // optional exam day (YYYY-MM-DD); while it is ahead, review intervals are compressed to fit
@@ -261,7 +264,9 @@ export interface CardState {
   wrongs: number
   dismissed: number[]
   note?: string // the learner's own words about this concept
+  noteV?: Record<string, number> // versions of the note and of the handwriting, so two devices can be combined (see notes.ts)
   ink?: Record<string, Stroke[]> // handwriting per question id
+  inkV?: Record<string, number>
   diag?: Diag | null // the last "where it went wrong" for the rung
   bridge?: Bridge | null // what the lesson said about the learner's first guess on this rung
 }

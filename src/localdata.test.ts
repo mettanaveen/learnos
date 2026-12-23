@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let mine: any = { app: 'learnos', schema: 2, tables: {}, local: {} }
 const importAll = vi.fn(async (_b: unknown) => {})
-vi.mock('./db.ts', () => ({ TABLES: ['courses'], db: { table: () => ({ count: async () => rows }) }, exportAll: async () => mine, importAll: (b: unknown) => importAll(b), validateBackup: (b: unknown) => b }))
+vi.mock('./db.ts', () => ({ TABLES: ['courses'], db: { table: () => ({ count: async () => rows }) }, exportAll: async () => mine, importAll: async (b: any, o?: { mergeIf?: () => boolean }) => importAll(o?.mergeIf?.() ? mergeBackups(mine, b) : b), validateBackup: (b: unknown) => b }))
 let rows = 1
 const store = new Map<string, string>()
 const g = globalThis as any
@@ -12,6 +12,7 @@ const reloads = vi.fn()
 g.location = { reload: () => reloads() }
 g.window = { prompt: () => 'passphrase1', alert: () => {}, setTimeout, clearTimeout }
 
+import { mergeBackups } from './merge.ts'
 import { dev, haltSaving, keepAndReupload, onErasedElsewhere, onNewerOnDisk, onSaveError, onSyncNotice, restoreFromDisk, saveToDisk, syncNow } from './localdata.ts'
 import { _resetOffset, offsetValue, syncNow as clockNow } from './clock.ts'
 import { protectionOn, sealObject, setup, turnOff } from './protect.ts'

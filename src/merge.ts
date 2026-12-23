@@ -6,13 +6,15 @@
 // (No import from db.ts: the server uses this file, and db.ts is browser-only code.)
 import { syncNow } from './clock.ts'
 import { mergeExam } from './engine/examEvidence.ts'
+import { mergeStates } from './notes.ts'
+import { mergeCourse, stampOf } from './courses.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
-export const stampOf = (r: Rec): number => Number(r.updatedAt ?? r.fetchedAt ?? r.lastActiveAt ?? 0) || 0
+export { stampOf }
 export const SKEW_MS = 5 * 60_000 // a stamp later than now + this is a wrong clock: it counts as now + this
 const cap = (t: number, now: number) => Math.min(t, now + SKEW_MS)
-const UNION_FLAGS = ['cleared:', 'testout:', 'testout-tried:'] // once true, always true
+const UNION_FLAGS = ['cleared:', 'testout:', 'testout-tried:', 'steps:'] // once true, always true
 
 const newer = (a: Rec, b: Rec, now = syncNow()) => (cap(stampOf(b), now) > cap(stampOf(a), now) ? b : a) // a tie keeps `a`, this device's row
 
@@ -22,6 +24,12 @@ function mergeMeta(a: Rec, b: Rec, now: number): Rec {
   if (k.startsWith('tried:') && Array.isArray(a.value) && Array.isArray(b.value)) return { ...newer(a, b, now), value: [...new Set([...a.value, ...b.value])].sort() }
   if (k.startsWith('exam:')) return { ...newer(a, b, now), value: mergeExam(a.value, b.value) } // results from both devices count
   return newer(a, b, now)
+}
+
+// One lesson saved on both devices: the newer row wins, but notes, handwriting and drafts are combined (see notes.ts). The server uses it too, for the small update of a closing page.
+export function mergeProgress(a: Rec, b: Rec, now = syncNow()): Rec {
+  const win = newer(a, b, now)
+  return { ...win, state: mergeStates(win.state, (win === a ? b : a).state) }
 }
 
 export type Tombstone = { kind: 'course' | 'project'; id: string; deletedAt: number }
@@ -36,13 +44,15 @@ export function pruneTombstones(list: Tombstone[], now = syncNow()): Tombstone[]
 }
 
 const courseOfId = (conceptId: string) => String(conceptId).replace(/^f:/, '').split('.')[0]
-const META_PRE = ['teach:', 'tried:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'ideas:', 'exam:']
+const META_PRE = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'ideas:', 'exam:']
 function courseOfRow(table: string, r: Rec): string | undefined {
   if (table === 'courses') return r.id
   if (table === 'meta') { const k = String(r.key); const p = META_PRE.find((x) => k.startsWith(x)); return p ? (p === 'ideas:' || p === 'exam:' ? k.slice(p.length) : courseOfId(k.slice(p.length))) : undefined }
   if (table === 'projects') return r.courseId
   return typeof r.courseId === 'string' && r.courseId ? r.courseId : typeof r.conceptId === 'string' ? courseOfId(r.conceptId) : undefined
 }
+// Written by the app itself while a lesson is only open: no sign that the learner went on with a deleted course.
+const byItself = (table: string, r: Rec) => table === 'packs' || (table === 'meta' && ['tried:', 'steps:', 'renewfail:', 'teach:'].some((p) => String(r.key).startsWith(p)))
 const lastChange = (table: string, r: Rec) => (table === 'evidence' ? Number(r.at) || 0 : stampOf(r))
 
 export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow()): Rec[] {
@@ -56,7 +66,7 @@ export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow
   const out = new Map<unknown, Rec>(mine.map((r) => [r[key], r]))
   for (const r of disk) {
     const have = out.get(r[key])
-    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : newer(have, r, now))
+    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : table === 'courses' ? mergeCourse(have, r, newer(have, r, now), (t) => cap(t, now)) : newer(have, r, now))
   }
   return [...out.values()]
 }
@@ -76,7 +86,7 @@ export function applyTombstones(tables: Record<string, Rec[]>, now = syncNow()):
   const revived = new Set<string>()
   for (const t of Object.keys(tables)) {
     if (t === 'tombstones') continue
-    for (const r of tables[t]) for (const k of keysOf(t, r)) if (cap(lastChange(t, r), now) > dead.get(k)!) revived.add(k)
+    for (const r of tables[t]) if (!byItself(t, r)) for (const k of keysOf(t, r)) if (cap(lastChange(t, r), now) > dead.get(k)!) revived.add(k)
   }
   for (const t of Object.keys(tables)) {
     if (t === 'tombstones') continue

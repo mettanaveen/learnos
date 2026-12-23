@@ -33,6 +33,21 @@ export const STAGE_NAME: Record<Stage, string> = {
   professional: 'Professional',
 }
 
+// The planner's word for a level, read as one of the six. Only words that mean one level: "beginner" or "class 9" stay unknown, and the app asks.
+const STAGE_WORDS: Record<Stage, RegExp> = {
+  primary: /^(?:primary|elementary)(?:school)?$/,
+  middle: /^(?:middle|juniorhigh|lowersecondary)(?:school)?$/,
+  high: /^(?:high|seniorhigh|secondary|uppersecondary|highersecondary)(?:school)?$/,
+  undergrad: /^(?:undergrad(?:uate)?|university|college|bachelors?)(?:degree)?$/,
+  postgrad: /^(?:postgrad(?:uate)?|grad(?:uate)?|masters?|msc|phd|doctora(?:l|te))(?:school|degree)?$/,
+  professional: /^(?:working)?professional$/,
+}
+export function stageOf(v: unknown): Stage | null {
+  if (typeof v !== 'string') return null
+  const all = v.toLowerCase().replace(/[^a-z]/g, ''), s = all === 'highlevel' ? all : all.replace(/(?:students?|level)$/, '')
+  return (Object.keys(STAGE_WORDS) as Stage[]).find((k) => STAGE_WORDS[k].test(s)) ?? null
+}
+
 // The slider. It sets how far the learner WANTS to go. What actually opens is still decided by evidence.
 export const DEPTHS: { id: Depth; name: string; target: number; blurb: string; adds: string; sources: string }[] = [
   { id: 'basic', name: 'Basic', target: 2, blurb: 'The minimum needed to understand the idea and the things that depend on it, in plain words.', adds: 'The essential ideas and their close neighbours (learn acceleration, and also how slowing down works), plain-words explanations, an encyclopedia card and a short origin story.', sources: 'An encyclopedia card and a short origin story.' },

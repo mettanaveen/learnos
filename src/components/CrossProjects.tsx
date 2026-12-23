@@ -75,7 +75,7 @@ export default function CrossProjects({ courses, evidence, demo, onNewCourse }: 
   }
   async function boost(topic: string) {
     setBusy(true); setErr('')
-    try { const o = await getOutline(topic, 'basic'); if (o.ok === false) throw new Error(o.clarify ?? 'Say a little more about that topic.'); onNewCourse(topic, o, 'basic') } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
+    try { const o = await getOutline(topic, 'basic', undefined, undefined, { stage: ref?.stage }); if (o.ok === false) throw new Error(o.clarify ?? 'Say a little more about that topic.'); onNewCourse(topic, o, 'basic') } catch (e: any) { setErr(e.message) } finally { setBusy(false) }
   }
   return (
     <div>

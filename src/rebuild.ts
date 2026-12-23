@@ -12,7 +12,7 @@ export const staleLesson = (course: { rebuiltAt?: number }, concept: { earlier?:
 
 const failed = new Map<string, number>() // this session; the db.meta key `renewfail:<id>` survives a reload
 export const renewFailedAt = async (id: string): Promise<number | undefined> => failed.get(id) ?? ((await db.meta.get(`renewfail:${id}`).catch(() => undefined))?.value as number | undefined)
-export const markRenewFailed = (id: string, at: number) => { failed.set(id, at); return db.meta.put({ key: `renewfail:${id}`, value: at }).catch(() => {}) }
+export const markRenewFailed = (id: string, at: number) => { failed.set(id, at); return db.meta.put({ key: `renewfail:${id}`, value: at }).catch(() => {}) } // lost only costs one more request
 
 export interface RebuildDeps {
   id: string
@@ -20,8 +20,8 @@ export interface RebuildDeps {
   evidence: Evidence[]
   getTeach: (id: string) => Promise<Teach>
   putTeach: (id: string, t: Teach) => unknown
-  drop: () => Promise<unknown>
-  write: (rungs: number[], reteach: Reteach) => Promise<unknown> // fetches and stores the new lesson
+  drop: () => Promise<unknown> // takes the old lesson off the screen; it stays stored until the new one replaces it
+  write: (rungs: number[], reteach: Reteach) => Promise<unknown> // fetches the new lesson and stores it over the old one
   restore: (p: ConceptPack) => Promise<unknown>
   read: () => Promise<ConceptPack | undefined | null>
 }

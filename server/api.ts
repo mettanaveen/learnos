@@ -119,13 +119,47 @@ const getEnv = () => {
 class HttpError extends Error {
   status: number
   code: string
-  retryAfter?: number // seconds, from a provider's Retry-After header
+  retryAfter?: number // seconds until the provider answers again, when it says so
+  day?: boolean // a 429 for the whole day, not for a minute
+  free?: boolean // and it is the free limit
   constructor(status: number, code: string, message: string) {
     super(message)
     this.status = status
     this.code = code
   }
 }
+
+// What a provider's refusal means, in our own fixed words. Its text is only searched, never shown or logged.
+const NAMES: Record<string, string> = { gemini: 'Gemini', openrouter: 'OpenRouter', nvidia: 'NVIDIA', groq: 'Groq' }
+const keyRefused = (p: string, why = 'mistyped or expired') => new HttpError(502, 'KEY_REFUSED', `${NAMES[p] ? `Your ${NAMES[p]} key` : 'The key of your other provider'} was refused. It may be ${why}. Replace it in Settings.`)
+const noCredit = (p: string) => new HttpError(502, 'NO_CREDIT', `Your ${NAMES[p] ? NAMES[p] + ' account' : 'account with the other provider'} has too little credit for this. Add credit there, or choose another model or provider in Settings.`)
+const inWords = (sec: number) => { const m = Math.round(sec / 60), h = Math.round(m / 60); return m <= 1 ? 'about a minute' : m < 60 ? `about ${m} minutes` : h === 1 ? 'about an hour' : `about ${h} hours` }
+const dayUsedUp = (p: string, wait?: number, free = p === 'openrouter') => {
+  const e = new HttpError(429, 'QUOTA', `Today's${free ? ' free' : ''} ${NAMES[p] ?? 'provider'} limit is used up. ${wait ? `It resets in ${inWords(wait)}.` : 'Try again tomorrow.'} To go on now, add a key from another provider in Settings.`)
+  e.retryAfter = wait
+  return e
+}
+// Seconds until midnight in Los Angeles, when Gemini's requests per day start again.
+const toPacificMidnight = (now: number) => { const [h, m, s] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number); return 86400 - h * 3600 - m * 60 - s }
+// A 429: is it the limit for the day, and how long until it ends? OpenRouter says when in milliseconds since 1970 (X-RateLimit-Reset, in the header or repeated in the body); the others use Retry-After.
+export function limitOf(p: string, headers: Headers | undefined, body: string, now = Date.now()): { day: boolean; wait?: number } {
+  // OpenRouter also passes on other companies' limits, which concern one model only.
+  const day = p === 'openrouter' ? /free-models-per-day|free_tier_(?:per_day|daily)/i.test(body) : /per[-_ ]?day|\b[RT]PD\b|daily/i.test(body)
+  if (p === 'gemini' && day) return { day, wait: toPacificMidnight(now) } // its own retryDelay is seconds, even for the day
+  const after = Number(headers?.get?.('retry-after'))
+  const at = p === 'openrouter' ? Number(headers?.get?.('x-ratelimit-reset') ?? /"x-ratelimit-reset"\s*:\s*"?(\d{13})\b/i.exec(body)?.[1]) : 0
+  const till = Math.ceil((at - now) / 1000)
+  return { day, wait: after > 0 ? after : till > 0 && till < 90_000 ? till : undefined }
+}
+const LONG_WAIT = 60 // seconds: beyond this, asking again at once is pointless
+// Of two failures, the one to show: first what passes by itself soon, then what the learner can fix, then anything vague. Equal: the shorter known wait, else the later one.
+function clearer(a: any, b: any): any {
+  const rank = (e: any) => e?.name === 'TimeoutError' ? 4 : !(e instanceof HttpError) ? 0 : e.code === 'RATE' ? ((e.retryAfter ?? 0) > LONG_WAIT ? 3 : 5) : ({ BUSY: 4, KEY_REFUSED: 2, QUOTA: 1, NO_CREDIT: 1, BAD_BASE: 1 } as Record<string, number>)[e.code] ?? 0
+  if (!a || rank(a) !== rank(b)) return !a || rank(b) > rank(a) ? b : a
+  return (a.retryAfter ?? Infinity) < (b?.retryAfter ?? Infinity) ? a : b
+}
+// The one word a provider files an error under (INVALID_ARGUMENT, rate_limit_exceeded), for our log: never its sentences, which can repeat the key or the lesson.
+const errorWord = (body: string) => /"(?:status|code|type)"\s*:\s*"([A-Za-z_]{3,40})"/.exec(body)?.[1] ?? 'no reason given'
 
 // Several Gemini keys (free or paid): the main one first, then extras from GEMINI_API_KEYS. A key that runs out of quota hands over to the next.
 const geminiKeys = (env: Record<string, string>) => [env.GEMINI_API_KEY, ...(env.GEMINI_API_KEYS ?? '').split(',')].map((k) => (k ?? '').trim()).filter(Boolean)
@@ -332,19 +366,22 @@ async function geminiOnce(key: string, model: string, system: string, user: stri
     signal: AbortSignal.timeout(attemptMs(deadline)),
   })
   if (!r.ok) {
-    const body = (await r.text()).slice(0, 300)
+    const full = (await r.text()).slice(0, 20_000), body = full.slice(0, 300)
+    if (r.status === 401 || (r.status === 400 && /API_KEY_INVALID|API key (?:not valid|expired)/i.test(full))) throw keyRefused('gemini')
+    if (r.status === 403) throw keyRefused('gemini', 'blocked, or not allowed to use this model')
     if (withSchema && r.status === 400 && schemaComplaint(body)) { // the model refuses the schema: plain JSON mode from now on, this session
       refuseSchema(model)
       return geminiOnce(key, model, system, user, tier, quick, deadline, false)
     }
     if (noThink && r.status === 400) {
-      thinkUnsupported.add(model)
-      return geminiOnce(key, model, system, user, tier, false, deadline, useSchema)
+      const t = await geminiOnce(key, model, system, user, tier, false, deadline, useSchema)
+      thinkUnsupported.add(model) // only when leaving the setting out helped
+      return t
     }
-    if (r.status === 429) { try { observe('gemini', keyHashOf('gemini', key), { model, status: 429, quota: isQuota429(body) }) } catch { /* tier stats are best effort */ } }
+    if (r.status === 429) { try { observe('gemini', keyHashOf('gemini', key), { model, status: 429, quota: isQuota429(full) }) } catch { /* tier stats are best effort */ } }
     const retryable = [429, 500, 502, 503, 504, 404].includes(r.status)
-    const err = new HttpError(retryable ? 503 : 502, retryable ? 'RETRY' : 'LLM_ERROR', `${model} ${r.status}: ${body}`)
-    const ra = Number(r.headers?.get?.('retry-after')); if (r.status === 429 && ra > 0) err.retryAfter = ra
+    const err = new HttpError(retryable ? 503 : 502, retryable ? 'RETRY' : 'LLM_ERROR', `${model} ${r.status}: ${errorWord(full)}`)
+    if (r.status === 429) { const l = limitOf('gemini', r.headers, full); err.retryAfter = l.wait; err.day = l.day; err.free = /free_?tier/i.test(full) }
     throw err
   }
   const j: any = await r.json()
@@ -402,21 +439,26 @@ async function rawCallInner(env: Record<string, string>, system: string, user: s
     const order = als.getStore()?.call?.strongOk === false && order0.some((m) => !/pro/.test(m)) ? order0.filter((m) => !/pro/.test(m)) : order0 // a free key keeps to the flash models
     const backup = backupOrder(env, 'gemini').length > 0
     if (backup && !live.length) return backupCall(env, system, user, 'gemini', tier, deadline) // every Gemini model is cooling down: do not hit them again
-    let lastErr: any = null
+    let lastErr: any = null, soon = false // soon: something other than a daily limit stood in the way
+    const refused = new Set<string>()
     for (const model of order.slice(0, MAX_MODELS)) {
       if (Date.now() > deadline && lastErr) break
       const t0 = Date.now()
       try {
         let t = '', usedKey = ''
-        const keys = geminiKeys(env)
+        const keys = geminiKeys(env).filter((k) => !refused.has(k))
+        let held: any // of several keys, the failure that ends first
+        const rest = (e: any) => (e?.code === 'KEY_REFUSED' ? 2 : e?.day ? 1 : 0)
         for (let ki = 0; ki < keys.length; ki++) {
           try {
             usedKey = keys[ki]
             t = await geminiOnce(keys[ki], model, system, user, tier, true, deadline)
             break
           } catch (e: any) {
-            if (ki < keys.length - 1 && e instanceof HttpError && e.code === 'RETRY' && / 429:/.test(e.message)) continue // this key is out of quota: try the next one
-            throw e
+            if (!held || rest(e) <= rest(held)) held = e
+            if (e?.code === 'KEY_REFUSED') refused.add(keys[ki])
+            if (ki < keys.length - 1 && e instanceof HttpError && (e.code === 'KEY_REFUSED' || (e.code === 'RETRY' && / 429:/.test(e.message)))) continue // this key is refused or out of quota: try the next one
+            throw held
           }
         }
         lastModel = model
@@ -426,26 +468,28 @@ async function rawCallInner(env: Record<string, string>, system: string, user: s
         return t
       } catch (e: any) {
         log(`[llm] ${model} FAIL ${Date.now() - t0}ms ${String(e.message).slice(0, 120).replace(/\s+/g, ' ')}`)
-        lastErr = e
         const msg = String(e.message)
+        if (!lastErr || !/ 404:/.test(msg)) lastErr = e
+        if (e?.code === 'RETRY' && !e.day && !/ 404:/.test(msg)) soon = true
         if (e?.name === 'TimeoutError') H.record(model, 'timeout', Date.now() - t0)
         else if (e instanceof HttpError && e.code === 'RETRY') H.record(model, / 404:/.test(msg) ? '404' : '429', 0, / 429:/.test(msg) ? e.retryAfter : 45) // 5xx: a short 45s rest
-        if (!(e instanceof HttpError) || e.code !== 'RETRY') { if (backup) break; throw e } // a bad key or timeout also tries the backup
+        if (!(e instanceof HttpError) || e.code !== 'RETRY') break // a bad key or timeout also tries the backup
       }
     }
-    if (backup) {
-      log('[llm] gemini exhausted, falling back')
-      return backupCall(env, system, user, 'gemini', tier, deadline) // the last error is the honest one to show
-    }
     const quota = / 429:/.test(String(lastErr?.message))
-    if (!discovered && !quota) throw new HttpError(503, 'NO_MODEL', NO_LIST_MSG)
-    throw new HttpError(
-      503,
-      quota ? 'QUOTA' : 'BUSY',
-      quota
-        ? 'Your Gemini free quota is used up for now. The per-minute limit resets in about a minute and the daily one tomorrow. To keep going now, turn on billing for the key, or add an OpenRouter, NVIDIA or Groq key in Settings.'
-        : 'All Gemini models are busy right now (Google is at capacity). Try again in a minute.',
-    )
+    const own = lastErr && lastErr.code !== 'RETRY' ? lastErr
+      : quota && !soon ? dayUsedUp('gemini', lastErr.retryAfter, lastErr.free)
+      : !discovered && !quota ? new HttpError(503, 'NO_MODEL', NO_LIST_MSG)
+      : new HttpError(
+        503,
+        quota ? 'QUOTA' : 'BUSY',
+        quota
+          ? 'Your Gemini free quota is used up for now. The per-minute limit resets in about a minute and the daily one tomorrow. To keep going now, turn on billing for the key, or add an OpenRouter, NVIDIA or Groq key in Settings.'
+          : 'All Gemini models are busy right now (Google is at capacity). Try again in a minute.',
+      )
+    if (!backup) throw own
+    log('[llm] gemini exhausted, falling back')
+    try { return await backupCall(env, system, user, 'gemini', tier, deadline) } catch (e) { throw clearer(own, e) }
   }
   return backupCall(env, system, user, p, tier, deadline)
 }
@@ -515,17 +559,21 @@ async function compatCall(url: string, label: string, key: string, model: string
       log(`[llm] ${label} ${model} 413, retrying once with cap=${cap}`)
       r = await call(first)
     }
-    if (r.status === 413) throw new HttpError(502, 'LLM_ERROR', m ? `Your ${label} account allows ${limit} tokens a minute for this model, which is too few for this request. Choose another model or provider in Settings.` : `${label} says this request is too large for this model. Choose another model or provider in Settings.`)
+    if (r.status === 413) throw new HttpError(502, 'TOO_LARGE', m ? `Your ${NAMES[label] ?? label} account allows ${limit} tokens a minute for this model, which is too few for this request. Choose another model or provider in Settings.` : `${NAMES[label] ?? label} says this request is too large for this model. Choose another model or provider in Settings.`)
   }
-  if (r.status === 429) {
-    const ra = Number(r.headers?.get?.('retry-after'))
-    o.H?.record(model, '429', 0, ra > 0 ? ra : undefined)
-    try { observe(label, keyHashOf(label, key), { model, status: 429, quota: isQuota429(await r.clone().text().catch(() => '')) }) } catch { /* tier stats are best effort */ }
-    const e = new HttpError(429, 'RATE', `${label} is rate-limited. Wait a moment and try again.`); if (ra > 0) e.retryAfter = ra
+  if (r.status === 429 || (r.status === 402 && r.headers?.get?.('retry-after'))) { // a 402 with a wait: other running requests hold the credit for a moment
+    const body = (await r.text().catch(() => '')).slice(0, 20_000), { day, wait } = limitOf(label, r.headers, body)
+    o.H?.record(model, '429', 0, wait)
+    try { observe(label, keyHashOf(label, key), { model, status: 429, quota: isQuota429(body) }) } catch { /* tier stats are best effort */ }
+    if (day) throw dayUsedUp(label, wait)
+    const name = NAMES[label] ?? label, e = new HttpError(429, 'RATE', (wait ?? 0) > LONG_WAIT ? `${name} is limiting this key. Try again in ${inWords(wait!)}.` : `${name} is rate-limited. Wait a moment and try again.`); e.retryAfter = wait
     throw e
   }
+  if (r.status === 401) throw keyRefused(label)
+  if (r.status === 402) throw noCredit(label)
+  if (r.status === 403 && label === 'nvidia') throw keyRefused(label, 'blocked, or not allowed to use this model') // OpenRouter and Groq use 403 for the text or the model, not for the key
   if (r.status === 404) o.H?.record(model, '404')
-  if (!r.ok) throw new HttpError(502, 'LLM_ERROR', `${label} ${r.status}: ${(await r.text()).slice(0, 300)}`)
+  if (!r.ok) throw new HttpError(502, 'LLM_ERROR', `${label} ${r.status}: ${errorWord((await r.text()).slice(0, 20_000))}`)
   const j: any = await r.json()
   track(label, j, model)
   finished(j?.choices?.[0]?.finish_reason)
@@ -566,12 +614,17 @@ async function compatRun(p: 'openrouter' | 'nvidia' | 'groq', env: Record<string
     if (live.length) models = live
   }
   if (!models.length) throw new HttpError(503, 'NO_MODEL', p==='groq'?'Set a Groq model ID, or auto.':p === 'nvidia' ? 'Set an NVIDIA model name first.' : 'Set an OpenRouter model name first, or auto.')
-  let last: unknown
+  let last: any, freeDone = false
   for (const m of models) {
     if (last && Date.now() > deadline) break
-    try { return await compatCall(c.url, p, key, m, system, user, tier, c.extra, { deadline, H, info: infos.find((i) => i.id === m) }) } catch (e) { last = e }
+    if (freeDone && m.endsWith(':free')) continue // one daily limit covers all of them
+    try { return await compatCall(c.url, p, key, m, system, user, tier, c.extra, { deadline, H, info: infos.find((i) => i.id === m) }) } catch (e: any) {
+      last = clearer(last, e)
+      if (e?.code === 'KEY_REFUSED' && p !== 'nvidia') break // the same key fails for every model
+      if (e?.code === 'QUOTA' && p === 'openrouter') freeDone = true
+    }
   }
-  if (lastResort && !(last instanceof HttpError && (last.code === 'RATE' || last.code === 'TOKEN_LIMIT' || last.code === 'COST_CAP'))) throw new HttpError(503, 'NO_MODEL', `Could not list the ${p === 'groq' ? 'Groq' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} models for your key, and the built-in fallback model did not answer. Check the key and your connection, or set ${c.model} in .env.local to a model name.`)
+  if (lastResort && !(last instanceof HttpError && ['RATE', 'QUOTA', 'KEY_REFUSED', 'NO_CREDIT', 'TOKEN_LIMIT', 'COST_CAP'].includes(last.code))) throw new HttpError(503, 'NO_MODEL', `Could not list the ${p === 'groq' ? 'Groq' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'} models for your key, and the built-in fallback model did not answer. Check the key and your connection, or set ${c.model} in .env.local to a model name.`)
   throw last
 }
 
@@ -598,6 +651,9 @@ export async function customCall(env: Record<string, string>, system: string, us
       const post = (retry: boolean) => customPost(env.CUSTOM_BASE_URL, env.CUSTOM_API_KEY, retry ? { model, messages, max_completion_tokens: capOf(tier) } : { model, messages, temperature: 0.4, max_tokens: capOf(tier) }, inHosted())
       let r = await post(false)
       if (r.status === 400) r = await post(true)
+      if (r.status === 401) throw keyRefused('custom')
+      if (r.status === 402 || (r.status === 429 && /insufficient_quota/.test(r.body))) throw noCredit('custom')
+      if (r.status === 429 && limitOf('custom', undefined, r.body).day) throw dayUsedUp('custom')
       if (r.status === 429) throw new HttpError(429, 'RATE', 'Your provider is rate-limiting this key. Wait a moment and try again.')
       if (r.status < 200 || r.status >= 300) throw new HttpError(502, 'LLM_ERROR', `custom provider answered ${r.status}`) // never the provider's body
       let text: unknown
@@ -606,8 +662,8 @@ export async function customCall(env: Record<string, string>, system: string, us
       lastModel = `custom:${model}`
       return text
     } catch (e) {
-      last = e instanceof CustomError ? new HttpError(e.code === 'BAD_BASE' ? 400 : 502, e.code === 'BAD_BASE' ? 'BAD_BASE' : 'LLM_ERROR', e.message) : e
-      if (last instanceof HttpError && last.code === 'BAD_BASE') break
+      last = clearer(last, e instanceof CustomError ? new HttpError(e.code === 'BAD_BASE' ? 400 : 502, e.code === 'BAD_BASE' ? 'BAD_BASE' : 'LLM_ERROR', e.message) : e)
+      if (last instanceof HttpError && (last.code === 'BAD_BASE' || last.code === 'KEY_REFUSED')) break
     }
   }
   throw last
@@ -619,7 +675,7 @@ async function backupCall(env: Record<string, string>, system: string, user: str
   let last: unknown = new HttpError(503, 'NO_KEY', 'No backup model set.')
   for (const name of backupOrder(env, first)) {
     if (Date.now() > deadline && last instanceof HttpError && last.code !== 'NO_KEY') break
-    try { return await run[name](env, system, user, tier, deadline) } catch (e) { last = e; log(`[llm] ${name} FAIL ${String((e as Error).message).slice(0, 120)}`) }
+    try { return await run[name](env, system, user, tier, deadline) } catch (e) { last = clearer(last, e); log(`[llm] ${name} FAIL ${String((e as Error).message).slice(0, 120)}`) }
   }
   throw last
 }
@@ -650,7 +706,7 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn()
     } catch (e: any) {
-      if (e instanceof HttpError && e.code === 'RATE') {
+      if (e instanceof HttpError && e.code === 'RATE' && !((e.retryAfter ?? 0) > LONG_WAIT)) {
         await new Promise((r) => setTimeout(r, 4000))
         return await fn()
       }

@@ -1,0 +1,128 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { getConcept, gradeItem } from '../api.ts'
+import { sessionId } from '../store.ts'
+import { getPack } from '../db.ts'
+import { parseNumber, unitProblem } from '../engine/grade.ts'
+import { firstWrong, freshAmong, freshFor, promptsOf, type StickItem } from '../engine/stick.ts'
+import type { Course, Evidence, Item } from '../types.ts'
+import Figure from './Figure.tsx'
+import MathText from './MathText.tsx'
+
+interface Props { list: StickItem[]; courses: Course[]; evidence: Evidence[]; onEvidence: (e: Evidence) => void; onOpen: (courseId: string, conceptId: string) => void; onDone: () => void }
+const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`
+
+// "Did it stick?": one new question per topic, no hints, first answer counts. A saved question nobody has answered is used first; only then is one written.
+export default function Stick({ list, courses, evidence, onEvidence, onOpen, onDone }: Props) {
+  const [round] = useState(() => list.slice(0, 3)) // fixed at the start: answering takes a topic off the list
+  const [met] = useState(() => evidence) // and the answers as they were before this round
+  const [i, setI] = useState(0)
+  const [item, setItem] = useState<Item | null>(null)
+  const [choice, setChoice] = useState<number | null>(null)
+  const [answer, setAnswer] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [writing, setWriting] = useState(false)
+  const [tries, setTries] = useState(0)
+  const [result, setResult] = useState<{ ok: boolean; note: string; after: string } | null>(null)
+  const uid = useId()
+  const head = useRef<HTMLHeadingElement>(null)
+  const said = useRef<HTMLDivElement>(null)
+  const shownAt = useRef(0)
+  const t = round[i] as StickItem | undefined
+
+  useEffect(() => {
+    if (!t) return
+    let on = true
+    const course = courses.find((c) => c.id === t.courseId), at = course?.concepts.findIndex((k) => k.id === t.conceptId) ?? -1
+    ;(async () => {
+      const pack = await getPack(t.conceptId).catch(() => null)
+      let q = freshFor(pack, met, t.conceptId, t.rung)
+      if (!q) {
+        if (!course || at < 0) throw new Error('This topic is no longer in a course.')
+        if (on) setWriting(true)
+        const asked = promptsOf(pack)
+        const made = await getConcept(course.intent, course.title, course.concepts[at], course.concepts.slice(0, at), [t.rung], asked, 3, undefined, undefined, course.depth, undefined, undefined, { assessment: true })
+        q = freshAmong(made.rungs.find((r) => r.rung === t.rung)?.items ?? [], asked)
+        if (!q) throw new Error('No new question came back. Try again in a moment.')
+      }
+      if (on) { setWriting(false); setItem(q); shownAt.current = Date.now() }
+    })().catch((e) => { if (on) setErr(e?.message ?? 'Could not prepare a question.') })
+    return () => { on = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [i, tries])
+  useEffect(() => { head.current?.focus() }, [i])
+  useEffect(() => { if (result) said.current?.focus() }, [result])
+
+  const record = (ok: boolean, text: string) => {
+    if (!t || !item) return
+    onEvidence({ format: item.type, itemId: item.id, conceptId: t.conceptId, rung: t.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: text.slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current, source: 'stick' })
+  }
+  async function submit() {
+    if (!item) return
+    if (item.type === 'number' && parseNumber(answer) === null) { setErr('Type a number (units are optional).'); return }
+    const unit = item.type === 'number' && unitProblem(item, answer)
+    if (unit) { setErr(unit); return }
+    setBusy(true); setErr('')
+    try {
+      const g = await gradeItem(item, { choice, answer })
+      record(g.ok, item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer)
+      setResult({ ok: g.ok, note: g.ok ? '' : g.belief ? `A common reason for this answer: ${g.belief}` : g.feedback, after: g.ok ? g.afterwards || (item.keyId ? '' : item.afterwards) : '' })
+    } catch (e: any) {
+      if (e?.code === 'KEY_GONE') { onceMore(); setErr('That question was retired, so it does not count. Here is another.') } else setErr(e.message)
+    } finally { setBusy(false) }
+  }
+  function onceMore() { setErr(''); setItem(null); setChoice(null); setAnswer(''); setTries((n) => n + 1) }
+  function next() { setResult(null); setItem(null); setChoice(null); setAnswer(''); setErr(''); setI(i + 1) }
+
+  if (!t) return (
+    <div className="wrap you">
+      <h1 ref={head} tabIndex={-1}>{round.length ? 'That’s all for now' : 'Nothing to check yet'}</h1>
+      <p>{round.length ? 'Your You page shows what held up.' : 'A topic is ready a week after you last worked on it.'}</p>
+      <button className="primary" onClick={onDone}>See your page</button>
+    </div>
+  )
+  const before = firstWrong(met, t.conceptId)
+  return (
+    <div className="wrap you stick">
+      <p className="lbl">Did it stick?{round.length > 1 && ` ${i + 1} of ${round.length}`}</p>
+      <h1 ref={head} tabIndex={-1}>{t.title}</h1>
+      <p className="muted small">{t.days ? `You last worked on this ${days(t.days)} ago. ` : ''}One new question, no hints. Your first answer counts.</p>
+      {!item && !err && <p className="muted" role="status">{writing ? 'Writing a new question. This can take up to a minute…' : 'Finding a new question…'}</p>}
+      {item && (
+        <>
+          {item.figure && <Figure figure={item.figure} stems={[item.prompt]} />}
+          <p className="lead"><MathText text={item.prompt} /></p>
+          {item.type === 'mcq'
+            ? <fieldset className="opts" disabled={!!result || busy}><legend className="sr">Choose one</legend>
+                {item.options?.map((o, k) => <label key={k} className={`opt ${choice === k ? 'sel' : ''}`}><input type="radio" name={`${uid}-${i}`} checked={choice === k} onChange={() => setChoice(k)} /><span><MathText text={o} /></span></label>)}
+              </fieldset>
+            : <><label className="lbl" htmlFor={`${uid}-a`}>Your answer{item.answerUnit ? ` (${item.answerUnit})` : ''}</label>
+                <textarea id={`${uid}-a`} rows={item.type === 'text' ? 3 : 1} value={answer} disabled={!!result || busy} onChange={(e) => setAnswer(e.target.value)} /></>}
+        </>
+      )}
+      {err && <p className="err" role="alert">{err}</p>}
+      {!item && err && <div className="row"><button className="primary" onClick={onceMore}>Try again</button><button onClick={onDone}>Not now</button></div>}
+      {item && !result && (
+        <div className="row">
+          <button className="primary" onClick={() => void submit()} disabled={busy || (item.type === 'mcq' ? choice === null : !answer.trim())}>{busy ? 'Checking…' : 'Check'}</button>
+          <button disabled={busy} onClick={() => { record(false, ''); setErr(''); setResult({ ok: false, note: '', after: '' }) }}>I don’t remember</button>
+        </div>
+      )}
+      {result && (
+        <>
+          <div className={`result ${result.ok ? 'good' : 'bad'}`} ref={said} tabIndex={-1} role="status">
+            <b>{result.ok ? 'It stuck.' : 'It slipped.'}</b>{' '}
+            {result.ok ? (t.days ? `Right without help, ${days(t.days)} later.` : 'Right without help.') : 'That is normal, and now you know what to go over.'}
+            {result.note && <p><MathText text={result.note} /></p>}
+            {result.ok && before && <p>At first you answered: “<MathText text={before} />”</p>}
+            {result.after && <div className="after"><MathText text={result.after} /></div>}
+          </div>
+          <div className="row">
+            {!result.ok && <button className="primary" onClick={() => onOpen(t.courseId, t.conceptId)}>Go over it</button>}
+            <button className={result.ok ? 'primary' : ''} onClick={i + 1 < round.length ? next : onDone}>{i + 1 < round.length ? 'Next topic' : 'See your page'}</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

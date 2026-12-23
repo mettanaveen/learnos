@@ -18,8 +18,10 @@ import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/dept
 import { setWriting, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
+import { stickList } from './engine/stick.ts'
 import SharedView, { GuestBar } from './components/SharedView.tsx'
 const MixedReview = lazy(() => import('./components/MixedReview.tsx'))
+const Stick = lazy(() => import('./components/Stick.tsx'))
 import type { Missing, Reteach, Weak } from './api.ts'
 import { getTeach, putTeach } from './db.ts'
 import { markRenewFailed, rebuildLesson, renewFailedAt, staleLesson } from './rebuild.ts'
@@ -57,7 +59,7 @@ import { syncNow } from './clock.ts'
 import { deleteCourseDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 
-type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
+type View = { name: 'home' } | { name: 'you' } | { name: 'mixed' } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
 const loading = <p className="muted" role="status">Loading…</p>
 
@@ -99,7 +101,7 @@ export default function App() {
   }, [name])
   useEffect(() => {
     // where we have been, for Recents (Back is in nav.ts)
-    if (view.name === 'home' || view.name === 'you' || view.name === 'mixed') return
+    if (view.name === 'home' || view.name === 'you' || view.name === 'mixed' || view.name === 'stick') return
     const e = view.name === 'field' ? { courseId: '', field: view.field } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId }
     setRecent((r) => {
       const next = [e, ...r.filter((x) => !(x.courseId === e.courseId && x.conceptId === e.conceptId && x.field === e.field))].slice(0, 8)
@@ -110,7 +112,7 @@ export default function App() {
   useEffect(() => {
     // Save the exact view on every change, Home included: reload reopens here. Not before boot has restored the saved view, or it would overwrite it with Home.
     if (!ready) return
-    const e: Omit<Resume, 'at'> = view.name === 'home' || view.name === 'mixed' ? { view: 'home' } : view.name === 'you' ? { view: 'you' } : view.name === 'field' ? { field: view.field } : view.name === 'book' ? { view: 'book', courseId: view.courseId } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId, ...(tabs[view.courseId] ? { tab: tabs[view.courseId] } : {}) }
+    const e: Omit<Resume, 'at'> = view.name === 'home' || view.name === 'mixed' ? { view: 'home' } : view.name === 'you' || view.name === 'stick' ? { view: 'you' } : view.name === 'field' ? { field: view.field } : view.name === 'book' ? { view: 'book', courseId: view.courseId } : view.name === 'card' ? { courseId: view.courseId, conceptId: view.conceptId } : { courseId: view.courseId, ...(tabs[view.courseId] ? { tab: tabs[view.courseId] } : {}) }
     if (settingsOpen) e.settings = true
     const at = Date.now()
     try { localStorage.setItem('learnos.resume', JSON.stringify({ ...e, at })) } catch { /* ignore */ }
@@ -613,13 +615,13 @@ export default function App() {
   useEffect(() => {
     const c = 'courseId' in view ? courses.find((x) => x.id === view.courseId) : undefined
     const k = view.name === 'card' ? c?.concepts.find((x) => x.id === view.conceptId) : undefined
-    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'you' ? 'You' : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
+    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'you' ? 'You' : view.name === 'stick' ? 'Did it stick?' : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
     document.title = t ? `${stripMath(t)} - learnos` : 'learnos'
   }, [view, courses, lost, settingsOpen])
   const nav = useNav<View>({
     view, home: { name: 'home' }, ready, shown: !showLog && !showLegal && !showShared && !lost, pane: paneRef,
     open: (v) => { flush(); if (v.name === 'card') void openConcept(v.courseId, v.conceptId); else setView(v) }, // openConcept loads the lesson if it was locked when we left
-    exists: (v) => v.name === 'mixed' || resolveView(v, coursesRef.current).ok,
+    exists: (v) => v.name === 'mixed' || v.name === 'stick' || resolveView(v, coursesRef.current).ok,
   })
   if (showLog && debugOn()) return <Suspense fallback={loading}><DevLog /></Suspense>
   if (showLegal) return <Legal />
@@ -635,7 +637,7 @@ export default function App() {
   const cardConcept = view.name === 'card' && course ? course.concepts.find((k) => k.id === view.conceptId) : undefined
 
   setCrashView(view.name) // for the crash screen's bug report
-  const gone = view.name === 'mixed' ? { ok: true as const } : resolveView(view, courses)
+  const gone = view.name === 'mixed' || view.name === 'stick' ? { ok: true as const } : resolveView(view, courses)
   const go = (v: View) => { flush(); setView(v) }
   const recents: Recent[] = recent.flatMap((r): Recent[] => {
     if (r.field) return courses.some((c) => fieldOf(c) === r.field) ? [{ key: `f:${r.field}`, label: r.field, sub: 'Field', go: () => go({ name: 'field', field: r.field! }) }] : []
@@ -680,6 +682,7 @@ export default function App() {
           name={name}
           onOpenField={(f) => go({ name: 'field', field: f })}
           onMixed={() => go({ name: 'mixed' })}
+          onStick={() => go({ name: 'stick' })}
           onOpenCourse={(id) => go({ name: 'course', courseId: id })}
           onOpenConcept={openConcept}
           onNewCourse={newCourse}
@@ -692,7 +695,11 @@ export default function App() {
         />
       )}
 
-      {status.configured && view.name === 'you' && <Suspense fallback={loading}><You courses={[...courses, ...archived]} evidence={evidence} name={name} onName={setName} onOpen={(cid, kid) => { if (findCourse(cid)) void openConcept(cid, kid); else setArchiveOpen(true) }} onHome={() => go({ name: 'home' })} /></Suspense>}
+      {status.configured && view.name === 'you' && <Suspense fallback={loading}><You courses={[...courses, ...archived]} active={courses} demo={demo} onStick={(id) => go({ name: 'stick', ...(id ? { conceptId: id } : {}) })} evidence={evidence} name={name} onName={setName} onOpen={(cid, kid) => { if (findCourse(cid)) void openConcept(cid, kid); else setArchiveOpen(true) }} onHome={() => go({ name: 'home' })} /></Suspense>}
+
+      {status.configured && view.name === 'stick' && (
+        <Suspense fallback={loading}><Stick list={stickList(courses, evidence, Date.now(), demo).ready.filter((x) => !view.conceptId || x.conceptId === view.conceptId)} courses={courses} evidence={evidence} onEvidence={onEvidence} onOpen={(cid, kid) => void openConcept(cid, kid)} onDone={() => go({ name: 'you' })} /></Suspense>
+      )}
 
       {status.configured && view.name === 'mixed' && (
         <Suspense fallback={loading}><MixedReview courses={courses} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>

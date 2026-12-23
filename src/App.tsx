@@ -12,11 +12,11 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
+  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
-import { setWriting, wasTried } from './engine/complete.ts'
+import { isSettled, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
 import { stickList } from './engine/stick.ts'
@@ -80,6 +80,7 @@ export default function App() {
   const [cursorState, setCursorState] = useState<CardState | null>(null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<Record<string, string>>({})
+  const [stepsErr, setStepsErr] = useState<Record<string, string>>({}) // the next steps of a topic: '' while they are written, else why they could not be
   const [showLog, setShowLog] = useState(location.hash === '#/log')
   const [showLegal, setShowLegal] = useState(location.hash === '#/privacy')
   const [showShared, setShowShared] = useState(location.hash === '#/shared')
@@ -254,7 +255,6 @@ export default function App() {
       const key = `${c.id}:${rungs.join(',')}`
       if (!force && inflight.current.has(key)) return 0
       inflight.current.add(key)
-      setWriting(c.id, rungs, true)
       try {
         const idx = course.concepts.findIndex((x) => x.id === c.id)
         // More questions: send what the learner read on this rung, so new items are checked against it (no answers inside).
@@ -290,8 +290,9 @@ export default function App() {
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
           await (reteach ? replacePack(merged, rungs) : savePack(merged))
-          setPacks((prev) => ({ ...prev, [c.id]: merged }))
+          if (!force && wanted.length) await countSteps(c.id)
           if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
+          setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
         })
         setLoadErr((e) => {
           const { [c.id]: _g, ...rest } = e
@@ -302,7 +303,6 @@ export default function App() {
         if (rungs.includes(0) && !force) setLoadErr((prev) => ({ ...prev, [c.id]: e.message }))
         throw e
       } finally {
-        setWriting(c.id, rungs, false)
         inflight.current.delete(key)
       }
     },
@@ -453,6 +453,20 @@ export default function App() {
     return () => clearTimeout(t)
   }, [near, ready])
 
+  // The next steps to write, two at a time: up to the stage ceiling, not written yet and not left out by the writer.
+  const stepsToWrite = (course: Course, pack: ConceptPack) => {
+    const have = new Set(pack.rungs.map((r) => r.rung))
+    return Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(pack.id, r)).slice(0, 2)
+  }
+  const writeSteps = (course: Course, c: OutlineConcept, want: number[]) => {
+    if (inflight.current.has(`${c.id}:${want.join(',')}`)) return
+    const show = (text?: string) => setStepsErr(({ [c.id]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [c.id]: text }))
+    show('')
+    ensure(course, c, want).then(() => { if (![...inflight.current].some((k) => k.startsWith(`${c.id}:`))) show() }, (e) => { // the pair after it may be under way
+      want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1))
+      show(e.message)
+    })
+  }
   // Background: deeper levels up to the stage ceiling, then the next concept's first level.
   useEffect(() => {
     if (view.name !== 'card') return
@@ -462,9 +476,9 @@ export default function App() {
     const c = course.concepts.find((x) => x.id === view.conceptId)
     if (!c) return
     if (unmetPrereqs(evidence, course, c.id, demo ? DEMO_CONFIG : DEFAULT_CONFIG).length > 0) return // no paid writing for a concept that cannot be opened
-    const have = new Set(pack.rungs.map((r) => r.rung))
-    const want = Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(c.id, r) && (retries.current.get(`${c.id}:${r}`) ?? 0) < 2).slice(0, 2)
-    if (want.length) ensure(course, c, want).catch(() => want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1)))
+    const want = stepsToWrite(course, pack)
+    if (want.length && !isSettled(c.id)) void countSteps(c.id)
+    if (want.length && want.every((r) => (retries.current.get(`${c.id}:${r}`) ?? 0) < 2)) writeSteps(course, c, want) // no later step while an earlier one is missing
     const i = course.concepts.findIndex((x) => x.id === view.conceptId)
     const nx = course.concepts[i + 1]
     if (nx && !attempted.current.has(`${nx.id}:0`) && unmetPrereqs(evidence, course, nx.id, demo ? DEMO_CONFIG : DEFAULT_CONFIG).length === 0) {
@@ -801,6 +815,8 @@ export default function App() {
             onGrounding={(got) => void saveGrounding(course, cardConcept.id, got)}
             onChangeAssumption={(cl, ans) => void changeAssumption(course, cl, ans)}
             onRetry={() => openConcept(course.id, cardConcept.id)}
+            stepsError={stepsErr[cardConcept.id]}
+            onRetrySteps={() => writeSteps(course, cardConcept, stepsToWrite(course, packs[cardConcept.id]))}
             {...((nx) => (nx ? { onNext: () => openConcept(course.id, nx.id), nextTitle: nx.title } : {}))(course.concepts[course.concepts.findIndex((k) => k.id === cardConcept.id) + 1])}
             onRenew={() => renewConcept(course, cardConcept)}
             onHome={() => { flush(); setView({ name: 'home' }) }}

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import { forgetCleared, forgetTried, hasClearedFlag, rememberCleared, rememberRungs, rememberTestedOut, rememberTried, triedOf } from './engine/complete.ts'
+import { forgetCleared, forgetTried, hasClearedFlag, isCounted, rememberCleared, rememberCounted, rememberRungs, rememberTestedOut, rememberTried, settleFinished, triedOf } from './engine/complete.ts'
 import { conceptCleared } from './engine/depth.ts'
 import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
@@ -205,8 +205,8 @@ export function scrubLocal(keys: string[], recentJson: string | null, courseId: 
   return { remove, recent }
 }
 
-// Pure: this course's per-concept meta keys (teach:/tried:/cleared:/testout:/testout-tried:), judged by the concept id inside the key.
-const CONCEPT_META = ['teach:', 'tried:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:']
+// Pure: this course's per-concept meta keys (teach:/tried:/steps:/cleared:/testout:/testout-tried:), judged by the concept id inside the key.
+const CONCEPT_META = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:']
 export function courseMetaKeys(keys: string[], courseId: string, conceptIds: string[]): string[] {
   const own = new Set(conceptIds)
   return keys.filter((k) => {
@@ -300,18 +300,22 @@ export const listPacks = async () => (await db.packs.toArray()).map((r) => r.pac
 export const loadEngineState = async (): Promise<void> => {
   if (typeof indexedDB === 'undefined') return
   try {
-    const [packs, meta] = await Promise.all([db.packs.toArray(), db.meta.toArray()])
+    const [packs, meta, courses, evidence] = await Promise.all([db.packs.toArray(), db.meta.toArray(), db.courses.toArray(), db.evidence.toArray()])
     packs.forEach((r) => note(r.pack)) // after a reload, earlier topics still know their steps
     meta.forEach((r) => {
       if (r.key.startsWith('tried:')) rememberTried(r.key.slice(6), r.value as number[])
+      else if (r.key.startsWith('steps:')) rememberCounted(r.key.slice(6))
       else if (r.key.startsWith('testout:')) rememberTestedOut(r.key.slice(8))
       else if (r.key.startsWith('cleared:')) rememberCleared(r.key.slice(8))
     })
+    settleFinished(courses, evidence)
   } catch { /* the lessons still open; locks fall back to the live evidence */ }
 }
 const engineLoaded = loadEngineState()
 export const engineReady = () => engineLoaded
 export const markTried = (conceptId: string, rungs: number[]) => { rememberTried(conceptId, rungs); return putMeta(`tried:${conceptId}`, triedOf(conceptId)) }
+// From now on this topic's steps still to come count (see complete.ts).
+export const countSteps = async (conceptId: string) => { if (isCounted(conceptId)) return; rememberCounted(conceptId); await putMeta(`steps:${conceptId}`, true) }
 export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach(unsaved(`teach:${conceptId}`) ?? (await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)
 export const putTeach = (conceptId: string, t: Teach) => putMeta(`teach:${conceptId}`, t)
 export const markTestedOut = (conceptId: string) => { rememberTestedOut(conceptId); return Promise.all([putMeta(`testout:${conceptId}`, true), putMeta(`cleared:${conceptId}`, true)]) }

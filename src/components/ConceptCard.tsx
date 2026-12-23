@@ -61,6 +61,8 @@ interface Props {
   onEvidence: (e: Evidence) => void
   onMore: (rung: number, asked: string[], count?: number, weak?: Weak) => Promise<number>
   onRetry: () => void
+  stepsError?: string // the next steps: '' while they are written, else why they could not be
+  onRetrySteps?: () => void
   onNext?: () => void // the next topic in the course, if there is one
   nextTitle?: string
   onRenew: () => Promise<void>
@@ -848,6 +850,12 @@ export default function ConceptCard(p: Props) {
             </p>
           )}
           {err && <p className="err">{err}</p>}
+          {nextRung === undefined && p.stepsError !== undefined && (p.stepsError === '' ? <p className="muted small" role="status">Writing the next steps…</p> : (
+            <div className="invite" role="status">
+              <p>The next steps of this topic could not be written. {p.stepsError}</p>
+              <button onClick={p.onRetrySteps}>Try again</button>
+            </div>
+          ))}
           {mastered && nextState === 'offered' && nextRung !== undefined && (
             <div className="invite">
               <p>

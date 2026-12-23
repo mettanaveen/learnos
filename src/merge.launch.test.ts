@@ -52,7 +52,7 @@ describe('mergeRows: keyed tables', () => {
 })
 
 describe('mergeRows: meta flags', () => {
-  it.each(['cleared:c1.1', 'testout:c1.1', 'testout-tried:c1.1'])('%s once true stays true, whichever side is newer', (key) => {
+  it.each(['cleared:c1.1', 'testout:c1.1', 'testout-tried:c1.1', 'steps:c1.1'])('%s once true stays true, whichever side is newer', (key) => {
     const t = { key, value: true, updatedAt: 1 }, f = { key, value: false, updatedAt: 99 }
     expect(mergeRows('meta', [t], [f])[0].value).toBe(true)
     expect(mergeRows('meta', [f], [t])[0].value).toBe(true)

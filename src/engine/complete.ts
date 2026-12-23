@@ -38,16 +38,29 @@ export const triedOf = (conceptId: string) => [...(tried.get(conceptId) ?? [])]
 export const forgetTried = (conceptId: string) => { tried.delete(conceptId) }
 export const wasTried = (conceptId: string, rung: number) => tried.get(conceptId)?.has(rung) ?? false
 
-// Rungs being written right now: only these count as "still to come".
-const writing = new Set<string>()
-export const setWriting = (conceptId: string, rungs: number[], on: boolean) => { for (const r of rungs) on ? writing.add(`${conceptId}:${r}`) : writing.delete(`${conceptId}:${r}`) }
+// Topics whose steps still to come count (persisted as db.meta `steps:<id>`). Older versions counted only the steps already written, so a topic finished
+// there has no such mark: it stays finished, until it gets a new step.
+const counted = new Set<string>()
+const settled = new Set<string>()
+export const rememberCounted = (conceptId: string) => { counted.add(conceptId); settled.delete(conceptId) }
+export const isCounted = (conceptId: string) => counted.has(conceptId)
+export const isSettled = (conceptId: string) => settled.has(conceptId)
+// Run once at the start, when all of the above is loaded.
+export function settleFinished(courses: { depth?: unknown; intent?: unknown; concepts: { id: string }[] }[], evidence: Evidence[]) {
+  const by = new Map<string, Evidence[]>()
+  for (const e of evidence) { const l = by.get(e.conceptId); if (l) l.push(e); else by.set(e.conceptId, [e]) }
+  for (const c of courses) for (const { id } of c.concepts) {
+    const mine = by.get(id)
+    if (mine && !counted.has(id) && conceptComplete(mine, id, rungsFor(c).filter((r) => written.get(id)?.includes(r)))) settled.add(id)
+  }
+}
 
-// The steps of one concept, in order: those written, plus those being written now. With no saved lesson yet, the course ceiling list.
+// The steps of one concept, in order: those written, plus those still to come (neither written nor left out by the writer). With no saved lesson yet, the course ceiling list.
 export function stepsOf(course: { depth?: unknown; intent?: unknown }, conceptId: string): number[] {
   const base = rungsFor(course)
   const known = written.get(conceptId)
   if (!known?.length) return base
-  return base.filter((r) => known.includes(r) || writing.has(`${conceptId}:${r}`))
+  return base.filter((r) => known.includes(r) || (!settled.has(conceptId) && !wasTried(conceptId, r)))
 }
 
 // For the progress line: one entry per step, filled when passed.

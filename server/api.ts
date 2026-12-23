@@ -979,6 +979,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     const wk = weakBlock(b.weak, fence, profile, saver)
     const nearCap = () => { try { const lim = als.getStore()?.limit ?? DEFAULT_LIMIT; const cc = als.getStore()?.costCap ?? 0; return (lim > 0 && tokensToday(whoNow()) >= lim * 0.9) || (cc > 0 && costToday(whoNow()) >= cc * 0.9) } catch { return false } }
     const reteach = !!cleanReteach(b.reteach)
+    const mayBeNone = !asked.length && rungs.length > 0 && rungs.every((r) => r > 2) // the writer may leave every one of these out (a theory-only topic): an empty list is an answer then
     // Lean prompt: More questions with a TAUGHT brief get the questions-only prompt and no SOURCES (TAUGHT already carries the lesson); other calls get the fixed core plus only the tails they need.
     const system = tc ? MORE_QUESTIONS_SYSTEM : conceptSystem({ extended: !!(payload as any).extended, variation: asked.length > 0 || !!wk, reteach, visual })
     const srcBlock = tc ? '' : grounded
@@ -990,9 +991,10 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
         taught: tc?.block ?? '', weak: wk, retry: retryNote,
       })
       const instruction = b.assessment === true ? '\nIndependent practice assessment. Include a transfer item requiring a new scenario, changed constraints and an independently solvable answer. Avoid all previous prompts. Follow supplied outcomes. Keep answers in key fields only.' : ''
-      return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined, usable: tc ? undefined : (v) => Array.isArray(v?.rungs) && v.rungs.length > 0 })
+      return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined, usable: tc ? undefined : (v) => Array.isArray(v?.rungs) && (v.rungs.length > 0 || mayBeNone) })
     }
     let raw = await ask({})
+    const none = mayBeNone && raw?.rungs?.length === 0
     if (Array.isArray(raw?.rungs)) {
       const prune = (r: any) => { for (const x of r.rungs ?? []) if (Array.isArray(x?.items)) { const d = dedupeItems(x.items, asked); x.items = d.kept.length || asked.length ? d.kept : x.items.slice(0, 1); x.__dropped = d.dropped } } // the first lesson never has an empty rung; More/Review may (the client sees added===0)
       prune(raw)
@@ -1029,7 +1031,7 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     else if (out && typeof out === 'object' && !tc && Array.isArray(out.rungs)) { out.sources = []; out.cites = []; out.grounded = { parts: 0, cited: 0 } } // finder ran, nothing found: the client may still match later
     if (out && typeof out === 'object') { out.buildsOn = builds; const links = keepLinks(raw?.links, learned); if (links.length) out.links = links; else delete out.links }
     // A first lesson with no questions at all is not a lesson: a clear error, never a 200 (More/Review may add nothing; the client sees added===0).
-    if (out && typeof out === 'object' && !asked.length && Array.isArray(out.rungs) && !out.rungs.some((x: any) => Array.isArray(x?.items) && x.items.length)) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back without any questions. Try Rebuild this lesson, or pick a different model.')
+    if (!none && out && typeof out === 'object' && !asked.length && Array.isArray(out.rungs) && !out.rungs.some((x: any) => Array.isArray(x?.items) && x.items.length)) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back without any questions. Try Rebuild this lesson, or pick a different model.')
     if ((out === null || typeof out !== 'object' || Array.isArray(out)) && !asked.length) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
     if (out && typeof out === 'object' && !asked.length && !Array.isArray(out.rungs)) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
     if (out && typeof out === 'object') delete out.defs // only read below, never returned

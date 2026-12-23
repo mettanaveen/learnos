@@ -236,6 +236,8 @@ export interface Course {
   createdAt: number
   lastActiveAt: number
   lastConceptId?: string
+  updatedAt?: number // the last edit (opening is none), and the last edit of each field; both are written by the database (see courses.ts)
+  at?: Record<string, number>
   archived?: boolean
   plannedDepth?: Depth // the depth the concept list was planned for
   examDate?: string // optional exam day (YYYY-MM-DD); while it is ahead, review intervals are compressed to fit

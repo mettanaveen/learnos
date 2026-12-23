@@ -59,8 +59,7 @@ export default function RebuildPlan({ course, evidence, onChanged }: { course: C
     const old = new Set(p.concepts.map((k) => k.id))
     const kept = course.concepts.filter((k) => !old.has(k.id) && started(k.id)).map((k) => ({ ...k, earlier: true, prereqs: k.prereqs.filter((x) => old.has(x)) })) // progress made in the new plan stays visible
     const next: Course = { ...keep, query: p.query, title: p.title ?? course.title, intent: p.intent ?? course.intent, concepts: [...p.concepts, ...kept] }
-    await putCourse(next)
-    onChanged(next)
+    onChanged((await putCourse(next, course)) ?? next)
   }
 
   return (

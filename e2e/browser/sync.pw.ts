@@ -209,3 +209,48 @@ test('an answer given while the combined copy is uploaded is saved too', async (
   await expect.poll(() => other.evaluate(() => localStorage.getItem('learnos.dirty'))).toBeNull()
   await other.context().close()
 })
+
+const topics = (d: Disk): string[] => d?.snapshot.tables.courses[0]?.concepts.map((c: any) => c.title) ?? []
+const addTopic = async (page: Page, title: string) => { await page.locator('summary', { hasText: 'Add what you learned today' }).click(); await page.getByPlaceholder('Say it in your own words: the topic you covered').fill(title); await page.getByRole('button', { name: 'Add to course' }).click() }
+
+test('topics added on one device stay when the other opens a lesson of the course', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await you(other)
+  await expect.poll(() => meta(disk.now, 'resume')?.view).toBe('you')
+
+  await openCourse(page)
+  await addTopic(page, 'Ice cores')
+  await expect.poll(() => topics(disk.now)).toContain('Ice cores')
+  const laptop = disk.now!.savedBy
+  await lesson(other)
+  await expect.poll(() => disk.now!.savedBy).not.toBe(laptop)
+  expect(topics(disk.now)).toContain('Ice cores')
+  await other.reload()
+  await openCourse(other)
+  await expect(other.getByText('Ice cores').first()).toBeVisible()
+  await other.context().close()
+})
+
+test('a second tab that still holds the old course keeps the topics added in the first', async ({ page, context }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  const tab = await context.newPage()
+  await join(tab, disk)
+  await tab.goto('/')
+  await openCourse(tab)
+  await openCourse(page)
+  await addTopic(page, 'Ice cores')
+  await expect.poll(() => topics(disk.now)).toContain('Ice cores')
+  await tab.getByRole('textbox', { name: 'Exam date' }).fill('2027-02-01')
+  await expect.poll(() => disk.now?.snapshot.tables.courses[0].examDate).toBe('2027-02-01')
+  expect(topics(disk.now)).toContain('Ice cores')
+  await expect(tab.getByText('Ice cores').first()).toBeVisible()
+})

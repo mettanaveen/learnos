@@ -5,6 +5,7 @@ import { parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
 import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
 import { foldNotes } from './notes.ts'
+import { applyEdit, stampEdit } from './courses.ts'
 import { mergeExam, parseExam, type ExamLog, type Mark } from './engine/examEvidence.ts'
 import type { CardState, ConceptPack, Course, Evidence, Idea, Project } from './types.ts'
 
@@ -41,11 +42,12 @@ db.version(4).stores({ tombstones: '[kind+id]' })
 // Version 3: courses get an updatedAt, so two devices that both changed can be merged row by row (see merge.ts). No index change.
 db.version(3).stores({}).upgrade((tx) => tx.table('courses').toCollection().modify((c: { updatedAt?: number; lastActiveAt?: number; createdAt?: number }) => { if (c.updatedAt === undefined) c.updatedAt = c.lastActiveAt ?? c.createdAt ?? 0 }))
 
-// Every write to courses and meta stamps updatedAt, so no call site has to remember. Rows brought in by an import or merge keep the stamp they came with.
+// Every edit of courses and meta stamps updatedAt, so no call site has to remember. Rows brought in by an import or merge keep the stamp they came with.
+// A course that was only opened gets no stamp, and an edited one also remembers which fields changed (see courses.ts).
 let stamping = true
 const stampOn = (t: 'courses' | 'meta') => {
   db.table(t).hook('creating', (_k, obj: { updatedAt?: number }) => { if (stamping && obj.updatedAt === undefined) obj.updatedAt = syncNow() })
-  db.table(t).hook('updating', (mods: object) => (stamping && !('updatedAt' in mods) ? { updatedAt: syncNow() } : undefined))
+  db.table(t).hook('updating', (mods: object, _k, old: object) => (!stamping || 'updatedAt' in mods ? undefined : t === 'courses' ? stampEdit(Object.keys(mods), old, syncNow()) : { updatedAt: syncNow() }))
 }
 stampOn('courses')
 stampOn('meta')
@@ -236,7 +238,15 @@ export async function deleteCourse(id: string): Promise<void> {
     if (recent !== null) localStorage.setItem('learnos.recent', recent)
   } catch { /* no localStorage */ }
 }
-export const putCourse = (c: Course) => db.courses.put(c) // updatedAt is stamped by the courses hook
+// `base` is the course `c` was made from: only the difference is written, so what another tab added meanwhile stays. Returns the course as it is stored now,
+// or nothing when it was deleted meanwhile. updatedAt is stamped by the courses hook.
+export const putCourse = (c: Course, base?: Course): Promise<Course | undefined> => db.transaction('rw', db.courses, db.tombstones, async () => {
+  const old = await db.courses.get(c.id)
+  if (!old && base && (await db.tombstones.get(['course', c.id]))) return undefined
+  const next: Course = old ? (base ? applyEdit(old, base, c) : { ...c, updatedAt: old.updatedAt, at: old.at }) : { ...c }
+  await db.courses.put(next)
+  return next
+})
 export const touchCourse = (id: string, conceptId?: string) =>
   db.courses.update(id, { lastActiveAt: Date.now(), ...(conceptId ? { lastConceptId: conceptId } : {}) })
 

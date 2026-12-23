@@ -32,6 +32,5 @@ export async function replanCourse(course: Course, evidence: Evidence[], q: stri
   const syllabus = out.syllabus ? { ...out.syllabus, outcomes: out.syllabus.outcomes.map((x) => ({ ...x, conceptIds: concepts.filter((c) => c.outcomes?.includes(x.id)).map((c) => c.id) })) } : course.syllabus
   const clarifications = fillAssumed(course.clarifications, out.assumed)
   const next: Course = { ...keep, ...(clarifications ? { clarifications } : {}), query: q, title: out.title || course.title, intent: out.intent, concepts, ...(syllabus ? { syllabus } : {}), previous: { at: now, query: course.query, concepts: course.concepts, title: course.title, intent: course.intent }, rebuiltAt: now }
-  await putCourse(next)
-  return { course: next }
+  return { course: (await putCourse(next, course)) ?? next }
 }

@@ -7,10 +7,11 @@
 import { syncNow } from './clock.ts'
 import { mergeExam } from './engine/examEvidence.ts'
 import { mergeStates } from './notes.ts'
+import { mergeCourse, stampOf } from './courses.ts'
 type Rec = Record<string, any>
 type Backup = { tables: Record<string, Rec[]>; local: Record<string, string> }
 const KEY: Record<string, string> = { courses: 'id', packs: 'conceptId', progress: 'conceptId', meta: 'key', projects: 'id' }
-export const stampOf = (r: Rec): number => Number(r.updatedAt ?? r.fetchedAt ?? r.lastActiveAt ?? 0) || 0
+export { stampOf }
 export const SKEW_MS = 5 * 60_000 // a stamp later than now + this is a wrong clock: it counts as now + this
 const cap = (t: number, now: number) => Math.min(t, now + SKEW_MS)
 const UNION_FLAGS = ['cleared:', 'testout:', 'testout-tried:'] // once true, always true
@@ -50,6 +51,8 @@ function courseOfRow(table: string, r: Rec): string | undefined {
   if (table === 'projects') return r.courseId
   return typeof r.courseId === 'string' && r.courseId ? r.courseId : typeof r.conceptId === 'string' ? courseOfId(r.conceptId) : undefined
 }
+// Written by the app itself while a lesson is only open: no sign that the learner went on with a deleted course.
+const byItself = (table: string, r: Rec) => table === 'packs' || (table === 'meta' && ['tried:', 'renewfail:', 'teach:'].some((p) => String(r.key).startsWith(p)))
 const lastChange = (table: string, r: Rec) => (table === 'evidence' ? Number(r.at) || 0 : stampOf(r))
 
 export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow()): Rec[] {
@@ -63,7 +66,7 @@ export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow
   const out = new Map<unknown, Rec>(mine.map((r) => [r[key], r]))
   for (const r of disk) {
     const have = out.get(r[key])
-    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : newer(have, r, now))
+    out.set(r[key], !have ? r : table === 'meta' ? mergeMeta(have, r, now) : table === 'progress' ? mergeProgress(have, r, now) : table === 'courses' ? mergeCourse(have, r, newer(have, r, now), (t) => cap(t, now)) : newer(have, r, now))
   }
   return [...out.values()]
 }
@@ -83,7 +86,7 @@ export function applyTombstones(tables: Record<string, Rec[]>, now = syncNow()):
   const revived = new Set<string>()
   for (const t of Object.keys(tables)) {
     if (t === 'tombstones') continue
-    for (const r of tables[t]) for (const k of keysOf(t, r)) if (cap(lastChange(t, r), now) > dead.get(k)!) revived.add(k)
+    for (const r of tables[t]) if (!byItself(t, r)) for (const k of keysOf(t, r)) if (cap(lastChange(t, r), now) > dead.get(k)!) revived.add(k)
   }
   for (const t of Object.keys(tables)) {
     if (t === 'tombstones') continue

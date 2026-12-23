@@ -89,6 +89,12 @@ export default function App() {
   coursesRef.current = courses
   // The one way to change the course list: the ref moves first, so a following read in the same tick sees it.
   const commitCourses = (next: Course[] | ((cs: Course[]) => Course[])) => { coursesRef.current = typeof next === 'function' ? next(coursesRef.current) : next; setCourses(coursesRef.current) }
+  // Shows and stores a changed course. `base` is the one it was made from: only the difference is written, and what another tab added meanwhile then shows here too.
+  const saveCourse = async (next: Course, base: Course) => {
+    commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x)))
+    const got = await putCourse(next, base).catch(() => setDbOk(false))
+    if (got) commitCourses((cs) => cs.map((x) => (x === next ? got : x))) // changed again meanwhile: that write brings it
+  }
   const paneRef = useRef<HTMLElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
@@ -263,7 +269,7 @@ export default function App() {
           const cur = coursesRef.current.find((x) => x.id === course.id)
           const known = new Set([...(cur?.pendingAsks ?? []).map((a) => a.id + (a.conceptId ?? '')), ...(cur?.clarifications ?? []).map((x) => x.askId + (x.conceptId ?? ''))])
           const add = fresh.asks.filter((a) => !known.has(a.id + (a.conceptId ?? '')))
-          if (cur && add.length) { const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), ...add].slice(0, 9) }; commitCourses((cs) => cs.map((x) => (x.id === nx.id ? nx : x))); await putCourse(nx).catch(() => {}) }
+          if (cur && add.length) { const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), ...add].slice(0, 9) }; await saveCourse(nx, cur) }
         }
         delete fresh.asks
         const wanted = fresh.rungs.filter((r) => rungs.includes(r.rung))
@@ -313,7 +319,7 @@ export default function App() {
       const cur = coursesRef.current.find((x) => x.id === course.id)
       if (cur && wantsBookAsk(merged) && ![...(cur.pendingAsks ?? []), ...(cur.clarifications ?? []).map((x) => ({ id: x.askId }))].some((a) => a.id === BOOK_ASK_ID)) {
         const nx: Course = { ...cur, pendingAsks: [...(cur.pendingAsks ?? []), bookAsk(conceptId)].slice(0, 9) }
-        commitCourses((cs) => cs.map((x) => (x.id === nx.id ? nx : x))); await putCourse(nx).catch(() => {})
+        await saveCourse(nx, cur)
       }
     })
   }, [])
@@ -324,7 +330,8 @@ export default function App() {
     const cl = toClarifications(asks, answers)
     let next: Course = { ...c, clarifications: mergeClarifications(c.clarifications, cl), pendingAsks: (c.pendingAsks ?? []).filter((a) => !asks.some((x) => x.id === a.id && (x.conceptId ?? '') === (a.conceptId ?? ''))) }
     if (!next.pendingAsks?.length) delete next.pendingAsks
-    const put = async (n: Course) => { commitCourses((cs) => cs.map((x) => (x.id === n.id ? n : x))); await putCourse(n).catch(() => setDbOk(false)) }
+    let base = c
+    const put = async (n: Course) => { const from = base; base = n; await saveCourse(n, from) }
     // "I will paste a link" / "I will upload a file": the source is added to the course first (an error leaves the question open); "Continue without" rebuilds nothing.
     const ns = answers[NO_SOURCE_ASK_ID] ?? ''
     let gotSource = false
@@ -493,9 +500,7 @@ export default function App() {
     const day = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
     const fresh: OutlineConcept[] = titles.filter((t, i) => !sameTitle(course, t) && titles.findIndex((u) => sameKey(u) === sameKey(t)) === i).slice(0, 60).map((t, i) => ({ id: `${course.id}.t${stamp}${i}`, title: t.slice(0, 120), oneLine: 'Added by you', prereqs: ((prev) => (prev ? [prev] : []))(i ? `${course.id}.t${stamp}${i - 1}` : course.concepts[course.concepts.length - 1]?.id) }))
     const updated: Course = { ...course, concepts: [...course.concepts, ...fresh], addedFromClass: { ...course.addedFromClass, ...Object.fromEntries(fresh.map((c) => [c.id, day])) }, lastActiveAt: Date.now() }
-    coursesRef.current = coursesRef.current.map((c) => (c.id === course.id ? updated : c))
-    commitCourses(coursesRef.current)
-    await putCourse(updated).catch(() => setDbOk(false))
+    await saveCourse(updated, course)
   }
   const sameKey = (t: string) => normTitle(t) || t.trim().toLowerCase() // plural-insensitive: "Derivative" is "Derivatives"
   const sameTitle = (course: Course, title: string) => course.concepts.find((k) => sameKey(k.title) === sameKey(title))
@@ -511,9 +516,7 @@ export default function App() {
       addedFromClass: { ...course.addedFromClass, [id]: new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) },
       lastActiveAt: Date.now(),
     }
-    coursesRef.current = coursesRef.current.map((c) => (c.id === course.id ? updated : c)) // visible to the next add before the next render
-    commitCourses(coursesRef.current)
-    await putCourse(updated).catch(() => setDbOk(false))
+    await saveCourse(updated, course) // in the ref at once: visible to the next add before the next render
     // open it straight away: the first level is generated while the learner reads the heading
     setInitial((m) => ({ ...m, [id]: null }))
     setView({ name: 'card', courseId: course.id, conceptId: id })
@@ -532,9 +535,7 @@ export default function App() {
     const more = await extendOutline(c0, depth)
     const c = coursesRef.current.find((x) => x.id === c0.id) ?? c0 // the latest copy: a compare may have added topics meanwhile
     const next: Course = { ...c, concepts: ((all: OutlineConcept[]) => { more.forEach((m) => { const ok = m.prereqs.filter((p) => all.some((k) => k.id === p)); all.push({ ...m, prereqs: ok.length || !all.length ? ok : [all[all.length - 1].id] }) }); return all })([...c.concepts]), plannedDepth: depth }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
     return more.length
   }
   // Only from Rebuild this course: saved plans are never changed on load.
@@ -544,9 +545,7 @@ export default function App() {
     const stages = buildStages(concepts) // Rebuild course is the only place stages are stored
     if (JSON.stringify(concepts) === JSON.stringify(c.concepts) && JSON.stringify(stages) === JSON.stringify(c.stages)) return
     const next: Course = { ...c, concepts, stages }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const addMissing = async (c0: Course, picks: Missing[]) => {
     const c = coursesRef.current.find((x) => x.id === c0.id) ?? c0
@@ -562,26 +561,20 @@ export default function App() {
       concepts.splice(pos, 0, { id, title: m.title, oneLine: m.oneLine || 'Added from another course', ...(m.term ? { term: m.term } : {}), prereqs: ((ok) => (ok.length || pos <= 0 ? ok : [concepts[pos - 1].id]))(m.prereqs.filter((p) => concepts.findIndex((k) => k.id === p) >= 0 && concepts.findIndex((k) => k.id === p) < pos)) })
     })
     const next: Course = { ...c, concepts, lastActiveAt: Date.now() }
-    coursesRef.current = coursesRef.current.map((x) => (x.id === c.id ? next : x))
-    commitCourses(coursesRef.current)
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const setDepth = async (c: Course, depth: Depth) => {
     const next = { ...c, depth }
-    commitCourses((cs) => cs.map((x) => (x.id === c.id ? next : x)))
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const setExam = async (c: Course, date: string | null) => {
     const { examDate: _x, ...rest } = c
     const next: Course = date ? { ...rest, examDate: date } : rest
-    commitCourses((cs) => cs.map((x) => (x.id === c.id ? next : x)))
-    await putCourse(next).catch(() => setDbOk(false))
+    await saveCourse(next, c)
   }
   const rename = async (field: string, to: string) => {
     if (courses.some((c) => fieldOf(c).toLowerCase() === to.toLowerCase() && fieldOf(c) !== field) && !confirm(`There is already a shelf called “${to}”. Put these courses on it?`)) return
-    const next = courses.map((c) => (fieldOf(c) === field ? { ...c, field: to } : c))
-    commitCourses(next)
-    await Promise.all(next.filter((c) => fieldOf(c) === to).map((c) => putCourse(c))).catch(() => setDbOk(false))
+    await Promise.all(coursesRef.current.filter((c) => fieldOf(c) === field).map((c) => saveCourse({ ...c, field: to }, c)))
   }
   const archive = async (id: string) => {
     commitCourses((cs) => cs.filter((c) => c.id !== id))
@@ -589,7 +582,7 @@ export default function App() {
     if (c) {
       const a = { ...c, archived: true, archivedAt: Date.now() } as Course
       setArchived((x) => [a, ...x])
-      await putCourse(a).catch(() => {})
+      await putCourse(a, c).catch(() => setDbOk(false))
     }
   }
   const restore = async (id: string) => {
@@ -599,7 +592,7 @@ export default function App() {
     const back = { ...rest, archived: false } as Course
     setArchived((x) => x.filter((y) => y.id !== id))
     commitCourses((cs) => [back, ...cs])
-    await putCourse(back).catch(() => {})
+    await putCourse(back, c).catch(() => setDbOk(false))
   }
   const removeForever = async (id: string) => {
     await deleteCourse(id).catch(() => setDbOk(false))

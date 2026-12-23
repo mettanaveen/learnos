@@ -6,8 +6,8 @@ Everything finished so far is on `main`, including the former `checks-v1` and `c
 
 ## Next
 
-- Account B: open `account-b` issues, bugs first (#64)
-- Account A: reviews, merges, and new issues from different views (#53)
+- Account B: open `account-b` issues in the order given in `HANDOVER.md`, and merging its own work (#53)
+- Account A: a check of the riskiest merges, decisions, and the final record
 
 ## Not verified by anyone yet
 

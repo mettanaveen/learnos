@@ -40,13 +40,12 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
   const [q, setQ] = useState('')
   const [depth, setDepth] = useState<Depth | ''>('')
   const [material, setMaterial] = useState('')
-  const [matOpen, setMatOpen] = useState(false)
   const [more, setMore] = useState(false) // depth, own material and course details: optional, so out of the way until asked for
   const [reading, setReading] = useState(false)
   const [note, setNote] = useState('')
   const [exam, setExam] = useState(false)
   const qRef = useRef<HTMLTextAreaElement>(null)
-  const matRef = useRef<HTMLTextAreaElement>(null)
+  const filesRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [clar, setClar] = useState<Outline | null>(null)
@@ -305,11 +304,11 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           <textarea id="addq" ref={qRef} className="big" rows={Math.min(6, Math.max(2, q.split('\n').length))} placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(q) } }} disabled={busy} autoComplete="off" />
           <button className="primary" disabled={busy || !q.trim()}>{busy ? 'Planning…' : target ? 'Add to course' : 'Start'}</button>
         </div>
-        {!target && <p className="small muted">A course name, a link or dropped files work here too. <label className="link" htmlFor="addfiles">Attach course files</label><input id="addfiles" type="file" className="sr" multiple accept=".txt,.md,.pdf,.pptx,text/plain,text/markdown,application/pdf" aria-label="Attach course files" disabled={busy} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; takeFiles(f) }} /></p>}
+        {!target && <p className="small muted">A course name, a link or dropped files work here too. <label className="link" htmlFor="addfiles">Attach course files</label><input id="addfiles" ref={filesRef} type="file" className="sr" multiple accept=".txt,.md,.pdf,.pptx,text/plain,text/markdown,application/pdf" aria-label="Attach course files" disabled={busy} onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; takeFiles(f) }} /></p>}
       </form>
       {starters && !target && (
         <div className="starters" role="group" aria-label="Other ways to start">
-          <button type="button" onClick={() => { setMore(true); setMatOpen(true); setTimeout(() => matRef.current?.focus(), 0) }}>Bring my course material</button>
+          <button type="button" disabled={busy} onClick={() => filesRef.current?.click()}>Bring my course material</button>
           <button type="button" aria-pressed={exam} onClick={() => { setExam(!exam); qRef.current?.focus() }}>Prepare for an exam</button>
         </div>
       )}
@@ -326,11 +325,11 @@ export default function AddLine({ courses, target, onNewCourse, onAddToCourse, o
           </div>
           {depth && <p className="small muted">{DEPTHS.find((d) => d.id === depth)!.blurb}</p>}
         </fieldset>
-        <details className="fold" open={matOpen} onToggle={(e) => setMatOpen(e.currentTarget.open)}>
+        <details className="fold">
           <summary>Add your own material (optional)</summary>
           <p className="muted small">Paste your notes, a syllabus or a slide outline, or load a .txt, .md, .pdf or .pptx file (PDFs and slides: the first 60 pages are read). Only the text is used, only to shape the plan, and it stays on this computer apart from the planning request.</p>
           <label className="sr" htmlFor="mat">Your material</label>
-          <textarea id="mat" ref={matRef} rows={4} maxLength={MATERIAL_CAP} value={material} onChange={(e) => setMaterial(e.target.value)} />
+          <textarea id="mat" rows={4} maxLength={MATERIAL_CAP} value={material} onChange={(e) => setMaterial(e.target.value)} />
           <input type="file" accept=".txt,.md,.pdf,.pptx,text/plain,text/markdown,application/pdf" aria-label="Load a file" disabled={reading} onChange={(e) => {
             const f = e.target.files?.[0]
             e.target.value = ''

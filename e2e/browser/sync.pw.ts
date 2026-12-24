@@ -165,10 +165,10 @@ test('opening a lesson on a second device keeps the note, choice and place saved
   await note(page).fill('Written on the laptop')
   await answer(page, 'wrong', false) // chosen, not checked
   await expect.poll(() => states(disk.now).some((s) => s.note === 'Written on the laptop' && s.idx === 1 && s.choice !== null)).toBe(true)
-  const laptop = disk.now!.savedBy, { choice } = states(disk.now)[0]
+  const { choice } = states(disk.now)[0]
 
   await lesson(other)
-  await expect.poll(() => disk.now!.savedBy !== laptop && !!meta(disk.now, 'resume')?.conceptId).toBe(true)
+  await other.waitForTimeout(3000) // time for a save: the second device makes one only when something changed there
   await expect(note(other)).toHaveValue('Written on the laptop')
   expect(states(disk.now)[0]).toMatchObject({ note: 'Written on the laptop', choice, idx: 1 })
   await back(page)

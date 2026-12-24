@@ -58,7 +58,7 @@ import { answersOf, mergeClarifications, toClarifications } from './engine/sylla
 import { stripMath } from './engine/latex.ts'
 import { buildTaught, knownBefore } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
-import { onWaiting, retryNow } from './saving.ts'
+import { beforeReload, onWaiting, retryNow } from './saving.ts'
 import { followErase } from './erase.ts'
 import { deleteCourseDocs, eraseDeletedDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
@@ -241,10 +241,12 @@ function Main() {
     const l = latest.current
     if (l) {
       latest.current = null
-      void saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
+      const stored = saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
       notePatch({ progress: { conceptId: l.id, courseId: courseIdOf(l.id), state: l.s, updatedAt: syncNow() } as { conceptId: string } })
+      return stored
     }
   }, [])
+  useEffect(() => beforeReload(flush), [flush])
   useEffect(() => {
     const f = () => { void retryNow(); flush() }
     window.addEventListener('pagehide', f)

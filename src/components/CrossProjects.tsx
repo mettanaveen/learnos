@@ -30,7 +30,7 @@ export default function CrossProjects({ courses, evidence, demo, onNewCourse }: 
   const seen = new Set<string>() // one card per title, and no suggestion that is already saved
   const fresh = (list ?? []).filter((p) => !mine.some((m) => key(m.title) === key(p.title)) && !seen.has(key(p.title)) && !!seen.add(key(p.title)))
 
-  const change = (p: Project) => { setMine((m) => m.map((x) => (x.id === p.id ? p : x))); putProject(p).catch(() => setErr('Could not save on this device.')) }
+  const change = (p: Project) => { setMine((m) => m.map((x) => (x.id === p.id ? p : x))); return putProject(p).catch(() => setErr('Could not save on this device.')) }
   const shown = mine.filter((p, i) => mine.findIndex((x) => x.id === p.id || key(x.title) === key(p.title)) === i)
   const saved = shown.length > 0 && (
     <>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { dropUnsaved, keepTrying, onWaiting, unsaved } from './saving.ts'
+import { beforeReload, dropUnsaved, keepTrying, onWaiting, storeThen, unsaved } from './saving.ts'
 import { db, getPack, getProgress, getTeach, markCleared, markTried, putTeach, saveCourse, savePack, saveProgress } from './db.ts'
 
 const full = () => Promise.reject(new DOMException('full', 'QuotaExceededError'))
@@ -89,4 +89,21 @@ it('two edits of a course made while storage is full are both stored once there 
   ok = true
   await vi.advanceTimersByTimeAsync(10_000)
   expect(row).toMatchObject({ title: 'B', concepts: [{ id: 'c1.k1' }, { id: 'c1.k2' }] }); expect(told).toEqual([row]); expect(seen.at(-1)).toBe(false)
+})
+it('the app reloads itself only after typed text is stored, also text typed while storing, and never waits for ever', async () => {
+  const stored: string[] = [], reload = vi.fn(() => { stored.push('reload') })
+  let box: string | undefined = 'one'
+  const store = () => { const x = box; box = undefined; return x === undefined ? undefined : new Promise((ok) => setTimeout(() => { stored.push(x); if (x === 'one') box = 'two'; ok(0) }, 100)) }
+  let stop = beforeReload(store)
+  storeThen(reload)
+  expect(reload).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(stored).toEqual(['one', 'two', 'reload'])
+  storeThen(reload); expect(reload).toHaveBeenCalledTimes(2) // nothing waits: at once
+  stop()
+  let asked = 0
+  stop = beforeReload(() => (asked++ ? undefined : new Promise(() => {})))
+  storeThen(reload); await vi.advanceTimersByTimeAsync(3000)
+  expect(reload).toHaveBeenCalledTimes(3)
+  stop()
 })

@@ -197,6 +197,7 @@ export interface ConceptPack {
   matchedAt?: number // when the background source matching last ran for this lesson
 }
 
+export interface Aside { on: boolean; n: number; at: number; q?: string; why?: string } // n: how often it was changed, so the last change wins on every device; q: the question as it was asked; why: the learner's note
 export interface Evidence {
   format?: Item['type'] | 'drill'
   itemId: string
@@ -209,6 +210,8 @@ export interface Evidence {
   at: number
   ms?: number // time taken to answer
   answer?: string // what the learner answered on this first try (option text, number or words; at most 400 characters). Absent on older records.
+  aside?: Aside // the learner set this answer aside ("I think this is marked wrong"): it is kept, and counts neither way while `on` (see engine/aside.ts)
+  demo?: true // given in demo mode, without the one-day wait: it opens steps but never counts for "understood" outside demo mode
   source?: 'testout' | 'stick' // testout: a test-out or placement check, not the lesson, so it never counts as "started". stick: a "Did it stick?" question, at least a week later, no hints
 }
 
@@ -265,6 +268,7 @@ export interface CardState {
   dismissed: number[]
   note?: string // the learner's own words about this concept
   noteV?: Record<string, number> // versions of the note and of the handwriting, so two devices can be combined (see notes.ts)
+  noteParts?: { t: string; v: Record<string, number> }[] // while the note holds texts written side by side on two devices: each with its own versions
   ink?: Record<string, Stroke[]> // handwriting per question id
   inkV?: Record<string, number>
   diag?: Diag | null // the last "where it went wrong" for the rung
@@ -313,6 +317,9 @@ export interface Project {
   status: 'active' | 'done'
   createdAt: number
   updatedAt: number
+  at?: Record<string, number> // the last change of each field and each step, and the versions of the texts and the sketch (see projects.ts)
+  v?: Record<string, Record<string, number>>
+  parts?: Record<string, { t: string; v: Record<string, number> }[]>
 }
 
 export interface Milestone { year: string; text: string }

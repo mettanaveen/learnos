@@ -3,6 +3,7 @@ import { classify, type Row } from './profile.ts'
 import { stepsOf } from './complete.ts'
 import { topMastered } from './depth.ts'
 import { levelName } from './levels.ts'
+import { PROOF } from './shown.ts'
 import { firstWrong, lastStick, type Stick } from './stick.ts'
 
 // "You": what the learner can do, taken only from their own answers. No points, streaks, ranks or followers.
@@ -44,6 +45,7 @@ export function cardText(name: string, aim: string, y: You): string {
   const out = [name.trim() ? `${name.trim()}: what I can do` : 'What I can do']
   if (aim.trim()) out.push(`Working toward: ${aim.trim()}`)
   for (const [field, rows] of y.can) out.push('', field, ...rows.slice(0, 12).map((r) => `- ${r.title} (${levelName(r.top)}, step ${r.step} of ${r.steps}; ${r.stick?.ok ? `held up ${r.stick.days} days later, ${day(r.stick.at)}` : `last right ${day(r.right)}`})`))
-  if (y.turned.length) out.push('', 'Got wrong at first, understand now', ...y.turned.slice(0, 5).map((r) => `- ${r.title}`))
+  if (y.turned.length) out.push('', 'Got wrong at first, understand now', ...y.turned.slice(0, 5).map((r) => `- ${r.title} (${levelName(r.top)}, step ${r.step} of ${r.steps})`))
+  if (out.length > 1 && y.can.length) out.push('', PROOF)
   return out.join('\n')
 }

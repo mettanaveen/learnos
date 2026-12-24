@@ -5,11 +5,11 @@ import { stickList } from '../engine/stick.ts'
 import { agoText, dueConcepts, dueQueue, examDays, nextDay, withoutOpen, type QItem } from '../engine/review.ts'
 import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
-import { levelName } from '../engine/levels.ts'
-import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG } from '../engine/depth.ts'
 import AddLine from './AddLine.tsx'
 import { courseConcepts } from '../courseConcepts.ts'
 import OpenPack from './OpenPack.tsx'
+import { countText, dotOf, shownOf } from '../engine/shown.ts'
 
 interface Props {
   courses: Course[]
@@ -28,6 +28,8 @@ interface Props {
   onMixed?: () => void
   onNextDay?: (courseId: string, conceptId: string) => void
   onStick?: () => void
+  back?: number // new questions waiting for answers that were set aside
+  onBack?: () => void
   onRename: (subject: string, to: string) => void
   onArchive: (id: string) => void
   archived: Course[]
@@ -116,6 +118,7 @@ export default function Home(p: Props) {
           <section className="due" aria-labelledby="due-h">
             <h2 id="due-h" className="shelfh">Due for a look</h2>
             {p.onStick && stick > 0 && <p><button onClick={p.onStick}>Did it stick? {stick === 1 ? '1 topic is' : `${stick} topics are`} ready</button></p>}
+            {p.onBack && !!p.back && <p><button onClick={p.onBack}>{p.back === 1 ? 'A new question for an answer you set aside' : `${p.back} new questions for answers you set aside`}</button></p>}
             {p.onNextDay && last && <p><button className="chipbtn" onClick={() => p.onNextDay!(last.courseId, last.conceptId)}>One question from last time<span className="muted small"> · {last.title}</span></button></p>}
             {open?.formula && <FormulaCard key={open.formula.id} pack={packs.find((k) => k.id === open.conceptId)!} rung={open.formula.rung} onEvidence={p.onEvidence} onDone={() => setOpen(null)} />}
             {due.length === 0 && !open ? (
@@ -161,14 +164,14 @@ function Shelf({ field, courses, evidence, cfg, onOpenCourse, onOpenField, onRen
       </div>
       <ul className="spines">
         {courses.map((c) => {
-          const tops = courseConcepts(c).map((k) => (evidence.some((e) => e.conceptId === k.id) ? topMastered(evidence, k.id, [0, 1, 2, 3, 4, 5, 6, 7], cfg) : -2))
+          const tops = courseConcepts(c).map((k) => shownOf(evidence, c, k.id, cfg))
           return (
             <li key={c.id} className="spine">
               <button className="spinebtn" onClick={() => onOpenCourse(c.id)}>
                 <span className="ctitle" title={c.title}>{c.title}</span>
                 <span className="muted small">{c.intent.level}{c.intent.place ? `, ${c.intent.place}` : ''}{c.intent.region !== 'general' ? `, ${c.intent.region}` : ''}</span>
-                <span className="dots" role="img" aria-label={`${tops.filter((t) => t >= 0).length} of ${tops.length} concepts understood`}>
-                  {(tops.length > 30 ? tops.slice(0, 29) : tops).map((t, i) => (<i key={i} className={t >= 0 ? 'k' : t === -1 ? 'p' : 'n'} title={t >= 0 ? `understood to ${levelName(t)}` : 'not yet'} />))}
+                <span className="dots" role="img" aria-label={countText(tops)}>
+                  {(tops.length > 30 ? tops.slice(0, 29) : tops).map((t, i) => (<i key={i} className={dotOf(t)} title={t.text} />))}
                   {tops.length > 30 && <span className="more muted small" aria-hidden="true">+{tops.length - 29}</span>}
                 </span>
                 <span className="muted small">opened {agoText(c.lastActiveAt)}</span>

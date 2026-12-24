@@ -165,10 +165,10 @@ test('opening a lesson on a second device keeps the note, choice and place saved
   await note(page).fill('Written on the laptop')
   await answer(page, 'wrong', false) // chosen, not checked
   await expect.poll(() => states(disk.now).some((s) => s.note === 'Written on the laptop' && s.idx === 1 && s.choice !== null)).toBe(true)
-  const laptop = disk.now!.savedBy, { choice } = states(disk.now)[0]
+  const { choice } = states(disk.now)[0]
 
   await lesson(other)
-  await expect.poll(() => disk.now!.savedBy !== laptop && !!meta(disk.now, 'resume')?.conceptId).toBe(true)
+  await other.waitForTimeout(3000) // time for a save: the second device makes one only when something changed there
   await expect(note(other)).toHaveValue('Written on the laptop')
   expect(states(disk.now)[0]).toMatchObject({ note: 'Written on the laptop', choice, idx: 1 })
   await back(page)
@@ -210,6 +210,55 @@ test('an answer given while the combined copy is uploaded is saved too', async (
   await other.context().close()
 })
 
+test('two devices with the same lesson open come to rest after a change on both', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await expect(other.getByText(/Question 1 of/)).toBeVisible()
+  await other.locator('summary, [role=tab]').filter({ hasText: 'Notes' }).first().click()
+  await Promise.all([note(page).fill('From the laptop'), note(other).fill('From the tablet')]) // neither has seen the text of the other
+  await expect.poll(() => states(disk.now)[0].note).toMatch(/laptop[^]*tablet|tablet[^]*laptop/)
+  await expect(async () => { const n = disk.n; await page.waitForTimeout(5000); expect(disk.n).toBe(n) }).toPass({ timeout: 25_000 }) // no save for five seconds
+  expect(states(disk.now)[0].note).toMatch(/laptop[^]*tablet|tablet[^]*laptop/)
+  // a reload alone is no change: a save here would make the other device reload and save as well, and so on
+  const n = disk.n
+  await other.reload()
+  await expect(other.getByText(/Question 1 of/)).toBeVisible()
+  await page.waitForTimeout(4000)
+  expect(disk.n).toBe(n)
+  await other.context().close()
+})
+
+test('a note typed while the copy of the other device arrives, just before the reload, is kept', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await expect(other.getByText(/Question 1 of/)).toBeVisible()
+  await other.locator('summary, [role=tab]').filter({ hasText: 'Notes' }).first().click()
+  await expect(async () => { const n = disk.n; await page.waitForTimeout(2500); expect(disk.n).toBe(n) }).toPass()
+  await note(page).fill('From the laptop')
+  await expect.poll(() => states(disk.now)[0].note).toBe('From the laptop')
+  let typed = false
+  await other.route('**/api/data', async (route) => {
+    if (route.request().method() === 'GET' && !typed) { typed = true; await note(other).fill('From the tablet') }
+    return route.fallback()
+  })
+  await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))) // back to this window: it looks for newer work
+  await expect.poll(() => typed).toBe(true)
+  await expect.poll(() => states(disk.now)[0].note, { timeout: 10_000 }).toMatch(/laptop[^]*tablet|tablet[^]*laptop/)
+  await other.context().close()
+})
+
 const topics = (d: Disk): string[] => d?.snapshot.tables.courses[0]?.concepts.map((c: any) => c.title) ?? []
 const addTopic = async (page: Page, title: string) => { await page.locator('summary', { hasText: 'Add what you learned today' }).click(); await page.getByPlaceholder('Say it in your own words: the topic you covered').fill(title); await page.getByRole('button', { name: 'Add to course' }).click() }
 
@@ -224,6 +273,7 @@ test('topics added on one device stay when the other opens a lesson of the cours
   await other.goto('/')
   await you(other)
   await expect.poll(() => meta(disk.now, 'resume')?.view).toBe('you')
+  await lesson(page) // a sync just now may have brought this device to the page of the other one
 
   await openCourse(page)
   await addTopic(page, 'Ice cores')

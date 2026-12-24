@@ -1,4 +1,4 @@
-import { createElement, useId, useMemo, useState, type ReactNode } from 'react'
+import { Component, createElement, useId, useMemo, useState, type ReactNode } from 'react'
 import { parseSvg, type SvgNode } from '../engine/svg.ts'
 import type { Figure as Fig, FigAxis, FigParam } from '../types.ts'
 import MathText from './MathText.tsx'
@@ -231,7 +231,14 @@ const snap = (q: FigParam, v: number) => { const st = q.step ?? (q.max - q.min) 
 
 // stems: the open questions' texts. When given, a function figure with sliders shows the value at its marked points, masked while any slider
 // number or that value matches a number in an open question (the playground rule). Without it no readout is shown at all.
-export default function Figure({ figure: given, stems }: { figure: Fig; stems?: string[] }) {
+// A figure is made of many parts, and one wrong part must not take the lesson with it.
+export default class Figure extends Component<{ figure: Fig; stems?: string[] }, { of?: Fig; bad: boolean }> {
+  state: { of?: Fig; bad: boolean } = { bad: false }
+  static getDerivedStateFromError() { return { bad: true } }
+  static getDerivedStateFromProps(p: { figure: Fig }, s: { of?: Fig }) { return s.of === p.figure ? null : { of: p.figure, bad: false } }
+  render() { return this.state.bad ? <p className="muted small">This figure could not be drawn.</p> : <Drawn {...this.props} /> }
+}
+function Drawn({ figure: given, stems }: { figure: Fig; stems?: string[] }) {
   const uid = useId().replace(/:/g, '')
   const [vals, setVals] = useState<Record<string, number>>({})
   const ps = given.kind === 'function' ? given.params : undefined

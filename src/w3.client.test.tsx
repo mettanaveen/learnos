@@ -24,7 +24,7 @@ const k = (id: string, extra: Partial<Course['concepts'][0]> = {}) => ({ id, tit
 const course = (over: Partial<Course> = {}): Course => ({ id: 'c', subject: 'S', query: 'q', title: 'My course', intent: { level: 'l', stage: 'undergrad', subject: 'S', region: 'general', topic: 't', goal: 'g' }, addedFromClass: {}, createdAt: 0, lastActiveAt: 0,
   syllabus: { name: 'X', topics: [{ title: 'a' }], outcomes: [{ id: 'LO1', text: 'Explain a', conceptIds: [] }, { id: 'LO2', text: 'Explain b', conceptIds: [] }], books: [], sources: [] },
   concepts: [k('c.1', { outcomes: ['LO1'] }), k('c.2', { prereqs: ['c.1'], outcomes: ['LO2'], prep: true }), k('c.x', { extra: true, oneLine: 'Related because it shares the maths', prereqs: ['c.1'] })], ...over })
-const ev = (id: string): Evidence[] => [0, 1, 2].map((i) => ({ itemId: `${id}.${i}`, conceptId: id, rung: 0, kind: (['core', 'transfer', 'why'] as const)[i], correct: true, hintsUsed: 0, session: 's' + i, at: i * 1e9 }))
+const ev = (id: string): Evidence[] => [0, 1, 2, 3, 4, 5, 6, 7].flatMap((rung) => [0, 1, 2].map((i) => ({ itemId: `${id}.${rung}.${i}`, conceptId: id, rung, kind: (['core', 'transfer', 'why'] as const)[i], correct: true, hintsUsed: 0, session: 's' + i, at: i * 1e9 })))
 const show = (c: Course, evidence: Evidence[] = []) => render(<Contents course={c} evidence={evidence} demo current={undefined} onOpen={() => {}} onCourse={() => {}} onBook={() => {}} />)
 
 describe('Beyond your course', () => {
@@ -41,7 +41,7 @@ describe('Beyond your course', () => {
     const without = { ...c, concepts: c.concepts.filter((x) => !x.extra) }
     for (const id of ['c.1', 'c.2']) expect(unmetPrereqs([], c, id, DEFAULT_CONFIG)).toEqual(unmetPrereqs([], without, id, DEFAULT_CONFIG))
     show(c, [...ev('c.1'), ...ev('c.2')])
-    expect(screen.getByText('2 of 2 covered')).toBeTruthy() // not "2 of 3"
+    expect(screen.getByText('2 of 2 topics understood')).toBeTruthy() // not "2 of 3"
   })
   it('outcomes are covered from the course concepts only', () => {
     const rows = outcomeRows(course(), ev('c.1'), DEMO_CONFIG)
@@ -50,7 +50,7 @@ describe('Beyond your course', () => {
   it('a course with extras but no description still separates them and does not count them', () => {
     show(course({ syllabus: undefined }))
     expect(screen.getByRole('heading', { name: 'Beyond your course' })).toBeTruthy()
-    expect(screen.getByText('0 of 2 covered')).toBeTruthy()
+    expect(screen.getByText('0 of 2 topics understood')).toBeTruthy()
   })
 })
 

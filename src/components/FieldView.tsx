@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Course, Evidence } from '../types.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
+import { countText, shownOf } from '../engine/shown.ts'
 import Projects from './Projects.tsx'
 import { courseConcepts } from '../courseConcepts.ts'
 
@@ -10,13 +11,13 @@ export default function FieldView({ field, courses, evidence, demo, onOpenCourse
   // one combined course, so the same project tools work across the field; concept ids are already unique per course
   const virt: Course = useMemo(() => ({ ...courses[0], id: `field:${field}`, title: field, concepts: courses.flatMap((c) => courseConcepts(c)) }), [courses, field])
   const tops = useMemo(() => new Map(virt.concepts.map((k) => [k.id, evidence.some((e) => e.conceptId === k.id) ? topMastered(evidence, k.id, [0, 1, 2, 3, 4, 5, 6, 7], cfg) : -2] as const)), [virt, evidence, cfg])
-  const understood = [...tops.values()].filter((t) => t >= 0).length
+  const said = countText(courses.flatMap((c) => courseConcepts(c).map((k) => shownOf(evidence, c, k.id, cfg))))
   return (
     <div className="fieldv">
       <div className="band">
         <p className="crumb">Field</p>
         <h1>{field}</h1>
-        <p>{courses.length} course{courses.length === 1 ? '' : 's'} · {understood} of {virt.concepts.length} concepts understood</p>
+        <p>{courses.length} course{courses.length === 1 ? '' : 's'} · {said}</p>
       </div>
       <div className="g12 fieldgrid">
         <section className="span9" aria-labelledby="fp-h">

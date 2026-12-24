@@ -219,7 +219,7 @@ class World {
         const w = this.word(`exam ${course.id}`)
         return void (await app.addExam(course.id, [{ conceptId: concept!.id, at: now, rung: 0, kind: 'core', format: 'mcq', ok: true, prompt: w, outcomes: [] }] as any).catch(() => this.gone.add(w)))
       }
-      case 'ideas': return void (course && (await app.setIdeas(course.id, [{ id: `i${now}`, title: 'idea' }] as any).catch(() => {})))
+      case 'ideas': return void (course && (await app.setIdeas(course.id, [{ id: `i${now}`, title: 'idea', kind: 'technical', pitch: '', uses: [], needsToLearn: [], steps: [], deliverable: '' }] as any).catch(() => {})))
       case 'report': return tab.reports.saveReport({ conceptId: 'c1.k1', courseTitle: '', conceptTitle: '', part: '', text: this.word('report'), promptVersion: '', model: '' })
       case 'delete course': {
         if (!course || seen.courses.length < 2) return
@@ -271,8 +271,8 @@ class World {
     const order = (list: any[]) => list.reduce((d, m) => (d ? mergeBackups(structuredClone(m), structuredClone(d)) : structuredClone(m)), disk && structuredClone(disk))
     const plain = (x: any) => tidy(Object.fromEntries(Object.entries(x.tables as Rec).map(([t, rows]) => [t, (rows as Rec[]).map(({ id, ...r }) => (t === 'evidence' ? r : { id, ...r })).map(tidy).sort((p, q) => (JSON.stringify(p) < JSON.stringify(q) ? -1 : 1))])))
     const differ = (x: any, y: any) => { for (const t of new Set([...Object.keys(x), ...Object.keys(y)])) if (!same(x[t] ?? [], y[t] ?? [])) return `${t}: ${JSON.stringify((x[t] ?? []).filter((r: any) => !(y[t] ?? []).some((q: any) => same(r, q)))).slice(0, 1500)} / ${JSON.stringify((y[t] ?? []).filter((r: any) => !(x[t] ?? []).some((q: any) => same(r, q)))).slice(0, 1500)}`; return '' }
-    // A stroke that was taken back on one device while another drew on may stay or go, depending on the order: drawings have one version each, not one per stroke. The order of the strokes does not show.
-    const undrawn = (x: any) => { for (const q of [...x.tables.progress.map((p: Rec) => p.state), ...x.tables.projects]) for (const ink of [q.ink, ...(q.ink && !Array.isArray(q.ink) ? Object.values(q.ink) : [])]) if (Array.isArray(ink)) ink.splice(0, ink.length, ...ink.filter((l: Rec) => !this.gone.has(strokes([l])[0])).sort((l: Rec, m: Rec) => l.pts[0][0] - m.pts[0][0])); return x }
+    // A stroke that was taken back on one device while another drew on may stay or go, depending on the order: drawings have one version each, not one per stroke. The order of the strokes does not show, nor does a drawing without strokes.
+    const undrawn = (x: any) => { for (const q of [...x.tables.progress.map((p: Rec) => p.state), ...x.tables.projects]) for (const ink of [q.ink, ...(q.ink && !Array.isArray(q.ink) ? Object.values(q.ink) : [])]) if (Array.isArray(ink)) ink.splice(0, ink.length, ...ink.filter((l: Rec) => !this.gone.has(strokes([l])[0])).sort((l: Rec, m: Rec) => l.pts[0][0] - m.pts[0][0])); for (const p of x.tables.progress) if (p.state.ink) for (const q of Object.keys(p.state.ink)) if (!p.state.ink[q].length) delete p.state.ink[q]; return x }
     const one = plain(undrawn(order(parts))), two = plain(undrawn(order([...parts].reverse()))), again = this.deleted.size ? plain(undrawn(mergeBackups(order(parts), order(parts)))) : plain(undrawn(order([...parts, ...parts])))
     // Work on a course after another device deleted it brings the course back, with the rows that are still there at that moment: this may depend on the order.
     const d1 = this.deleted.size ? '' : differ(one, two); if (d1) return `the order of syncing makes a difference: ${d1}`

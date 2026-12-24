@@ -1,7 +1,7 @@
 import type { Ask, Clarification } from '../types.ts'
 import AskPanel from './AskPanel.tsx'
 import { NO_SOURCE_ASK_ID } from '../engine/nosourceAsk.ts'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 // "Check these": questions that did not block the plan or lesson. Answering stores them on the course and re-runs the step with the answers.
 // fold: inside a lesson they are one closed line until the learner opens it, so they never stand between the learner and the lesson.
@@ -52,6 +52,19 @@ export function Assumptions({ items, notes = [], onChange }: { items: Clarificat
         </p>
       ))}
       {notes.map((n, i) => <p key={i}>Assumption: {n}</p>)}
+    </div>
+  )
+}
+
+// The answer is stored, but what should use it could not be written again. It scrolls into view: the question that was answered is gone. why '': it is being tried again.
+export function UnusedAnswer({ what, why, onAgain }: { what: string; why: string; onAgain: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (why) box.current?.scrollIntoView?.({ block: 'nearest' }) }, [why])
+  if (!why) return <p className="muted small" role="status">Trying again with your answer…</p>
+  return (
+    <div className="invite" role="alert" ref={box}>
+      <p>Your answer is saved, but the {what} with it. {why}</p>
+      <button type="button" onClick={onAgain}>Try again</button>
     </div>
   )
 }

@@ -1,6 +1,8 @@
 import type { ConceptPack, Course, Evidence, Item } from '../types.ts'
 import { interleave } from './habits.ts'
 import { isTestOut, rungPassed, started, topMastered } from './depth.ts'
+import { isCleared } from './stages.ts'
+import { courseConcepts } from '../courseConcepts.ts'
 import { dueAt, next, replay, retrievability, type Grade, type Mem, type Review } from './fsrs.ts'
 
 // Revisit schedule without streaks: a concept comes back after growing gaps (in days).
@@ -80,7 +82,28 @@ export const examAtOf = (c: Pick<Course, 'examDate'>): number | null => {
 }
 export function examDays(c: Pick<Course, 'examDate'>, now = Date.now()): number | null {
   const t = examAtOf(c)
-  return t === null || t < now ? null : Math.max(0, Math.ceil((t - now) / DAY))
+  return t === null || t < now ? null : Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY) // nights, not hours: tomorrow is 1
+}
+// What today holds in a course with an exam date. New topics are spread evenly, and the last days (at most 3) are kept for review.
+// Worked out new every day from what is left, so a missed day needs no message. Topics started today are taken off today's number.
+export interface TodayPlan { days: number; left: number; fresh: number; reviews: number; begun: boolean }
+export function todayPlan(c: Course, evidence: Evidence[], now = Date.now(), demo = false): TodayPlan | null {
+  const days = examDays(c, now), core = courseConcepts(c)
+  if (days === null || core.length === 0) return null
+  const day0 = new Date(now).setHours(0, 0, 0, 0)
+  const open = core.filter((k) => !isCleared(evidence, k.id))
+  const unseen = open.filter((k) => !started(evidence, k.id)).length
+  const first = core.filter((k) => started(evidence, k.id)).map((k) => evidence.reduce((m, e) => (e.conceptId === k.id ? Math.min(m, e.at) : m), Infinity))
+  const today = first.filter((t) => t >= day0).length
+  const teach = days - Math.min(3, Math.ceil(days / 5)) // days for new topics, today included
+  const goal = teach > 0 ? Math.ceil((unseen + today) / teach) : first.length === today ? 1 : 0 // nothing learned before today: there is nothing to review yet
+  return { days, left: open.length, fresh: Math.min(unseen, Math.max(0, goal - today)), reviews: dueConcepts([c], evidence, now, demo, 999).length, begun: open.length > unseen }
+}
+export function todayLine(p: TodayPlan): string {
+  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`
+  const jobs = [p.fresh && n(p.fresh, 'new topic'), p.reviews && n(p.reviews, 'review')].filter(Boolean)
+  const what = jobs.length ? `${jobs.join(' and ')} today` : p.begun ? 'finish what you started' : 'nothing more planned today'
+  return `Exam ${p.days === 0 ? 'today' : p.days === 1 ? 'tomorrow' : `in ${p.days} days`}, ${p.left ? n(p.left, 'topic') : 'no topics'} left: ${what}`
 }
 export function examDue(mem: Mem, examAt: number | null, now: number): number {
   const due = dueAt(mem)

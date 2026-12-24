@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { fieldOf } from '../types.ts'
 import type { ConceptPack, Course, Evidence, Outline, CardState, Depth } from '../types.ts'
 import { stickList } from '../engine/stick.ts'
-import { agoText, dueConcepts, dueQueue, examDays, nextDay, withoutOpen, type QItem } from '../engine/review.ts'
+import { agoText, dueQueue, nextDay, todayLine, todayPlan, withoutOpen, type QItem } from '../engine/review.ts'
 import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
 import { levelName } from '../engine/levels.ts'
@@ -61,7 +61,7 @@ export default function Home(p: Props) {
   const stick = held.length
   const last = useMemo(() => { const t = nextDay(p.courses, p.evidence); return t && !held.some((x) => x.conceptId === t.conceptId) ? t : null }, [p.courses, p.evidence, held]) // a week later "Did it stick?" asks instead
   const due = useMemo(() => withoutOpen(dueQueue(p.courses, p.evidence, packs, Date.now(), p.demo), open), [p.courses, p.evidence, packs, p.demo, open])
-  const exams = useMemo(() => p.courses.map((c) => ({ c, days: examDays(c), n: dueConcepts([c], p.evidence, Date.now(), p.demo, 999).length })).filter((x) => x.days !== null), [p.courses, p.evidence, p.demo])
+  const exams = useMemo(() => p.courses.flatMap((c) => { const t = todayPlan(c, p.evidence, Date.now(), p.demo); return t ? [{ c, line: todayLine(t) }] : [] }), [p.courses, p.evidence, p.demo])
   const byField = useMemo(() => {
     const m = new Map<string, Course[]>()
     for (const c of p.courses) m.set(fieldOf(c), [...(m.get(fieldOf(c)) ?? []), c])
@@ -134,7 +134,7 @@ export default function Home(p: Props) {
             )}
             {p.onMixed && new Set(due.filter((d) => !d.formula).map((d) => d.conceptId)).size >= 2 && <p><button className="link" onClick={p.onMixed}>Mixed review</button></p>}
             {due.length > 5 && <p className="muted small">and {due.length - 5} more</p>}
-            {exams.map((x) => <p key={x.c.id} className="muted small">{x.c.title}: Exam in {x.days} day{x.days === 1 ? '' : 's'} · {x.n} to review</p>)}
+            {exams.map((x) => <p key={x.c.id} className="muted small">{x.c.title}: {x.line}</p>)}
           </section>
         </aside>
       </div>

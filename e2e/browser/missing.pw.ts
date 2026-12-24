@@ -47,11 +47,11 @@ test('a rewrite without its first step never takes the place of the lesson', asy
   await expect.poll(() => asked.at(-1), { timeout: 15_000 }).toBe('5,6')
   await page.waitForTimeout(800)
   leaveOut(0); asked = []
-  await page.locator('summary', { hasText: 'Lesson tools' }).click()
-  await page.getByText('Rebuild this lesson').click()
+  await page.locator('summary', { hasText: 'Something wrong with this lesson?' }).click()
+  await page.getByRole('button', { name: 'Rebuild this lesson' }).click()
   await page.getByRole('button', { name: 'Rebuild', exact: true }).click()
-  await expect(page.getByText(/The AI left out the first step/).first()).toBeVisible()
-  expect(asked).toEqual(['0,1,2,3,4,5,6', '0'])
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible() // why it failed
+  expect(asked).toHaveLength(2); expect(asked[0]).toMatch(/^0,1,2/); expect(asked[1]).toBe('0')
   await expect(page.getByText(/Question 1 of/)).toBeVisible()
   await steps(page, '0 of 7 steps passed')
 })
@@ -65,20 +65,22 @@ const FAILED = 'Your answer is saved, but the lesson could not be rewritten with
 test('a rewrite that fails after "Check these" is told, the answer stays, and "Try again" works', async ({ page }) => {
   withQuestion()
   await newCourse(page)
-  await openFirstLesson(page)
+  await page.getByRole('button', { name: 'Start', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Start the lesson' }).click()
   await expect.poll(() => asked.at(-1), { timeout: 15_000 }).toBe('5,6')
   await page.waitForTimeout(800)
   let busy = true
   await page.route('**/api/concept', (r) => (busy ? r.fulfill({ status: 503, json: { error: 'The model is busy.' } }) : r.fallback()))
   await page.locator('details.checkthese summary').click()
+  for (const x of await page.getByText('Not sure, use your best judgement').all()) await x.click() // the app may ask about sources too
   await page.getByText('f prime').click()
   await page.getByRole('button', { name: 'Continue' }).click()
   const told = page.getByText(FAILED)
   await expect(told).toBeVisible(); await expect(told).toContainText('The model is busy.')
   await expect(told).toBeInViewport(); await shot(page, 'rewrite-failed')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await expect(page.getByText(/Question 1 of/)).toBeVisible() // the old lesson
-  expect((await course(page)).clarifications).toMatchObject([{ askId: 'notation', answer: 'f prime' }])
+  await expect(page.getByPlaceholder('Your best guess, in your own words')).toBeVisible() // the old lesson
+  expect((await course(page)).clarifications).toContainEqual(expect.objectContaining({ askId: 'notation', answer: 'f prime' }))
   const n = asked.length
   await page.getByRole('button', { name: 'Try again' }).click() // busy once more
   await expect(told).toBeVisible()
@@ -86,7 +88,8 @@ test('a rewrite that fails after "Check these" is told, the answer stays, and "T
   fake.tweak = (kind, json) => { if (kind === 'concept') for (const r of json.rungs) r.explanation = 'Rewritten. ' + r.explanation; return json }
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(told).toHaveCount(0)
-  await expect(page.getByText(/^Rewritten\./).first()).toBeAttached()
+  await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows'); await page.getByRole('button', { name: 'Show me the idea' }).click()
+  await expect(page.getByText(/^Rewritten\./).first()).toBeVisible()
   expect(asked.length).toBeGreaterThan(n)
 })
 

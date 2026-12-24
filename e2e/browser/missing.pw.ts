@@ -72,9 +72,11 @@ test('a rewrite that fails after "Check these" is told, the answer stays, and "T
   let busy = true
   await page.route('**/api/concept', (r) => (busy ? r.fulfill({ status: 503, json: { error: 'The model is busy.' } }) : r.fallback()))
   await page.locator('details.checkthese summary').click()
-  for (const x of await page.getByText('Not sure, use your best judgement').all()) await x.click() // the app may ask about sources too
-  await page.getByText('f prime').click()
-  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(async () => { // the app may ask about sources too, also a little later
+    for (const x of await page.getByText('Not sure, use your best judgement').all()) await x.click()
+    await page.getByText('f prime').click()
+    await page.getByRole('button', { name: 'Continue' }).click({ timeout: 500 })
+  }).toPass()
   const told = page.getByText(FAILED)
   await expect(told).toBeVisible(); await expect(told).toContainText('The model is busy.')
   await expect(told).toBeInViewport(); await shot(page, 'rewrite-failed')

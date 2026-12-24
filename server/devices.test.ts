@@ -9,7 +9,7 @@ import { mergeBackups } from '../src/merge.ts'
 import { groundedOf } from '../src/engine/grounding.ts'
 import { COURSE, EVIDENCE, META, PACK, PROJECT, ROWS, STATE } from '../src/fields.fixture.ts'
 import { loadSnapshot } from './datafile.ts'
-import { closeTab, emptyDisk, newBrowser, openTab, reopen, use, type Browser, type Tab } from './devices.ts'
+import { closeTab, emptyDisk, newBrowser, openTab, reopen, front, type Browser, type Tab } from './devices.ts'
 
 type Rec = Record<string, any>
 const START = 1_800_000_000_000
@@ -57,7 +57,7 @@ class World {
     emptyDisk()
     vi.setSystemTime(this.now)
     const first = await openTab(this.browsers[0])
-    use(first)
+    front(first)
     for (const c of ['c1', 'c2']) await first.app.putCourse({ id: c, subject: 'S', query: '', title: c, intent: { stage: 'high', level: '', region: '', topic: '', goal: '', subject: 'S' }, concepts: [1, 2].map((k) => ({ id: `${c}.k${k}`, title: `${c}.k${k}`, oneLine: '', prereqs: [] })), addedFromClass: {}, createdAt: this.now, lastActiveAt: this.now } as any)
     await first.disk.saveToDisk()
     this.tabs = [first, await openTab(this.browsers[0]), await openTab(this.browsers[1])]
@@ -92,7 +92,7 @@ class World {
     const r = random(s.n), pick = <T,>(a: T[]): T => a[Math.floor(r() * a.length)], tab = this.tabs[s.tab], { app, db, seen } = tab
     if (!inside) vi.setSystemTime((this.now += 1000 + Math.floor(r() * 60_000)))
     const now = Date.now()
-    use(tab)
+    front(tab)
     seen.courses ??= await app.listCourses()
     const often = (a: Rec[], id: string) => (r() < 0.6 ? a.find((x) => x.id === id) : undefined) ?? pick(a) // often the same place, so the tabs meet there
     const course = seen.courses.length ? often(seen.courses, 'c1') : undefined, concept = course && often(course.concepts, `${course.id}.k1`)
@@ -238,7 +238,7 @@ class World {
       case 'offline': tab.browser.online = false; return
       case 'online': tab.browser.online = true; return
       case 'save and type': case 'save': case 'sync':
-        if (s.what === 'save and type') tab.during = async () => { tab.during = undefined; await this.step({ what: 'note', tab: s.tab, n: s.n }, true); use(tab) }
+        if (s.what === 'save and type') tab.during = async () => { tab.during = undefined; await this.step({ what: 'note', tab: s.tab, n: s.n }, true); front(tab) }
         await (s.what === 'sync' ? tab.disk.syncNow() : tab.disk.saveToDisk())
         tab.during = undefined
         if (tab.reload) await this.reload(s.tab)
@@ -254,7 +254,7 @@ class World {
   async finish(): Promise<string | undefined> {
     vi.setSystemTime((this.now += 60_000))
     for (const b of this.browsers) { b.full = false; b.online = true }
-    for (let i = 0; i < 3; i++) { const t = this.tabs[i]; use(t); await t.saving.retryNow(); this.settle(t) }
+    for (let i = 0; i < 3; i++) { const t = this.tabs[i]; front(t); await t.saving.retryNow(); this.settle(t) }
     const parts = this.browsers.map((b) => ({ app: 'learnos', schema: 2, exportedAt: '', tables: this.tables(b), local: { ...b.local } }) as any)
     const disk = loadSnapshot()?.snapshot as any
     const order = (list: any[]) => list.reduce((d, m) => (d ? mergeBackups(structuredClone(m), structuredClone(d)) : structuredClone(m)), disk && structuredClone(disk))
@@ -271,7 +271,7 @@ class World {
     for (let round = 0; round < 12 && quiet < 3; round++) for (let i = 0; i < 3 && quiet < 3; i++) {
       vi.setSystemTime((this.now += 1000))
       const before = loadSnapshot()?.savedAt, t = this.tabs[i]
-      use(t); await (t.browser.local['learnos.dirty'] ? t.disk.saveToDisk() : t.disk.syncNow())
+      front(t); await (t.browser.local['learnos.dirty'] ? t.disk.saveToDisk() : t.disk.syncNow())
       if (t.reload) { await this.reload(i); quiet = 0 } else quiet = loadSnapshot()?.savedAt === before && !t.browser.local['learnos.dirty'] ? quiet + 1 : 0
     }
     if (quiet < 3) return 'the devices never stop syncing'

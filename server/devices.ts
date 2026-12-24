@@ -63,7 +63,7 @@ function connect(tab: Tab) {
 
 // ---- the page around the app ----
 const g = globalThis as Rec
-export function use(tab: Tab) {
+export function front(tab: Tab) {
   g.localStorage = tab.browser.local; g.sessionStorage = tab.session; g.indexedDB = {}
   g.location = { reload: () => { tab.reload = true }, search: '' }
   g.window = { setTimeout: () => 0, clearTimeout: () => {}, addEventListener: () => {}, removeEventListener: () => {}, alert: () => {}, prompt: () => null }
@@ -82,7 +82,7 @@ export function use(tab: Tab) {
 }
 export async function openTab(browser: Browser, session: Rec = storage()): Promise<Tab> {
   const tab = { browser, session, reload: false, seen: {} } as unknown as Tab
-  use(tab)
+  front(tab)
   vi.resetModules()
   const on = (Dexie as Rec).on
   ;(Dexie as Rec).on = Object.assign((_e: string, f?: () => void) => { if (f) tab.heard = f; return { unsubscribe: () => {} } }, on)
@@ -98,6 +98,6 @@ export async function openTab(browser: Browser, session: Rec = storage()): Promi
   await tab.app.migrateOnce().catch(() => {}); await tab.app.engineReady()
   return tab
 }
-export const closeTab = (tab: Tab) => { use(tab); tab.saving.dropUnsaved(() => true); tab.heard = undefined; const i = tab.browser.tabs.indexOf(tab); if (i >= 0) tab.browser.tabs.splice(i, 1) }
+export const closeTab = (tab: Tab) => { front(tab); tab.saving.dropUnsaved(() => true); tab.heard = undefined; const i = tab.browser.tabs.indexOf(tab); if (i >= 0) tab.browser.tabs.splice(i, 1) }
 export const reopen = async (tab: Tab) => { const at = tab.browser.tabs.indexOf(tab); closeTab(tab); const t = await openTab(tab.browser, tab.session); const i = tab.browser.tabs.indexOf(t); tab.browser.tabs.splice(i, 1); tab.browser.tabs.splice(at, 0, t); return t }
 export const emptyDisk = () => { for (const n of fs.existsSync(dataDir()) ? fs.readdirSync(dataDir()) : []) fs.rmSync(`${dataDir()}/${n}`, { recursive: true, force: true }) }

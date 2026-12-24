@@ -84,8 +84,10 @@ export function update(from, dest, { move: mv = move } = {}) {
 export function isRunning(dest) {
   let port = process.env.PORT
   try { port ||= /^\s*PORT\s*=\s*["']?(\d+)/m.exec(fs.readFileSync(path.join(dest, '.env.local'), 'utf8'))?.[1] } catch { /* no settings file */ }
+  port = Number(port) || 8787
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: Number(port) || 8787, path: '/', timeout: 3000 }, (res) => {
+    // by the name localhost: server/main.ts answers 127.0.0.1 with a redirect
+    const req = http.get({ host: '127.0.0.1', port, path: '/', headers: { host: `localhost:${port}` }, timeout: 3000 }, (res) => {
       let body = ''
       res.setEncoding('utf8')
       res.on('data', (c) => { if (body.length < 20_000) body += c })

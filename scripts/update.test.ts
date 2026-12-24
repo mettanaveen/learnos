@@ -78,12 +78,14 @@ function zip(t: Tree) {
   end.write('PK\x05\x06', 'latin1'); end.writeUInt16LE(dir.length, 8); end.writeUInt16LE(dir.length, 10); end.writeUInt32LE(d.length, 12); end.writeUInt32LE(at, 16)
   return Buffer.concat([...parts, d, end])
 }
-async function serve(body: Buffer | null) {
-  const s = http.createServer((_q, r) => { if (body) r.end(body); else { r.statusCode = 503; r.end() } })
+async function serve(body: Buffer | null, host: (h: string) => boolean = () => true) {
+  const s = http.createServer((q, r) => { if (!host(q.headers.host ?? '')) { r.statusCode = 308; r.end() } else if (body) r.end(body); else { r.statusCode = 503; r.end() } })
   servers.push(s)
   await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
   return (s.address() as AddressInfo).port
 }
+// Like server/main.ts: the page only under the name localhost, a redirect under 127.0.0.1.
+const openApp = () => serve(Buffer.from('<title>learnos</title>'), (host) => host.startsWith('localhost:'))
 async function run(answer: string, download: Buffer | null, opts: { port?: number; file?: string } = {}) {
   const url = `http://127.0.0.1:${await serve(download)}/main.zip`
   const file = opts.file ?? path.join(repo, INSTALLER)
@@ -138,7 +140,7 @@ describe('the installer', { timeout: 60_000 }, () => {
   it('does not change the files of a learnos that is open', async () => {
     installOld()
     const before = read(dest)
-    const r = await run('y\n', zip(newest()), { port: await serve(Buffer.from('<title>learnos</title>')) })
+    const r = await run('y\n', zip(newest()), { port: await openApp() })
     expect(r.out).toContain('Close its window')
     expect(read(dest)).toEqual(before)
   })

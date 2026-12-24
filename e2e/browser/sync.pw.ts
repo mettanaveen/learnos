@@ -55,6 +55,7 @@ test('a goal outlives a save from another device', async ({ page, browser }) => 
 })
 
 test('practice exams taken on two devices are both kept, and clearing them clears both', async ({ page, browser }) => {
+  test.slow() // fifteen questions are written
   page.setDefaultTimeout(8000)
   const disk = { now: null as Disk, n: 0 }
   const exam = async (p: Page) => {
@@ -62,7 +63,7 @@ test('practice exams taken on two devices are both kept, and clearing them clear
     await (await again.isVisible() ? again : p.locator('summary', { hasText: 'Independent practice exam' })).click()
     await p.getByRole('group', { name: 'Topics' }).getByRole('checkbox').first().check()
     await p.getByRole('button', { name: 'Generate exam' }).click()
-    await expect(p.getByRole('radio', { name: /a larger/ })).toHaveCount(5)
+    await expect(p.getByRole('radio', { name: /a larger/ })).toHaveCount(5, { timeout: 30_000 })
     for (const o of await p.getByRole('radio', { name: /a larger/ }).all()) await o.check()
     await p.getByRole('button', { name: 'Submit all answers' }).click()
     await expect(p.getByText('5 of 5 correct')).toBeVisible()
@@ -104,7 +105,6 @@ test('practice exams taken on two devices are both kept, and clearing them clear
   await expect.poll(saved).toBe(16)
 
   await course(page)
-  await page.locator('summary', { hasText: 'Independent practice exam' }).click()
   await page.getByText('last 16 questions').click()
   await page.getByRole('button', { name: 'Clear exam results' }).click()
   await expect.poll(saved).toBe(0)

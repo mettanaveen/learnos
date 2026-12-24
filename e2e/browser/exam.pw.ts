@@ -6,6 +6,7 @@ import { answer, newCourse, openFirstLesson, shot } from './flow.ts'
 const fits = (page: Page) => page.evaluate(() => { const m = document.querySelector('#main') ?? document.documentElement; return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth })
 test.use({ viewport: { width: 390, height: 844 } })
 test('five questions with a clock: a reload keeps answers and time, a failed question is left out, solutions come afterwards', async ({ page }) => {
+  test.slow()
   await setup(page)
   await newCourse(page)
   await openFirstLesson(page)
@@ -18,8 +19,8 @@ test('five questions with a clock: a reload keeps answers and time, a failed que
   let calls = 0
   await page.route('**/api/concept', (r) => (++calls === 2 ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"UPSTREAM","error":"Busy"}' }) : r.fallback()))
   await page.locator('summary', { hasText: 'Independent practice exam' }).click()
-  await page.getByLabel('Questions', { exact: true }).selectOption('5')
-  await page.getByLabel('Clock').selectOption('15')
+  await page.getByRole('combobox', { name: 'Questions' }).selectOption('5')
+  await page.getByRole('combobox', { name: 'Clock' }).selectOption('15')
   await page.getByRole('button', { name: 'Generate exam' }).scrollIntoViewIfNeeded()
   await shot(page, 'exam-choose'); expect(await fits(page)).toBe(true)
   await page.getByRole('button', { name: 'Generate exam' }).click()

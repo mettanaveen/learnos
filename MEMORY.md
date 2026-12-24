@@ -15,6 +15,7 @@ Everything here comes from the code, the Git history or measured runs. Add the s
 | Learning rules: grading, units, review timing | `src/engine/` |
 | Browser database, backup, sync | `src/db.ts`, `src/localdata.ts`, `src/merge.ts` |
 | Screens | `src/App.tsx`, `src/components/` |
+| Install and update (Windows, macOS, Linux) | `get-learnos-windows.bat`, `get-learnos.sh`, `scripts/update.mjs` |
 | Fake AI for tests | `server/fakeai.ts` |
 
 ## Product decisions to keep
@@ -38,3 +39,5 @@ Everything here comes from the code, the Git history or measured runs. Add the s
 
 - `sealConcept` changes the object it is given. Pass it a copy if you need the original afterwards (#18).
 - Several bugs exist on `main` and in the unmerged stack. Fix them once, in the stack.
+- A new private file or folder in the program folder must be in `isKept` in `scripts/update.mjs`, or an update could replace it (#91).
+- Batch files need Windows line ends (`.gitattributes`). `server/main.ts` answers 127.0.0.1 with a redirect to localhost, so local checks must ask for `localhost` (#91).

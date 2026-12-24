@@ -12,7 +12,7 @@ type Entry = { conceptId:string; item:Item; rung:number; outcomes:string[]; choi
 import { type Mark, examPlan, freshTransfer, examSummary } from '../engine/examEvidence.ts'
 type Grade = Awaited<ReturnType<typeof gradeItem>>
 // The exam being taken, or its result: kept for this tab only, so a reload loses neither the answers nor the time.
-type Run = { batch:Entry[]; endsAt?:number; note:string; result:Mark[]; missed:{ q:Entry; g:Grade|null }[] }
+type Run = { batch:Entry[]; endsAt?:number; note:string; result:Mark[]; missed:{ n:number; q:Entry; g:Grade|null }[] }
 const NONE:Run = { batch:[], note:'', result:[], missed:[] }
 const readRun = (key:string):Run => {
   try {
@@ -97,7 +97,7 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
       const marks:Mark[] = []
       const wrong:Run['missed'] = []
       let gone = 0
-      for (const q of batch) {
+      for (const [i,q] of batch.entries()) {
         const id = JSON.stringify([q.item.id,q.choice,q.answer])
         let g = graded.current.get(id) ?? null
         const answered = q.choice!==undefined || (!!q.answer?.trim() && (q.item.type!=='number' || parseNumber(q.answer)!==null))
@@ -106,7 +106,7 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
           graded.current.set(id,g)
         }
         const ok = !!g?.ok
-        if (!ok) wrong.push({q,g})
+        if (!ok) wrong.push({n:i+1,q,g})
         const last=lastAttempt(q.conceptId)
         const prior=evidence.some(e=>e.conceptId===q.conceptId)?masteryProb(evidence,q.conceptId):undefined
         marks.push({prior,delayed:!!last && Date.now()-last>=7*86400000,conceptId:q.conceptId,at:Date.now(),rung:q.rung,kind:q.item.kind,format:q.item.type,ok,prompt:q.item.prompt,outcomes:q.outcomes})
@@ -152,7 +152,7 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
     {!!result.length && <div role="status"><b>{result.filter(m=>m.ok).length} of {result.length} correct</b>
       {byTopic.map(t => <p key={t.id}>{title(t.id)} · {t.ok} of {t.all}</p>)}</div>}
     {onOpen && byTopic.filter(t=>t.ok<t.all && title(t.id)).map(t => <p key={t.id}><button className="link" onClick={()=>onOpen(t.id)}>Go over {title(t.id)}</button></p>)}
-    {!!result.length && missed.map(({q,g}) => <details key={q.item.id}><summary>{missed.length>1 ? `See the right answer: ${title(q.conceptId)}` : 'See the right answer'}</summary>
+    {!!result.length && missed.map(({n,q,g}) => <details key={q.item.id}><summary>{missed.length>1 ? `See the right answer: ${n}. ${title(q.conceptId)}` : 'See the right answer'}</summary>
       {q.item.figure && <Figure figure={q.item.figure} stems={[q.item.prompt]}/>}
       <p><MathText text={q.item.prompt}/></p>
       <AfterMiss item={q.item} first={g} given={q.item.type==='mcq' ? q.item.options?.[q.choice??-1] : q.answer}/>

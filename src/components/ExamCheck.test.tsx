@@ -71,7 +71,7 @@ it('questions without an answer can be handed in and count as missed', async () 
   await screen.findByText('1 of 5 correct')
   expect(gradeItem).toHaveBeenCalledTimes(2)
   expect(saved.marks.map((m) => m.ok)).toEqual([true, false, false, false, false])
-  expect(screen.getAllByText(/^See the right answer/)).toHaveLength(4)
+  expect(screen.getAllByText(/^See the right answer/).map((e) => e.textContent)).toEqual(['2. Topic b', '3. Topic a', '4. Topic c', '5. Topic b'].map((t) => `See the right answer: ${t}`))
 })
 it('the result is given by topic, with a way back to the topics that went wrong', async () => {
   const onOpen = vi.fn()

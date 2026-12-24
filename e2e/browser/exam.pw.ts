@@ -30,6 +30,7 @@ test('five questions with a clock: a reload keeps answers and time, a failed que
   await right.nth(0).check(); await wrong.nth(1).check()
   await expect(page.getByRole('timer')).toBeInViewport() // the clock stays in sight
   await shot(page, 'exam-running'); expect(await fits(page)).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 800 }); await shot(page, 'exam-running-wide'); await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
   await expect(right).toHaveCount(4)
   await expect(right.nth(0)).toBeChecked(); await expect(wrong.nth(1)).toBeChecked(); await expect(right.nth(2)).not.toBeChecked()

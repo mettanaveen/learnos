@@ -249,6 +249,7 @@ export async function deleteCourse(id: string): Promise<void> {
   try {
     const { remove, recent } = scrubLocal(Object.keys(localStorage), localStorage.getItem('learnos.recent'), id)
     remove.forEach((k) => localStorage.removeItem(k))
+    sessionStorage.removeItem(`learnos.exam:${id}`) // a practice exam being taken
     if (recent !== null) localStorage.setItem('learnos.recent', recent)
   } catch { /* no localStorage */ }
 }

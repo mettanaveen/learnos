@@ -5,6 +5,11 @@ export function freshTransfer(items:Item[], prior:string[]) {
   const seen = new Set(prior.map(norm))
   return items.find(i => i.keyId && i.kind === 'transfer' && !seen.has(norm(i.prompt)) && i.prompt.trim())
 }
+// Which topic each question of an exam is about: every topic in turn, the weakest first, then the one seen longest ago.
+export function examPlan(topics:{ id:string; known:number; last:number }[], count:number):string[] {
+  const order = [...topics].sort((a,b) => a.known-b.known || a.last-b.last)
+  return order.length ? Array.from({length:count},(_,i) => order[i%order.length].id) : []
+}
 export function examSummary(marks:Pick<Mark,'prior'|'ok'|'delayed'>[]) {
   return [0,0.5,0.8].map((lower,i)=>{
     const upper = [0.5,0.8,1.01][i]

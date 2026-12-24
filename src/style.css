@@ -139,6 +139,7 @@ details.checkthese { margin-bottom: var(--s3); }
 .lead, .body, .example, .recap { max-width: 65ch; }
 .lead { font-size: var(--fs-lg); line-height: var(--lh-snug); }
 .body { font-size: var(--fs-read); line-height: var(--lh-read); }
+.examclock { position: sticky; top: 0; z-index: 1; margin: 0; padding: var(--s2) 0; background: var(--desk); } /* in sight while the questions scroll */
 .example { background: var(--soft); padding: var(--s3) var(--s4); margin: var(--s4) 0; line-height: var(--lh-read); border-inline-start: var(--rule-accent); }
 .recap { line-height: var(--lh-read); padding-inline-start: var(--s5); }
 

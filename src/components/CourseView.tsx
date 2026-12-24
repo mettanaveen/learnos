@@ -304,7 +304,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
               </div>
             )}
             <p className="muted small">{known} of {mainC.length} concepts at your target so far. Every lesson is listed under Contents.</p>
-            {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} />}
+            {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} onOpen={onOpen} />}
             <details className="panel fold" open={cmp ? true : undefined}>
               <summary>Compare with another course</summary>
               <CompareCourse key={cmp?.n ?? 0} course={course} onAdd={onAddMissing} initialText={cmp?.text} />

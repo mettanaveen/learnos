@@ -70,6 +70,7 @@ interface Props {
   onRetrySteps?: () => void
   onNext?: () => void // the next topic in the course, if there is one
   nextTitle?: string
+  shut?: { title: string; needs: string[]; onLook: () => void } // instead of onNext: all later topics are still closed, and what opens the next one
   onRenew: () => Promise<void>
   initial: CardState | null
   onProgress: (s: CardState) => void
@@ -691,8 +692,14 @@ export default function ConceptCard(p: Props) {
       : null
   const ceiling = p.ceiling
   const myRungs = stepsOf({ depth: p.depth, intent: p.intent }, p.conceptId) // the same list Contents and the gate use
-  const skip = () => { p.onSkip?.(); p.onNext?.() }
+  const skip = () => { p.onSkip?.(); if (p.onNext) p.onNext(); else p.shut?.onLook() }
   const complete = conceptComplete(p.evidence, p.conceptId, myRungs, cfg) // every one of them passed
+  const leave = p.onNext ? <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button> : p.shut && (
+    <>
+      <p className="muted small">“{p.shut.title}” is still closed. It opens after {p.shut.needs.map((t) => `“${t}”`).join(' and ')}.</p>
+      <button className="link" onClick={complete ? p.shut.onLook : skip}>{complete ? 'Read what it is about →' : 'Skip this topic for now and read what the next one is about →'}</button>
+    </>
+  )
 
   const answeredHere = p.evidence.filter((e) => e.conceptId === p.conceptId && e.rung === rung.rung)
   const correctHere = answeredHere.filter((e) => e.correct).length
@@ -953,26 +960,26 @@ export default function ConceptCard(p: Props) {
                 {suggestion === 'next' ? (
                   <>
                     {nextState === 'offered' && nextRung !== undefined && <button className="primary" onClick={() => goRung(nextRung)}>Next step: {rungs.find((r) => r.rung === nextRung)?.label} →</button>}
-                    {!complete ? (p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>) : p.onNext ? <button className="primary" onClick={p.onNext}>Next topic: {p.nextTitle} →</button> : <><span className="body">You have finished this course.</span><button className="primary" onClick={p.onCourse}>Back to the course</button></>}
+                    {!complete ? leave : p.onNext ? <button className="primary" onClick={p.onNext}>Next topic: {p.nextTitle} →</button> : p.shut ? leave : <><span className="body">You have finished this course.</span><button className="primary" onClick={p.onCourse}>Back to the course</button></>}
                     <button className="link" onClick={() => more(3)} disabled={busy}>{busy ? 'Writing new questions…' : 'A few more questions first'}</button>
                   </>
                 ) : suggestion === 'review' ? (
                   <>
                     <button className="primary" onClick={review} disabled={busy}>{busy ? 'Looking at your answers…' : 'Review the idea again'}</button>
                     <button onClick={() => more()} disabled={busy}>{busy ? 'Writing new questions…' : 'More questions'}</button>
-                    {p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>}
+                    {leave}
                   </>
                 ) : (
                   <>
                     <button className="primary" onClick={() => more()} disabled={busy}>{busy ? 'Writing new questions…' : 'More questions'}</button>
-                    {p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>}
+                    {leave}
                   </>
                 )}
               </div>
             </>
           )}
           {mastered && <Suspense fallback={null}><ExplainBack key={rung.rung} intent={p.intent} concept={p.conceptTitle} rungLabel={rung.label} lesson={rung.explanation} openIds={openIds(new Set(attempts.filter((a) => a.correct).map((a) => a.itemId)))} /></Suspense>}
-          {mastered && p.onNext && <div className="row"><button className={complete ? 'primary' : 'link'} onClick={complete ? p.onNext : skip}>{complete ? 'Next topic' : 'Skip to next topic'}: {p.nextTitle} →</button></div>}
+          {mastered && (p.onNext || p.shut) && <div className="row">{complete && p.onNext ? <button className="primary" onClick={p.onNext}>Next topic: {p.nextTitle} →</button> : leave}</div>}
           {mastered && rung.rung >= ceiling && <p className="muted small">That is as deep as your depth setting goes. Move the slider on the course page to go further.</p>}
           {p.pack.readNext.length > 0 && mastered && (
             <p className="muted small">Suggested reading (titles only, check them yourself): {p.pack.readNext.join(' · ')}</p>

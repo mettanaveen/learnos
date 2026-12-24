@@ -179,6 +179,12 @@ export function topicReached(all: Evidence[], course: Gate, conceptId: string, c
   return unmetPrereqs(all, course, conceptId, cfg).length === 0
 }
 
+// Where a learner who leaves a topic can go: the first later topic that is open. When all of them are closed: the next one, and what opens it.
+export function onwardFrom(ids: string[], conceptId: string, unmet: (id: string) => string[]): { next?: string; shut?: string; needs?: string[] } {
+  const later = ids.slice(ids.indexOf(conceptId) + 1), open = later.find((id) => !unmet(id).length)
+  return open ? { next: open } : later.length ? { shut: later[0], needs: unmet(later[0]) } : {}
+}
+
 // The first few concepts a placement check can walk through in order: each one opens only once the ones it needs have been cleared by the check.
 export function placementList(all: Evidence[], course: Gate, n = 3, cfg: DepthConfig = DEFAULT_CONFIG): { id: string }[] {
   const out: { id: string }[] = []

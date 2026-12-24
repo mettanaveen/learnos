@@ -15,7 +15,7 @@ import {
   countSteps, markSkipped, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
-import { DEFAULT_CONFIG, DEMO_CONFIG, started, unmetPrereqs as gate } from './engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG, started, onwardFrom, unmetPrereqs as gate } from './engine/depth.ts'
 import { backList, counting, isAside, sameAnswer } from './engine/aside.ts'
 import type { SetAside } from './components/Contest.tsx'
 import { isSettled, wasTried } from './engine/complete.ts'
@@ -725,6 +725,10 @@ function Main() {
   const course = 'courseId' in view ? findCourse(view.courseId) : undefined
   const cfgNow = demo ? DEMO_CONFIG : DEFAULT_CONFIG
   const lockedIds = new Set((course?.concepts ?? []).filter((k) => unmetPrereqs(evidence, course!, k.id, cfgNow).length > 0).map((k) => k.id))
+  const onward = (c: Course, id: string) => {
+    const to = onwardFrom(c.concepts.map((k) => k.id), id, (x) => unmetPrereqs(evidence, c, x, cfgNow)), title = (x: string) => c.concepts.find((k) => k.id === x)?.title ?? ''
+    return to.next ? { onNext: () => openConcept(c.id, to.next!), nextTitle: title(to.next) } : to.shut ? { shut: { title: title(to.shut), needs: to.needs!.map(title), onLook: () => openConcept(c.id, to.shut!) } } : {}
+  }
   const lockedNow = view.name === 'card' && course ? unmetPrereqs(evidence, course, view.conceptId, cfgNow) : []
   const cardConcept = view.name === 'card' && course ? course.concepts.find((k) => k.id === view.conceptId) : undefined
 
@@ -892,7 +896,7 @@ function Main() {
             onSkip={() => void markSkipped(cardConcept.id)}
             stepsError={stepsErr[cardConcept.id]}
             onRetrySteps={() => writeSteps(course, cardConcept, stepsToWrite(course, packs[cardConcept.id]))}
-            {...((nx) => (nx ? { onNext: () => openConcept(course.id, nx.id), nextTitle: nx.title } : {}))(course.concepts[course.concepts.findIndex((k) => k.id === cardConcept.id) + 1])}
+            {...onward(course, cardConcept.id)}
             onRenew={() => renewConcept(course, cardConcept)}
             onHome={() => { flush(); setView({ name: 'home' }) }}
             onCourse={() => { flush(); setView({ name: 'course', courseId: course.id }) }}

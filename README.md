@@ -33,6 +33,8 @@ You need [Node.js 24 LTS](https://nodejs.org).
 
 **Windows (easiest):** download `get-learnos-windows.bat` from this repo and double-click it. It installs everything and opens the app.
 
+**macOS and Linux (easiest):** download `get-learnos.sh` from this repo and run `sh get-learnos.sh`.
+
 **Any computer, with git:**
 
 ```bash
@@ -42,7 +44,9 @@ npm install
 npm start
 ```
 
-The app opens at <http://localhost:8787>. To update later, run `git pull` and start it again.
+The app opens at <http://localhost:8787>.
+
+**Update:** close learnos, download the same installer file again, run it and answer `y`. It replaces the program and keeps your courses, notes, settings and keys. The version you had stays in the folder `previous-version` until the next update. If you used git, run `git pull` instead and start it again.
 
 ## Add your AI key
 

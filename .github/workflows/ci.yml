@@ -25,6 +25,18 @@ jobs:
         run: npx vitest run
       - name: Build
         run: npm run build
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install, update and failed update with the real batch file
+        run: npx vitest run scripts/update.test.ts
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

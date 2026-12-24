@@ -5,6 +5,17 @@ setlocal
 cd /d "%~dp0"
 title learnos
 
+rem first of all, because the messages below say "double-click learnos again"
+if exist ".desktop-shortcut-made" goto checknode
+rem the folder goes in through an environment variable, so an apostrophe in the path cannot break the PowerShell quotes
+set "LN_DIR=%~dp0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'learnos.lnk')); $s.TargetPath=(Join-Path $env:LN_DIR 'start-windows.bat'); $s.WorkingDirectory=$env:LN_DIR; $s.Description='Start learnos'; $s.Save()" >nul 2>nul
+if not errorlevel 1 (
+  echo A "learnos" shortcut is now on your desktop. Use it next time.
+  echo made> ".desktop-shortcut-made"
+)
+
+:checknode
 where node >nul 2>nul
 if errorlevel 1 goto nonode
 node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)"
@@ -36,7 +47,7 @@ exit /b 1
 if not exist node_modules\express goto install
 fc /b package-lock.json node_modules\.lock-stamp >nul 2>nul
 if errorlevel 1 goto install
-goto shortcut
+goto run
 :install
 echo Installing learnos (first run or after an update). This takes a minute...
 call npm install
@@ -46,16 +57,6 @@ if errorlevel 1 (
   exit /b 1
 )
 copy /y package-lock.json node_modules\.lock-stamp >nul
-
-:shortcut
-if exist ".desktop-shortcut-made" goto run
-rem the folder goes in through an environment variable, so an apostrophe in the path cannot break the PowerShell quotes
-set "LN_DIR=%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'learnos.lnk')); $s.TargetPath=(Join-Path $env:LN_DIR 'start-windows.bat'); $s.WorkingDirectory=$env:LN_DIR; $s.Description='Start learnos'; $s.Save()" >nul 2>nul
-if not errorlevel 1 (
-  echo A "learnos" shortcut is now on your desktop. Use it next time.
-  echo made> ".desktop-shortcut-made"
-)
 
 :run
 echo Starting learnos. Your browser opens by itself. Keep this window open; close it to stop learnos.

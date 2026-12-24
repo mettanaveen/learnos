@@ -15,6 +15,7 @@ describe('MixedReview', () => {
     const onEvidence = vi.fn()
     render(<MixedReview courses={[]} evidence={[]} demo={false} onEvidence={onEvidence} onHome={() => {}} />)
     await screen.findByText('Beta idea')
+    expect(screen.getByRole('group', { name: 'Pick one' })).toBeTruthy() // the choices are named by their question
     fireEvent.click(screen.getByLabelText('B'))
     fireEvent.click(screen.getByText('Check'))
     await waitFor(() => expect(onEvidence).toHaveBeenCalled())

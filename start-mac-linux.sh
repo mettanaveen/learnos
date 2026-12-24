@@ -14,15 +14,7 @@ need_node() {
   exit 1
 }
 
-command -v node >/dev/null 2>&1 || need_node "Node.js is not installed. learnos needs it to run on your computer."
-node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)" || need_node "Your Node.js is too old. learnos needs version 22.18 or newer."
-
-if [ ! -d node_modules/express ] || ! cmp -s package-lock.json node_modules/.lock-stamp; then
-  echo "Installing learnos (first run or after an update). This takes a minute..."
-  npm install || { echo "Install failed. Check your internet connection and try again."; exit 1; }
-  cp package-lock.json node_modules/.lock-stamp
-fi
-
+# first of all, because the messages below say "start learnos again"
 if [ ! -f .desktop-shortcut-made ] && [ -d "$HOME/Desktop" ]; then
   case "$(uname -s)" in
     Darwin)
@@ -34,6 +26,15 @@ if [ ! -f .desktop-shortcut-made ] && [ -d "$HOME/Desktop" ]; then
         chmod +x "$HOME/Desktop/learnos.desktop" && touch .desktop-shortcut-made &&
         echo "A \"learnos\" launcher is now on your desktop (you may need to right-click it and choose Allow Launching)." ;;
   esac
+fi
+
+command -v node >/dev/null 2>&1 || need_node "Node.js is not installed. learnos needs it to run on your computer."
+node -e "const [a,b]=process.versions.node.split('.').map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)" || need_node "Your Node.js is too old. learnos needs version 22.18 or newer."
+
+if [ ! -d node_modules/express ] || ! cmp -s package-lock.json node_modules/.lock-stamp; then
+  echo "Installing learnos (first run or after an update). This takes a minute..."
+  npm install || { echo "Install failed. Check your internet connection and try again."; exit 1; }
+  cp package-lock.json node_modules/.lock-stamp
 fi
 
 echo "Starting learnos. Your browser opens by itself. Keep this window open; close it or press Ctrl+C to stop learnos."

@@ -1,6 +1,6 @@
 import Calculator from './Calculator.tsx'
 import { methodHistory } from '../engine/skillEvidence.ts'
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import type { Practical, Bridge, Depth, CardState, OutlineConcept, ConceptPack, Evidence, Diag, Intent, Item, Phase, Rung, Stroke, Worked, Ask, Clarification } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import Scratchpad from './Scratchpad.tsx'
@@ -237,10 +237,10 @@ const figsOf = (v: TeachVersion, figures?: Rung['figures'], legacy?: Rung['figur
   v.figures?.length || v.figure ? { figures: v.figures, legacy: v.figure } : v.from === 'lesson' ? { figures, legacy } : {}
 
 // The newest explanation of a step, with every earlier one kept in a closed fold.
-function Versions({ now, before, figures, legacy }: { now: TeachVersion; before: TeachVersion[]; figures?: Rung['figures']; legacy?: Rung['figure'] }) {
+function Versions({ now, before, figures, legacy, head }: { head: Ref<HTMLHeadingElement>; now: TeachVersion; before: TeachVersion[]; figures?: Rung['figures']; legacy?: Rung['figure'] }) {
   return (
     <div className="vers">
-      <h2>A different way to see it</h2>
+      <h2 ref={head} tabIndex={-1}>A different way to see it</h2>
       {methodLine(now) && <p className="muted small">{methodLine(now)}</p>}
       <Rich text={now.text} {...figsOf(now, figures, legacy)} />
       {now.why && <p className="muted small">Why: <MathText text={now.why} /></p>}
@@ -291,6 +291,8 @@ export default function ConceptCard(p: Props) {
   const [answer, setAnswer] = useState(I?.answerDraft ?? '')
   const [choice, setChoice] = useState<number | null>(I?.choice ?? null)
   const [result, setResult] = useState<Result>(I?.result ?? null)
+  const [busy, setBusy] = useState(false)
+  const [pausing, setPausing] = useState(false)
   const marginRef = useRef<HTMLElement>(null)
   const [sideSel, setSide] = useState<'notes' | 'pad' | 'calc' | 'src' | 'why'>('notes')
   const ORDER: Depth[] = ['basic', 'medium', 'advanced', 'ultra']
@@ -320,12 +322,46 @@ export default function ConceptCard(p: Props) {
   const resultRef = useRef<HTMLDivElement>(null)
   // Check and Next vanish or are disabled when used, which drops the keyboard to the top of the page. Only then is focus put back: on the result, or on the new question.
   useEffect(() => { if (phase === 'practice' && document.activeElement === document.body) (result ? resultRef.current : qRef.current)?.focus({ preventScroll: true }) }, [result, idx, phase])
+  // The same for a whole new part (overview, guess, idea, questions, summary, a pause): what was pressed is gone, so go on to the heading of the new part.
+  // Only a lost focus is moved: never away from a field someone is typing in, and never when the lesson opens or finds its own place.
+  const headRef = useRef<HTMLHeadingElement>(null)
+  const part = pausing ? 'pause' : phase
+  const lastPart = useRef(part)
+  useEffect(() => {
+    if (part === lastPart.current) return
+    lastPart.current = part
+    const el = part === 'practice' || part === 'done' ? qRef.current : headRef.current
+    if (byItself.current || !el || (document.activeElement !== document.body && document.activeElement !== el)) return
+    el.focus({ preventScroll: true })
+    el.scrollIntoView?.({ block: 'nearest' }) // no movement when it is already on the screen
+  }, [part])
+  // "Another way" stays on the same part, but the button is off while the AI writes. Go on to the new text, or back to the button when nothing came.
+  const anotherRef = useRef<HTMLHeadingElement>(null)
+  const pressed = useRef<HTMLElement | null>(null)
+  const lastText = useRef(explainText)
+  useLayoutEffect(() => { if (busy) pressed.current = document.activeElement as HTMLElement | null }, [busy])
+  useEffect(() => {
+    if (busy || !pressed.current) return
+    const from = pressed.current
+    pressed.current = null
+    const fresh = explainText !== lastText.current && !!explainText
+    lastText.current = explainText
+    const now = document.activeElement
+    if (now !== document.body && now !== from) return
+    if (fresh && anotherRef.current) anotherRef.current.focus({ preventScroll: true })
+    else if (now !== from && from !== document.body && from.isConnected) from.focus({ preventScroll: true })
+  }, [busy, explainText])
+  const lastHint = useRef<HTMLLIElement>(null)
+  const hintsBefore = useRef(hints)
+  useEffect(() => {
+    if (hints > hintsBefore.current && document.activeElement === document.body) lastHint.current?.focus({ preventScroll: true }) // that was the last one: its button is gone
+    hintsBefore.current = hints
+  }, [hints])
   const shownAt = useRef(Date.now())
   const askedRef = useRef(new Set<string>()) // questions the learner has been shown on this card
   useEffect(() => { if (phase === 'practice') askedRef.current.add(`${rungNo}:${idx}`) }, [phase, rungNo, idx])
   useEffect(() => { shownAt.current = Date.now() }, [idx, phase]) // time taken runs from the question appearing
   const [wrongs, setWrongs] = useState(I?.wrongs ?? 0)
-  const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [dismissed, setDismissed] = useState<number[]>(I?.dismissed ?? [])
   const [batchStart, setBatchStart] = useState(I?.batchStart ?? 0)
@@ -333,7 +369,6 @@ export default function ConceptCard(p: Props) {
   const [diag, setDiag] = useState<Diag | null>(I?.diag ?? null)
   const [reasoning, setReasoning] = useState('')
   const [showOrig, setShowOrig] = useState(false)
-  const [pausing, setPausing] = useState(false)
   const [note, setNote] = useState(I?.note ?? '')
   useEffect(() => { const t = noteRef.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.max(280, t.scrollHeight + 2)}px` } }, [note, sideSel]) // grows with what is written; the panel scrolls only when it outgrows the screen
   const [ink, setInk] = useState<Record<string, Stroke[]>>(I?.ink ?? {})
@@ -671,7 +706,7 @@ export default function ConceptCard(p: Props) {
   if (pausing)
     return (
       <section className="panel stop" aria-labelledby="stop-h">
-        <h2 id="stop-h">Good place to stop</h2>
+        <h2 id="stop-h" ref={headRef} tabIndex={-1}>Good place to stop</h2>
         <ol className="recap">
           <li>
             You worked on “{p.conceptTitle}”: {correctHere} of {answeredHere.length} answered right so far.
@@ -722,11 +757,11 @@ export default function ConceptCard(p: Props) {
         <div className="work">
       {phase === 'overview' && notes}
       {phase === 'overview' && (
-        <AboutLesson pack={p.pack} conceptId={p.conceptId} title={p.conceptTitle} oneLine={p.oneLine} concepts={p.courseConcepts ?? []} goal={p.intent.goal} needsFirst={p.pack.needsFirst} buildsOn={p.pack.buildsOn ?? []} onStart={() => setPhase('predict')} />
+        <AboutLesson pack={p.pack} conceptId={p.conceptId} title={p.conceptTitle} oneLine={p.oneLine} concepts={p.courseConcepts ?? []} goal={p.intent.goal} needsFirst={p.pack.needsFirst} buildsOn={p.pack.buildsOn ?? []} onStart={() => setPhase('predict')} head={headRef} />
       )}
       {phase === 'predict' && (
         <div className="guess">
-          <h1 className="h2">{p.conceptTitle}</h1>
+          <h1 className="h2" ref={headRef} tabIndex={-1}>{p.conceptTitle}</h1>
           {notes}
           {rung.predict && <p className="lead"><MathText text={rung.predict} /></p>}
           {rung.why && <p><b>Why this matters. </b>{rung.why}</p>}
@@ -742,7 +777,7 @@ export default function ConceptCard(p: Props) {
 
       {phase === 'explain' && (
         <>
-          <h1 className="h2">{p.conceptTitle}</h1>
+          <h1 className="h2" ref={headRef} tabIndex={-1}>{p.conceptTitle}</h1>
           {!(diag && showDiag) && notes}
           {diag && showDiag && (
             <>
@@ -768,7 +803,7 @@ export default function ConceptCard(p: Props) {
           )}
           {orig && rung.why && <p><b>Why this matters. </b>{rung.why}</p>}
           {(useHist && newest) || !diag || !showDiag || !diag.reteach || showOrig ? <ReadAloud text={useHist && newest ? newest.text : shownExplain} /> : null}
-          {useHist && newest ? <Versions now={newest} before={before} figures={rung.figures} legacy={rung.figure} /> : (!diag || !showDiag || !diag.reteach || showOrig) && <Rich text={shownExplain} figures={orig ? rung.figures : undefined} legacy={orig ? rung.figure : undefined} stems={openStems} after={tryAfter} />}
+          {useHist && newest ? <Versions head={anotherRef} now={newest} before={before} figures={rung.figures} legacy={rung.figure} /> : (!diag || !showDiag || !diag.reteach || showOrig) && <Rich text={shownExplain} figures={orig ? rung.figures : undefined} legacy={orig ? rung.figure : undefined} stems={openStems} after={tryAfter} />}
           {rung.terms?.some((t) => t.term && t.plain) ? <details className="small"><summary>Words in this lesson</summary><ul className="plain">{rung.terms.filter((t) => t.term && t.plain).map((t) => <li key={t.term}><b>{t.term}</b>: <MathText text={t.plain} /></li>)}</ul></details> : null}
           {orig && <ConceptImages query={buildSourceQuery(p.sourceTerm || p.conceptTitle, p.intent.subject, p.intent.field)} concept={{ title: p.conceptTitle, term: p.sourceTerm }} course={{ courseTitle: p.intent.topic, subject: p.intent.subject, field: p.intent.field, level: p.intent.level }} />}
           {orig && rung.worked?.map((w, i) => <WorkedSolution key={`${i}-${w.problem}`} w={w} n={i} />)}
@@ -793,7 +828,7 @@ export default function ConceptCard(p: Props) {
           {explainText && <p className="muted small">Explained as: {explainText.style}</p>}
           {rung.practical && <PracticalBlock p={rung.practical} tries={inlinePlan[1]} stage={fadeStage(p.evidence, p.conceptId, rung.rung)} open={rung.items.filter((it) => it.type === 'number' && !p.evidence.some((e) => e.itemId === it.id)).map((it) => it.prompt)} />}
           {rung.practical?.drill && <NumericDrill drill={rung.practical.drill} conceptId={p.conceptId} rung={rung.rung} evidence={p.evidence} onEvidence={p.onEvidence} />}
-          {err && <p className="err">{err}</p>}
+          {err && <p className="err" role="alert">{err}</p>}
           <div className="row">
             {!item && rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
             {item ? <button className="primary" onClick={() => setPhase('practice')}>Got it, try questions</button> : <button className="primary" onClick={() => setPhase('done')}>Back to the summary</button>}
@@ -812,17 +847,18 @@ export default function ConceptCard(p: Props) {
               {rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
               {rushing && <p className="muted small">Slow down for one question: read it, then try before clicking a hint.</p>}
               {item.figure && <Figure figure={item.figure} stems={openStems} />}
-              <p className="lead"><MathText text={item.prompt} /></p>
+              {item.type !== 'mcq' && <p className="lead"><MathText text={item.prompt} /></p>}
 
               {item.type === 'mcq' && (
-                <div className="opts">
+                <fieldset className="opts">
+                  <legend className="lead"><MathText text={item.prompt} /></legend>
                   {item.options?.map((o, i) => (
                     <label key={i} className={`opt ${choice === i ? 'sel' : ''}`}>
                       <input type="radio" name="o" disabled={!!result?.ok} checked={choice === i} onChange={() => { setChoice(i); setResult(null) }} />
                       <MathText text={o} />
                     </label>
                   ))}
-                </div>
+                </fieldset>
               )}
               {item.type === 'number' && (
                 <>
@@ -855,7 +891,7 @@ export default function ConceptCard(p: Props) {
       {phase === 'done' && (
         <>
           {srcOn && <SourcesPanel sources={p.pack.sources ?? []} groundShare={(() => { const g = groundCounts(p.pack); return g.parts ? g.cited / g.parts : 0 })()} query={p.conceptTitle} />}
-          <h1 className="h2" ref={qRef}>{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
+          <h1 className="h2" ref={qRef} tabIndex={-1}>{mastered ? `You’ve got “${rung.label}”` : 'Good work so far'}</h1>
           {mastered ? (
             <p className="body">
               You showed it on new questions, including a new situation and a “why”. That counts as understanding, not memorising.
@@ -868,7 +904,7 @@ export default function ConceptCard(p: Props) {
                 : 'Understanding needs to hold up over time. Come back later with fresh questions, or try some more now.'}
             </p>
           )}
-          {err && <p className="err">{err}</p>}
+          {err && <p className="err" role="alert">{err}</p>}
           {nextRung === undefined && p.stepsError !== undefined && (p.stepsError === '' ? <p className="muted small" role="status">Writing the next steps…</p> : (
             <div className="invite" role="status">
               <p>The next steps of this topic could not be written. {p.stepsError}</p>
@@ -882,7 +918,7 @@ export default function ConceptCard(p: Props) {
               </p>
               <div className="row">
                 <button className="primary" onClick={() => goRung(nextRung)}>Go deeper</button>
-                <button onClick={() => setDismissed([...dismissed, nextRung])}>Not now</button>
+                <button onClick={() => { setDismissed([...dismissed, nextRung]); qRef.current?.focus({ preventScroll: true }) }}>Not now</button>
               </div>
             </div>
           )}
@@ -967,7 +1003,7 @@ export default function ConceptCard(p: Props) {
               {hints > 0 && (
                 <ol className="hints">
                   {item.hints.slice(0, hints).map((h, i) => (
-                    <li key={i}>{item.genericHints?.[i] ? 'A general nudge (the specific hint was withheld to avoid giving the answer): ' : ''}<MathText text={h} /></li>
+                    <li key={i} ref={i === hints - 1 ? lastHint : undefined} tabIndex={-1}>{item.genericHints?.[i] ? 'A general nudge (the specific hint was withheld to avoid giving the answer): ' : ''}<MathText text={h} /></li>
                   ))}
                 </ol>
               )}

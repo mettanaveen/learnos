@@ -1,0 +1,4 @@
+# cmd.exe can miss a "goto" label in a file with Unix line ends, and people download these files directly
+*.bat -text
+*.sh text eol=lf
+*.command text eol=lf

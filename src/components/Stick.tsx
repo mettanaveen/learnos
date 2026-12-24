@@ -93,9 +93,9 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
       {item && (
         <>
           {item.figure && <Figure figure={item.figure} stems={[item.prompt]} />}
-          <p className="lead"><MathText text={item.prompt} /></p>
+          <p className="lead" id={`${uid}-q`}><MathText text={item.prompt} /></p>
           {item.type === 'mcq'
-            ? <fieldset className="opts" disabled={!!result || busy}><legend className="sr">Choose one</legend>
+            ? <fieldset className="opts" aria-labelledby={`${uid}-q`} disabled={!!result || busy}><legend className="sr">Choose one</legend>
                 {item.options?.map((o, k) => <label key={k} className={`opt ${choice === k ? 'sel' : ''}`}><input type="radio" name={`${uid}-${i}`} checked={choice === k} onChange={() => setChoice(k)} /><span><MathText text={o} /></span></label>)}
               </fieldset>
             : <><label className="lbl" htmlFor={`${uid}-a`}>Your answer{item.answerUnit ? ` (${item.answerUnit})` : ''}</label>

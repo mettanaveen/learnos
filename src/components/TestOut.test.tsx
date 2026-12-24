@@ -14,6 +14,7 @@ it('retired questions do not use up the one check', async () => {
   render(<TestOut conceptId="c" title="T" evidence={[]} loadItems={async () => items} onEvidence={onEvidence} onLesson={() => {}} />)
   fireEvent.click(screen.getByText(/Know this already/))
   fireEvent.click(await screen.findByLabelText('A'))
+  expect(screen.getByRole('group', { name: 'Pick 0' })).toBeTruthy() // the choices are named by their question
   fireEvent.click(screen.getByText('Check'))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('does not count'))
   expect(db.tried).toBe(false)

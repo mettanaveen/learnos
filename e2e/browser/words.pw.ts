@@ -9,7 +9,7 @@ const home = (page: Page) => page.getByRole('button', { name: 'Home', exact: tru
 const batch = async (page: Page, which: 'right' | 'wrong') => {
   for (let n = 0; n < 4; n++) {
     await answer(page, which); const next = page.getByRole('button', { name: 'Next', exact: true })
-    if (which === 'wrong') { await expect(page.getByText('Not quite yet.')).toBeVisible(); if (!(await next.isVisible())) await page.getByRole('button', { name: 'Check' }).click() }
+    await expect(page.getByText(/^(Not quite yet|Yes, that works)\.$/)).toBeVisible(); if (!(await next.isVisible())) await page.getByRole('button', { name: 'Check' }).click()
     await next.click()
   }
 }
@@ -20,7 +20,7 @@ const twoDays = (page: Page) => page.evaluate(async () => {
   await new Promise((ok) => { tx.oncomplete = ok }); d.close()
 })
 
-test('a skipped topic says "Skipped", until it is worked on again', async ({ page }) => {
+test('a skipped topic says "Skipped", also after a reload', async ({ page }) => {
   await setup(page); await newCourse(page); await openFirstLesson(page); await batch(page, 'wrong')
   await page.getByRole('button', { name: /^Skip to next topic/ }).first().click()
   const first = page.locator('.contents .crow').first()

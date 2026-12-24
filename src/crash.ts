@@ -16,3 +16,5 @@ export function reportText(e: unknown, view: string, ua: string, version: string
   const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300)
   return ['learnos bug report', `Error: ${msg}`, `Version: ${version}`, `View: ${view}`, `Browser: ${ua}`].join('\n')
 }
+
+export const backLabel = (at: number) => `Go back to the copy from before (${new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})`

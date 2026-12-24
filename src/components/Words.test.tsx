@@ -15,7 +15,7 @@ globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {
 afterEach(() => { cleanup(); forgetCleared('c.2') })
 const d = saved(), c = d.courses[0], ev = [...d.evidence.slice(0, 5)]
 it('after one step of a topic no screen says that the topic is understood', async () => {
-  const shows = [<Contents course={c} evidence={ev} demo={false} onOpen={noop} onCourse={noop} onBook={noop} />, <FieldView field="Physics" courses={[c]} evidence={ev} demo={false} onOpenCourse={noop} />]
+  const shows = [<Contents key="c" course={c} evidence={ev} demo={false} onOpen={noop} onCourse={noop} onBook={noop} />, <FieldView key="f" field="Physics" courses={[c]} evidence={ev} demo={false} onOpenCourse={noop} />]
   for (const s of shows) { const { container } = render(s); expect(container.textContent).toContain('0 of 3 topics understood, 1 in part'); expect(container.textContent).not.toMatch(/covered/); cleanup() }
 })
 it('Contents says "Skipped" for a skipped topic', () => {

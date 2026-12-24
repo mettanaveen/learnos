@@ -1,11 +1,11 @@
 import { Component, lazy, Suspense, type ReactNode } from 'react'
-import { appVersion, friendly, getCrashView, reportText } from '../crash.ts'
+import { appVersion, backLabel, friendly, getCrashView, reportText } from '../crash.ts'
 import { beforeAt, goBack } from '../db.ts'
 const Settings = lazy(() => import('./Settings.tsx'))
 
 // Around the whole app, and around the screen inside it: there `at` names the screen (another one clears the error) and onHome/onSettings are the app's own ways.
 type P = { children: ReactNode; at?: string; onHome?: () => void; onSettings?: () => void }
-type S = { err: unknown; failed: boolean; copied: boolean; before: number; settings: boolean; told: string }
+type S = { err: unknown; failed: boolean; copied: boolean; before: number; settings: boolean; told: string; at?: string }
 export default class ErrorBoundary extends Component<P, S> {
   state: S = { err: null, failed: false, copied: false, before: 0, settings: false, told: '' }
   private retried = false
@@ -17,7 +17,7 @@ export default class ErrorBoundary extends Component<P, S> {
     if (this.retried) this.setState({ failed: true }) // Try again threw straight away: stop offering it
     beforeAt().then((before) => this.setState({ before })).catch(() => {})
   }
-  componentDidUpdate(was: P) { if (was.at !== this.props.at && this.state.err != null) this.setState({ err: null, failed: false }) }
+  static getDerivedStateFromProps(p: P, s: S): Partial<S> | null { return s.at === p.at ? null : { at: p.at, err: null, failed: false } }
   tryAgain = () => {
     this.retried = true
     this.setState({ err: null, failed: false })
@@ -53,4 +53,3 @@ export default class ErrorBoundary extends Component<P, S> {
     )
   }
 }
-export const backLabel = (at: number) => `Go back to the copy from before (${new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})`

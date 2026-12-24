@@ -87,7 +87,11 @@ export function applyEdit<C extends Rec>(stored: C, base: C, next: C): C {
     if (f === 'updatedAt' || f === 'at' || same(base[f], next[f])) continue
     if (f === 'concepts') {
       const known = new Set([...list(base[f]), ...list(next[f])].map((t) => t.id))
-      out[f] = addTopics(list(next[f]), list(stored[f]), (t) => !known.has(t.id))
+      if (stored.rebuiltAt !== base.rebuiltAt && same(next.rebuiltAt, base.rebuiltAt)) { // planned again meanwhile: the new plan stays, with the changes made to the old one
+        const was = new Map(list(base[f]).map((t) => [t.id, t])), now = new Map(list(next[f]).map((t) => [t.id, t]))
+        const kept = list(stored[f]).filter((t) => !was.has(t.id) || now.has(t.id)).map((t) => (now.has(t.id) && !same(now.get(t.id), was.get(t.id)) ? now.get(t.id) : t))
+        out[f] = addTopics(kept, list(next[f]), (t) => !was.has(t.id))
+      } else out[f] = addTopics(list(next[f]), list(stored[f]), (t) => !known.has(t.id))
     } else if (f === 'addedFromClass') out[f] = { ...Object.fromEntries(Object.entries(stored[f] ?? {}).filter(([id]) => !(id in (base[f] ?? {})))), ...next[f] }
     else if (f === 'clarifications' || f === 'pendingAsks') {
       const known = new Set([...list(base[f]), ...list(next[f])].map(askKey))

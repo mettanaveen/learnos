@@ -81,6 +81,14 @@ describe('two tabs: only what changed is written', () => {
     const out: any = applyEdit(stored, base, { ...base, concepts: [...base.concepts, added('t2', 'b')], addedFromClass: { 'c.t2': 'x' } })
     expect(ids({ courses: [out] }).sort()).toEqual(['a', 'b', 't1', 't2']); expect(Object.keys(out.addedFromClass).sort()).toEqual(['c.t1', 'c.t2'])
   })
+  it('a tab with the old course adds a topic after the course was planned again: the new plan stays, the topic is in it, whatever is synced first', () => {
+    const plan: any = write(base, { concepts: [k('new'), k('a')], previous: { at: NOW - 40_000, query: '', concepts: base.concepts }, rebuiltAt: NOW - 40_000 }, NOW - 40_000)
+    const next = { ...base, concepts: [...base.concepts, added('t2', 'b')], addedFromClass: { 'c.t2': 'x' } }
+    const out: any = { ...applyEdit(plan, base, next), ...stampEdit(['concepts', 'addedFromClass'], plan, NOW) }
+    expect(ids({ courses: [out] })).toEqual(['new', 'a', 't2']); expect(out.concepts[2].prereqs).toEqual(['c.a'])
+    const sync = (list: any[]) => list.reduce((x, y) => mergeBackups({ tables: { courses: [y] }, local: {} } as any, { tables: { courses: [x] }, local: {} } as any).tables.courses[0])
+    expect(sync([plan, laptop, out]).concepts).toEqual(sync([out, plan, laptop]).concepts); expect(sync([laptop, out, plan]).concepts).toEqual(sync([plan, out, laptop]).concepts)
+  })
   it('a topic it took out goes, a removed field goes', () => {
     const b2: any = { ...base, examDate: 'x' }, { examDate: _e, ...rest } = b2
     const out: any = applyEdit({ ...stored, examDate: 'x' }, b2, { ...rest, concepts: [base.concepts[0]] })

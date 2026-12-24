@@ -6,7 +6,8 @@ export interface Mem { s: number; d: number; at: number } // stability (days), d
 const DAY = 24 * 3600 * 1000
 const clampD = (d: number) => Math.min(10, Math.max(1, d))
 
-export const retrievability = (m: Mem, now: number) => Math.pow(1 + (Math.max(0, now - m.at) / DAY) / (9 * m.s), -1)
+// The forgetting curve that belongs to these weights: 90% when the gap equals the stability.
+export const retrievability = (m: Mem, now: number) => Math.pow(1 + (19 / 81) * (Math.max(0, now - m.at) / DAY) / m.s, -0.5)
 
 export function first(g: Grade, at: number): Mem {
   return { s: Math.max(0.1, W[g - 1]), d: clampD(W[4] - W[5] * (g - 3)), at }

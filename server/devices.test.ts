@@ -82,7 +82,7 @@ class World {
     const here = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
     for (const w of this.waiting.get(tab) ?? []) if (!here.includes(w)) this.gone.add(w)
     this.waiting.delete(tab)
-    for (const k of this.unsure.get(tab) ?? []) this.last.set(k, undefined)
+    for (const k of this.unsure.get(tab) ?? []) if (/^p/.test(k) || tab.saving.unsaved(k.endsWith(' place') ? `progress:${k.split(' ')[0]}` : `course:${k.split(' ')[0]}`)) this.last.set(k, undefined) // refused to the end; what was stored after all has the time it was chosen at
     this.unsure.delete(tab)
     for (const [q, at] of this.questions) if (at.id && (tab.seen.lost as Set<string> | undefined)?.has(q) && !JSON.stringify(this.tables(tab.browser).packs).includes(`"${q}"`)) this.questions.delete(q)
   }

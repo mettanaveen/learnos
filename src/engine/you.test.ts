@@ -18,7 +18,7 @@ expect(y.can[0][1][0]).toMatchObject({ top: 0, step: 1 })
   const t = cardText('Asha', 'GATE', y)
   expect(t).toMatch(/^Asha: what I can do\nWorking toward: GATE\n\nMaths\n/)
   expect(t).toMatch(/- Slopes \(Notice, step 1 of \d; last right .+\)/)
-  expect(t).toMatch(/Got wrong at first, understand now\n- Limits$/)
+  expect(t).toMatch(/Got wrong at first, understand now\n- Limits \([^\n]*step \d of \d\)\n\n.*not supervised\.$/)
 })
 it('is empty, not wrong, with no answers', () => { expect(youOf([course], [])).toEqual({ can: [], again: [], turned: [], now: [] }); expect(cardText('', '', youOf([], []))).toBe('What I can do') })
 it('a later miss moves a topic to Check again, and one right answer moves it back', () => {

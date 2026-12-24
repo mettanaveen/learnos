@@ -5,11 +5,11 @@ import { stickList } from '../engine/stick.ts'
 import { agoText, dueQueue, nextDay, todayLine, todayPlan, withoutOpen, type QItem } from '../engine/review.ts'
 import { listPacks } from '../db.ts'
 import FormulaCard from './FormulaCard.tsx'
-import { levelName } from '../engine/levels.ts'
-import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG } from '../engine/depth.ts'
 import AddLine from './AddLine.tsx'
 import { courseConcepts } from '../courseConcepts.ts'
 import OpenPack from './OpenPack.tsx'
+import { countText, dotOf, shownOf } from '../engine/shown.ts'
 
 interface Props {
   courses: Course[]
@@ -164,14 +164,14 @@ function Shelf({ field, courses, evidence, cfg, onOpenCourse, onOpenField, onRen
       </div>
       <ul className="spines">
         {courses.map((c) => {
-          const tops = courseConcepts(c).map((k) => (evidence.some((e) => e.conceptId === k.id) ? topMastered(evidence, k.id, [0, 1, 2, 3, 4, 5, 6, 7], cfg) : -2))
+          const tops = courseConcepts(c).map((k) => shownOf(evidence, c, k.id, cfg))
           return (
             <li key={c.id} className="spine">
               <button className="spinebtn" onClick={() => onOpenCourse(c.id)}>
                 <span className="ctitle" title={c.title}>{c.title}</span>
                 <span className="muted small">{c.intent.level}{c.intent.place ? `, ${c.intent.place}` : ''}{c.intent.region !== 'general' ? `, ${c.intent.region}` : ''}</span>
-                <span className="dots" role="img" aria-label={`${tops.filter((t) => t >= 0).length} of ${tops.length} concepts understood`}>
-                  {(tops.length > 30 ? tops.slice(0, 29) : tops).map((t, i) => (<i key={i} className={t >= 0 ? 'k' : t === -1 ? 'p' : 'n'} title={t >= 0 ? `understood to ${levelName(t)}` : 'not yet'} />))}
+                <span className="dots" role="img" aria-label={countText(tops)}>
+                  {(tops.length > 30 ? tops.slice(0, 29) : tops).map((t, i) => (<i key={i} className={dotOf(t)} title={t.text} />))}
                   {tops.length > 30 && <span className="more muted small" aria-hidden="true">+{tops.length - 29}</span>}
                 </span>
                 <span className="muted small">opened {agoText(c.lastActiveAt)}</span>

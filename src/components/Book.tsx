@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { Course, Evidence, Project } from '../types.ts'
 import { getCourseProgress, getPack, listProjects } from '../db.ts'
-import { levelName } from '../engine/levels.ts'
 import { ShareToggle } from './Network.tsx'
-import { topMastered, DEFAULT_CONFIG, DEMO_CONFIG } from '../engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG } from '../engine/depth.ts'
 import type { BookPart } from '../export.ts'
 import type { Source } from '../types.ts'
 import { attributionLine } from './SourcesPanel.tsx'
+import { projectState, PROOF, shownOf } from '../engine/shown.ts'
 
 // Your own book for a course: what you guessed and wrote, in your words. Exports as Markdown.
 interface Props {
@@ -38,19 +38,19 @@ export default function Book({ course, evidence, demo, onBack, onOpen }: Props) 
     getCourseProgress(course.id).then((m) => setRows(Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { guess: v.guess ?? '', note: v.note ?? '' }])))).catch(() => {})
   }, [course.id])
 
-  const topOf = (id: string) => (evidence.some((e) => e.conceptId === id) ? topMastered(evidence, id, [0, 1, 2, 3, 4, 5, 6, 7], cfg) : -2)
+  const topOf = (id: string) => shownOf(evidence, course, id, cfg)
 
   function exportMd() {
     const lines = [`# ${course.title}`, '', `${course.subject}, ${course.intent.level}`, '']
     for (const k of course.concepts) {
       const r = rows[k.id]
       const t = topOf(k.id)
-      lines.push(`## ${k.title}`, '', `*${t >= 0 ? `Understood to ${levelName(t)}` : t === -1 ? 'Started' : 'Not started'}*`, '')
+      lines.push(`## ${k.title}`, '', `*${t.text}*`, '')
       if (r?.guess) lines.push(`My first guess: ${r.guess}`, '')
       if (r?.note) lines.push(r.note, '')
     }
     for (const p of projects) {
-      lines.push(`## Project: ${p.title}`, '', `*${p.kind}, ${p.status === 'done' ? 'finished' : 'in progress'}*`, '', p.pitch, '')
+      lines.push(`## Project: ${p.title}`, '', `*${projectState(p)}*`, '', p.pitch, '')
       p.steps.forEach((s) => lines.push(`- [${s.done ? 'x' : ' '}] ${s.text}`))
       for (const [h, t] of [['Plan', p.plan], ['How it works', p.how], ['Why', p.why], ['Findings', p.notes]] as const) if (t) lines.push('', `**${h}.** ${t}`)
       lines.push('')
@@ -60,6 +60,7 @@ export default function Book({ course, evidence, demo, onBack, onOpen }: Props) 
       bib.forEach((s) => lines.push(`- ${attributionLine(s)}`))
       lines.push('')
     }
+    lines.push(PROOF, '')
     save(lines.join('\n'), 'md', 'text/markdown')
   }
 
@@ -80,19 +81,19 @@ export default function Book({ course, evidence, demo, onBack, onOpen }: Props) 
       parts.push({ heading: k.title, paras: [r?.guess ? `My first guess: ${r.guess}` : '', r?.note ?? ''], sources: g })
     }
     for (const p of projects) {
-      parts.push({ heading: `Project: ${p.title}`, meta: `${p.kind}, ${p.status === 'done' ? 'finished' : 'in progress'}`, paras: [p.pitch, ...([['Plan', p.plan], ['How it works', p.how], ['Why', p.why], ['Findings', p.notes]] as const).map(([h, t]) => (t ? `${h}. ${t}` : ''))], sketches: p.ink?.length ? [p.ink] : [] })
+      parts.push({ heading: `Project: ${p.title}`, meta: projectState(p), paras: [p.pitch, ...([['Plan', p.plan], ['How it works', p.how], ['Why', p.why], ['Findings', p.notes]] as const).map(([h, t]) => (t ? `${h}. ${t}` : ''))], sketches: p.ink?.length ? [p.ink] : [] })
     }
     const head = course.basis?.length ? [{ heading: 'Sources for this course', paras: [] as string[], sources: course.basis }] : []
-    save(buildHtml(course.title, `${course.subject}, ${course.intent.level}`, [...head, ...parts]), 'html', 'text/html')
+    save(buildHtml(course.title, `${course.subject}, ${course.intent.level}`, [...head, ...parts, { heading: 'About this book', paras: [PROOF] }]), 'html', 'text/html')
   }
 
   async function exportTex() {
     const { buildTex } = await import('../export.ts')
-    const status = (t: number) => (t >= 0 ? `Understood to ${levelName(t)}` : t === -1 ? 'Started' : 'Not started')
-    const parts: BookPart[] = course.concepts.map((k) => ({ heading: k.title, meta: status(topOf(k.id)), paras: [rows[k.id]?.guess ? `My first guess: ${rows[k.id].guess}` : '', rows[k.id]?.note ?? ''] }))
+    const parts: BookPart[] = course.concepts.map((k) => ({ heading: k.title, meta: topOf(k.id).text, paras: [rows[k.id]?.guess ? `My first guess: ${rows[k.id].guess}` : '', rows[k.id]?.note ?? ''] }))
     for (const p of projects) {
-      parts.push({ heading: `Project: ${p.title}`, meta: `${p.kind}, ${p.status === 'done' ? 'finished' : 'in progress'}`, paras: [p.pitch, ...([['Plan', p.plan], ['How it works', p.how], ['Why', p.why], ['Findings', p.notes]] as const).map(([h, t]) => (t ? `${h}. ${t}` : ''))], items: p.steps.map((s) => ({ done: s.done, text: s.text })) })
+      parts.push({ heading: `Project: ${p.title}`, meta: projectState(p), paras: [p.pitch, ...([['Plan', p.plan], ['How it works', p.how], ['Why', p.why], ['Findings', p.notes]] as const).map(([h, t]) => (t ? `${h}. ${t}` : ''))], items: p.steps.map((s) => ({ done: s.done, text: s.text })) })
     }
+    parts.push({ heading: 'About this book', paras: [PROOF] })
     save(buildTex(course.title, `${course.subject}, ${course.intent.level}`, parts), 'tex', 'application/x-tex')
   }
 
@@ -114,13 +115,14 @@ export default function Book({ course, evidence, demo, onBack, onOpen }: Props) 
           return (
             <section key={k.id} className="entry">
               <h2>{k.title}</h2>
-              <p className="muted small">{t >= 0 ? `Understood to ${levelName(t)}` : t === -1 ? 'Started' : 'Not started yet'}</p>
+              <p className="muted small">{t.text}</p>
               {r?.guess && <p><i>My first guess:</i> {r.guess}</p>}
               {r?.note ? <p className="notebody">{r.note}</p> : <p className="muted small">No notes yet. Write some inside the lesson, in your own words.</p>}
               <button className="link small" onClick={() => onOpen(k.id)}>Open this concept</button>
             </section>
           )
         })}
+        <p className="muted small">{PROOF}</p>
         {bib.length > 0 && (
           <section className="entry bibliography" aria-labelledby="bib-h">
             <h2 id="bib-h">Sources</h2>

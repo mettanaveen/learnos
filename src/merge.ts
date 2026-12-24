@@ -51,7 +51,7 @@ export function pruneTombstones(list: Tombstone[], now = syncNow()): Tombstone[]
 }
 
 const courseOfId = (conceptId: string) => String(conceptId).replace(/^f:/, '').split('.')[0]
-const META_PRE = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'ideas:', 'exam:']
+const META_PRE = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'skipped:', 'ideas:', 'exam:']
 function courseOfRow(table: string, r: Rec): string | undefined {
   if (table === 'courses') return r.id
   if (table === 'meta') { const k = String(r.key); const p = META_PRE.find((x) => k.startsWith(x)); return p ? (p === 'ideas:' || p === 'exam:' ? k.slice(p.length) : courseOfId(k.slice(p.length))) : undefined }
@@ -59,7 +59,7 @@ function courseOfRow(table: string, r: Rec): string | undefined {
   return typeof r.courseId === 'string' && r.courseId ? r.courseId : typeof r.conceptId === 'string' ? courseOfId(r.conceptId) : undefined
 }
 // Written by the app itself while a lesson is only open: no sign that the learner went on with a deleted course.
-const byItself = (table: string, r: Rec) => table === 'packs' || (table === 'meta' && ['tried:', 'steps:', 'renewfail:', 'teach:'].some((p) => String(r.key).startsWith(p)))
+const byItself = (table: string, r: Rec) => table === 'packs' || (table === 'meta' && ['tried:', 'steps:', 'renewfail:', 'skipped:', 'teach:'].some((p) => String(r.key).startsWith(p)))
 const lastChange = (table: string, r: Rec) => (table === 'evidence' ? Math.max(Number(r.at) || 0, Number(r.aside?.at) || 0) : stampOf(r))
 
 export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow()): Rec[] {

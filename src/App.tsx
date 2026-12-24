@@ -12,7 +12,7 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, setAside, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
-  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
+  countSteps, markSkipped, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, started, unmetPrereqs as gate } from './engine/depth.ts'
@@ -21,6 +21,7 @@ import type { SetAside } from './components/Contest.tsx'
 import { isSettled, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
+import ErrorBoundary from './components/ErrorBoundary.tsx'
 import { stickList } from './engine/stick.ts'
 import SharedView, { GuestBar } from './components/SharedView.tsx'
 const MixedReview = lazy(() => import('./components/MixedReview.tsx'))
@@ -49,7 +50,7 @@ import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
 import { useNav } from './nav.ts'
 const You = lazy(() => import('./components/You.tsx'))
-import { changedOutside, notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
+import { changedOutside, notePatch, checkSaved, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
 import { EXAM_DATE_ASK_ID } from './engine/intakeasks.ts'
 import { parseDate } from './engine/intake.ts'
 import { mergeGrounding, wantsBookAsk, bookAsk, BOOK_ASK_ID, groundedOf } from './engine/grounding.ts'
@@ -134,7 +135,7 @@ function Main() {
   useEffect(() => { if (settingsOpen) setSettingsSeen(true) }, [settingsOpen])
   const [recentOpen, setRecentOpen] = useState(false)
   const [name, setName] = useState(() => localStorage.getItem('learnos.name') ?? '')
-  const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { return JSON.parse(localStorage.getItem('learnos.recent') ?? '[]') } catch { return [] } })
+  const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { const l = JSON.parse(localStorage.getItem('learnos.recent') ?? '[]'); return Array.isArray(l) ? l.filter((r) => typeof r?.courseId === 'string') : [] } catch { return [] } })
   useEffect(() => {
     if ((localStorage.getItem('learnos.name') ?? '') === name) return
     localStorage.setItem('learnos.name', name)
@@ -217,6 +218,7 @@ function Main() {
     let gone = false
     ;(async () => {
       try {
+        await checkSaved()
         if (await restoreFromDisk()) return // a saved copy on this computer is being restored; the page reloads
         if (await syncOnStart()) return // the other device saved newer progress: it was taken or merged, and the page reloads at that position
         await migrateOnce()
@@ -226,7 +228,9 @@ function Main() {
         let local: Resume | undefined
         try { local = JSON.parse(localStorage.getItem('learnos.resume') ?? 'null') ?? undefined } catch { /* ignore */ }
         const r0 = pickResume(newerRow(await getResume(), local), recent) // the position saved in the database (it travels to the other device), else this browser's list
-        if (r0 && location.hash !== '#/log' && location.hash !== '#/privacy') {
+        let home = false // the error page asked for Home, not for the place that could not be drawn
+        try { home = !!sessionStorage.getItem('learnos.starthome'); sessionStorage.removeItem('learnos.starthome') } catch { /* as usual */ }
+        if (r0 && !home && location.hash !== '#/log' && location.hash !== '#/privacy') {
           const t = await prepareResume(r0, cs, getProgress) // a lesson's saved rung, guess and draft are loaded BEFORE its card is drawn
           if (shown.current !== view) { /* something was pressed meanwhile: the learner is left where they are */ }
           else if (t) { const ini = t.initial; if (ini) setInitial((m) => ({ ...m, [ini[0]]: ini[1] })); setView(t.view); if (r0.tab && t.view.name === 'course' && /^[a-z]+$/.test(r0.tab)) { const cid = t.view.courseId; setTabs((m) => ({ ...m, [cid]: r0.tab as 'learn' })) }; if (r0.settings) setSettingsOpen(true) }
@@ -698,7 +702,8 @@ function Main() {
     const row = await setAside(e, on, note)
     setAnswers((p) => p.map((x) => (sameAnswer(x, e) ? row : x)))
   }
-  const onEvidence = (e: Evidence) => {
+  const onEvidence = (given: Evidence) => {
+    const e: Evidence = demo ? { ...given, demo: true } : given
     setAnswers((p) => [...p, e])
     addEvidence(e).catch(() => setDbOk(false))
   }
@@ -760,6 +765,7 @@ function Main() {
       {(!dbOk || unsavedText) && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
       {!status.configured && <Suspense fallback={null}><Setup onDone={refreshStatus} /></Suspense>}
 
+      <ErrorBoundary at={JSON.stringify(view)} onHome={() => go({ name: 'home' })} onSettings={() => setSettingsOpen(true)}>
       {status.configured && view.name === 'home' && (
         <Home
           courses={courses}
@@ -886,6 +892,7 @@ function Main() {
             onGrounding={(got) => void saveGrounding(course, cardConcept.id, got)}
             onChangeAssumption={(cl, ans) => void changeAssumption(course, cl, ans)}
             onRetry={() => openConcept(course.id, cardConcept.id)}
+            onSkip={() => void markSkipped(cardConcept.id)}
             stepsError={stepsErr[cardConcept.id]}
             onRetrySteps={() => writeSteps(course, cardConcept, stepsToWrite(course, packs[cardConcept.id]))}
             {...((nx) => (nx ? { onNext: () => openConcept(course.id, nx.id), nextTitle: nx.title } : {}))(course.concepts[course.concepts.findIndex((k) => k.id === cardConcept.id) + 1])}
@@ -899,6 +906,7 @@ function Main() {
           </div>
         </div>
       )}
+      </ErrorBoundary>
       </main>
 
       {status.configured && (

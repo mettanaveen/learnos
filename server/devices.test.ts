@@ -77,7 +77,7 @@ class World {
     if (value) { this.last.set(value[0], ok || again ? value[1] : undefined); const k = this.unsure.get(tab) ?? new Set(); if (ok) k.delete(value[0]); else k.add(value[0]); this.unsure.set(tab, k) }
   }
   forget(prefix: string) { for (const k of this.last.keys()) if (k.startsWith(prefix)) this.last.set(k, undefined) }
-  tables = (b: Browser): Rec => Object.fromEntries(Object.entries(b.tables).map(([t, m]) => [t, [...m.values()]]))
+  tables = (b: Browser): Rec => Object.fromEntries(Object.entries(b.tables).filter(([t]) => t !== 'kept').map(([t, m]) => [t, [...m.values()]]))
   // The tab is closed or loaded again: what only it remembered is lost, and known to be.
   settle(tab: Tab) {
     const here = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
@@ -105,7 +105,7 @@ class World {
     }
     const place = async () => (seen[`at:${concept!.id}`] ??= structuredClone((await app.getProgress(concept!.id)) ?? BLANK))
     const lesson = async (rungs: number[], at: number, tag: string) => rungs.map((n) => {
-      const items = [0, 1].map((i) => ({ id: `${concept!.id}.${n}.${now.toString(36)}.${i}`, prompt: `${tag} ${n} ${i}` }))
+      const items = [0, 1].map((i) => ({ id: `${concept!.id}.${n}.${now.toString(36)}.${i}`, type: 'text', kind: 'core', hints: [], referenceAnswer: '', afterwards: '', prompt: `${tag} ${n} ${i}` }))
       items.forEach((q) => this.questions.set(q.id, { id: concept!.id, lesson: at, step: `${tag} ${n}` }))
       return { rung: n, label: '', predict: '', explanation: `${tag} ${n}`, example: '', items }
     })
@@ -154,7 +154,8 @@ class World {
         const words: string[] = [], old = structuredClone(course), next = structuredClone(course)
         let value: [string, unknown] | undefined
         if (s.what === 'topic') { const w = this.word(course.id), id = `${course.id}.t${now.toString(36)}`; words.push(w); next.concepts.push({ id, title: w, oneLine: 'Added by you', prereqs: [next.concepts.at(-1).id] }); next.addedFromClass[id] = '1 Dec'; next.lastActiveAt = now }
-        else if (s.what === 'course') { const f = pick(['examDate', 'depth', 'field']), v = f === 'examDate' && r() < 0.3 ? undefined : `${f}${now}`; if (v === undefined) delete next[f]; else next[f] = v; value = [`${course.id} ${f}`, v] }
+        else if (s.what === 'course') { const f = pick(['examDate', 'subject', 'field']), v = f === 'examDate' && r() < 0.3 ? undefined : f === 'examDate' ? new Date((now / 1000 - 1_800_000_000) * 86400_000).toISOString().slice(0, 10) : `${f}${now}`; // a day of its own for each edit
+          if (v === undefined) delete next[f]; else next[f] = v; value = [`${course.id} ${f}`, v] }
         else if (s.what === 'ask') { const w = this.word(course.id); words.push(w); next.clarifications = [...(next.clarifications ?? []), { askId: w, step: 'outline', ask: w, answer: w, assumed: false, at: now }] }
         else { const mine = old.concepts.filter((k: Rec) => old.addedFromClass[k.id]); next.previous = { at: now, query: '', concepts: old.concepts }; next.rebuiltAt = now; next.concepts = [{ id: `${course.id}.r${now.toString(36)}`, title: 'new', oneLine: '', prereqs: [] }, ...old.concepts.filter((k: Rec) => /\.k1$/.test(k.id)), ...mine] }
         const { ok, here } = await save(next, course)
@@ -173,9 +174,9 @@ class World {
         const old: Rec | null = concept ? await app.getPack(concept.id) : null
         if (!concept || !old) return
         const at = old.meta.at, key = `${concept.id} ${at}`
-        if (s.what === 'match') return void (await app.savePack(counted({ ...old, matchedAt: now, grounded: { parts: 1, cited: 1 }, sources: [{ id: 'S1', key: `k${now}` }], cites: [{ part: 'r0.e0', ids: ['S1'], how: 'matched', score: 1 }] })))
+        if (s.what === 'match') return void (await app.savePack(counted({ ...old, matchedAt: now, grounded: { parts: 1, cited: 1 }, sources: [{ id: 'S1', key: `k${now}`, provider: 'p', kind: 'paper', title: 'S', authors: [], url: '', licence: { code: 'unknown' }, score: 1 }], cites: [{ part: 'r0.e0', ids: ['S1'], how: 'matched', score: 1 }] })))
         if (s.what === 'explain') { const t = await app.getTeach(concept.id); await app.putTeach(concept.id, tab.teach.addVersion(t, { rung: 0, method: 'm', text: `X${now}`, at: now, why: '', from: 'another' })); return }
-        if (s.what === 'more') { const q = pick(old.rungs as Rec[]), add = { id: `${concept.id}.${q.rung}.${now.toString(36)}.0`, prompt: 'more' }; this.questions.set(add.id, { id: concept.id, lesson: at, step: q.explanation }); const ok = await app.savePack({ ...old, rungs: old.rungs.map((x: Rec) => (x === q ? { ...x, items: [...x.items, add] } : x)) } as any); return lose(ok, [{ items: [add] }]) }
+        if (s.what === 'more') { const q = pick(old.rungs as Rec[]), add = { id: `${concept.id}.${q.rung}.${now.toString(36)}.0`, prompt: 'more', type: 'text', kind: 'core', hints: [], referenceAnswer: '', afterwards: '' }; this.questions.set(add.id, { id: concept.id, lesson: at, step: q.explanation }); const ok = await app.savePack({ ...old, rungs: old.rungs.map((x: Rec) => (x === q ? { ...x, items: [...x.items, add] } : x)) } as any); return lose(ok, [{ items: [add] }]) }
         if (s.what === 'rewrite') { const rungs = await lesson(old.rungs.map((x: Rec) => x.rung), now, `R${now}`); this.asked.set(`${concept.id} ${now}`, new Set(rungs.map((x) => x.rung))); return lose(await app.replacePack({ ...old, meta: { at: now }, rungs, sources: undefined, cites: undefined, grounded: undefined, matchedAt: undefined } as any, rungs.map((x) => x.rung)), rungs) }
         const from = Math.max(...old.rungs.map((x: Rec) => x.rung)) + 1
         if (from > 6) return
@@ -286,6 +287,7 @@ class World {
       if (t.reload) { await this.reload(i); await this.reopenLesson(i); quiet = 0 } else quiet = loadSnapshot()?.savedAt === before && !t.browser.local['learnos.dirty'] ? quiet + 1 : 0
     }
     if (quiet < 3) return 'the devices never stop syncing'
+    for (const x of this.browsers) if (x.tables.kept.has('apart')) return `a good row was set aside: ${JSON.stringify(x.tables.kept.get('apart')).slice(0, 600)}`
     const [a, b] = this.browsers.map((x) => ({ tables: this.tables(x), local: x.local }))
     const d3 = differ(plain(a), plain(b)); if (d3) return `the devices differ: ${d3}`
     const d4 = differ(plain(a), plain(loadSnapshot()!.snapshot)); if (d4) return `the copy on the computer differs: ${d4}`

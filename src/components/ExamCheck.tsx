@@ -4,6 +4,7 @@ import { getConcept, gradeItem } from '../api.ts'
 import { masteryProb } from '../engine/mastery.ts'
 import { addExam, clearExam, getExam, getPack } from '../db.ts'
 import type { Course, Evidence, Item } from '../types.ts'
+import AfterMiss from './AfterMiss.tsx'
 import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 
@@ -16,6 +17,7 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
   const [ids,select] = useState<string[]>([])
   const [batch,set] = useState<Entry[]>([])
   const [result,finish] = useState<Mark[]>([])
+  const [missed,keep] = useState<{ q:Entry; g:Awaited<ReturnType<typeof gradeItem>> }[]>([]) // to go over after the marks are in; not saved
   const [busy,wait] = useState(false)
   const [error,warn] = useState('')
   const outcomes = course.syllabus?.outcomes ?? []
@@ -49,13 +51,16 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
     wait(true); warn('')
     try {
       const marks:Mark[] = []
+      const wrong:typeof missed = []
       for (const q of batch) {
-        const {ok} = await gradeItem(q.item,{choice:q.choice,answer:q.answer})
+        const g = await gradeItem(q.item,{choice:q.choice,answer:q.answer})
+        const ok = g.ok
+        if (!ok) wrong.push({q,g})
         const last=lastAttempt(q.conceptId)
         const prior=evidence.some(e=>e.conceptId===q.conceptId)?masteryProb(evidence,q.conceptId):undefined
         marks.push({prior,delayed:!!last && Date.now()-last>=7*86400000,conceptId:q.conceptId,at:Date.now(),rung:q.rung,kind:q.item.kind,format:q.item.type,ok,prompt:q.item.prompt,outcomes:q.outcomes})
       }
-      finish(marks); set([])
+      keep(wrong); finish(marks); set([])
       try { save(await addExam(course.id,marks)) } catch { save([...past,...marks]); warn('Results are available in this tab only.') }
     } catch { warn('Grading failed. Your answers are still here. Retry or discard the check.') }
     finally { wait(false) }
@@ -82,8 +87,13 @@ export default function ExamCheck({course,evidence}:{course:Course;evidence:Evid
     })}
     {!!batch.length && <div className="row"><button disabled={busy || batch.some(q => q.choice===undefined&&!q.answer?.trim())} onClick={submit}>{busy?'Grading…':'Submit all answers'}</button><button disabled={busy} onClick={()=>{set([]);warn('')}}>Discard check</button></div>}
     {!!result.length && <div role="status"><b>{result.filter(m=>m.ok).length} of {result.length} correct</b>
-      {result.map(m => <p key={m.conceptId}>{title(m.conceptId)} · {m.ok?'Correct':'Review this topic'} · {m.format}</p>)}
-      <button onClick={()=>finish([])}>Another check</button></div>}
+      {result.map(m => <p key={m.conceptId}>{title(m.conceptId)} · {m.ok?'Correct':'Review this topic'} · {m.format}</p>)}</div>}
+    {!!result.length && missed.map(({q,g}) => <details key={q.item.id}><summary>{missed.length>1 ? `See the right answer: ${title(q.conceptId)}` : 'See the right answer'}</summary>
+      {q.item.figure && <Figure figure={q.item.figure} stems={[q.item.prompt]}/>}
+      <p><MathText text={q.item.prompt}/></p>
+      <AfterMiss item={q.item} first={g} given={q.item.type==='mcq' ? q.item.options?.[q.choice??-1] : q.answer}/>
+    </details>)}
+    {!!result.length && <button onClick={()=>finish([])}>Another check</button>}
     {!!past.length && <details><summary>Past results · last {past.length} questions</summary>
       {examSummary(past).length>0 && <>
         <p>Earlier knowledge estimate compared with unaided exam results</p>

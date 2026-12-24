@@ -25,6 +25,7 @@ import { placementList } from '../engine/depth.ts'
 import type { Item } from '../types.ts'
 import { stageHasStarted } from '../engine/review.ts'
 import MixedReview from './MixedReview.tsx'
+import type { SetAside } from './Contest.tsx'
 import { currentStage, isCleared, stageCleared, stageLabel, stagesOf } from '../engine/stages.ts'
 import '../stages.css'
 import { hasBeyond } from '../courseConcepts.ts'
@@ -52,7 +53,7 @@ interface Props {
   onRebuildConcept?: (conceptId: string) => Promise<void>
   onCourseChanged?: (c: Course) => void
   onRepairOutline?: (keep: Set<string>) => Promise<void>
-  placement?: { loadItems: (conceptId: string) => Promise<Item[]>; onEvidence: (e: Evidence) => void }
+  placement?: { loadItems: (conceptId: string) => Promise<Item[]>; onEvidence: (e: Evidence) => void; aside?: Evidence[]; onAside?: SetAside }
 }
 
 export default function CourseView({ course, courses, evidence, demo, onOpen, onNewCourse, onAddToCourse, onAddMany, onBook, onDepth, onExam, onDeepen, onAddMissing, tab: tabIn, onTab, onArchive, onDelete, onRebuildConcept, onCourseChanged, onRepairOutline, placement, onAnswerAsks, onChangeAssumption }: Props) {
@@ -274,7 +275,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
                   </>
                 ) : <h3 id="stage-h">Every stage is done</h3>}
                 {mixStage && placement ? (
-                  <MixedReview key={mixStage} courses={[course]} evidence={evidence} demo={demo} onEvidence={placement.onEvidence} onHome={() => setMixStage(null)} backLabel="Back to the course" onlyIds={stages.find((x) => x.id === mixStage)?.conceptIds ?? []} />
+                  <MixedReview key={mixStage} courses={[course]} evidence={evidence} demo={demo} onEvidence={placement.onEvidence} aside={placement.aside} onAside={placement.onAside} onHome={() => setMixStage(null)} backLabel="Back to the course" onlyIds={stages.find((x) => x.id === mixStage)?.conceptIds ?? []} />
                 ) : null}
                 <ul className="stagelist" aria-label="All stages">
                   {stages.map((st, i) => i === curStage ? null : (

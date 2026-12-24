@@ -19,3 +19,13 @@ export function buildTaught(rung: Rung, concept: Pick<ConceptPack, 'misconceptio
     itemTypes: [...new Set(rung.items.map((i) => i.type))],
   }
 }
+
+// What the learner has read before a step, for the server's check that questions use only taught words; it never goes to the AI. The words of this topic's earlier steps
+// come first, then those of the nearest topic, then further back: whatever has to be left out is the furthest away. `before` is in course order.
+type Read = Pick<ConceptPack, 'rungs'> | null | undefined
+export const WORDS_MAX = 40, READ_MAX = 12_000
+export function knownBefore(topic: Read, step: number, before: Read[]): { terms: string[]; read: string } {
+  const own = (topic?.rungs ?? []).filter((r) => r.rung < step), seen = new Set<string>()
+  const terms = [...own, ...before.toReversed().flatMap((p) => p?.rungs ?? [])].flatMap((r) => (r.terms ?? []).map((t) => t.term)).filter((t) => !seen.has(t.toLowerCase()) && !!seen.add(t.toLowerCase()))
+  return { terms: terms.slice(0, WORDS_MAX), read: own.map((r) => r.explanation.slice(0, READ_MAX / own.length)).join('\n') }
+}

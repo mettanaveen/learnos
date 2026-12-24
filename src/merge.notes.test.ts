@@ -64,9 +64,9 @@ describe('two tabs of one browser', () => {
   })
   it('typing on in a tab that never saw the other text replaces only what this tab wrote', () => {
     let stored: any = st({ note: 'theirs', noteV: edited(undefined, '', 'one') }), v: Versions | undefined, before = ''
-    for (const text of ['m', 'mi', 'mine', 'mine, more']) { v = edited(v, before, 'two'); stored = foldNotes(st({ note: text, noteV: v }) as any, stored, before); before = text }
+    for (const text of ['m', 'mi', 'mine', 'mine, more']) { v = edited(v, before, 'two'); stored = foldNotes(st({ note: text, noteV: v }) as any, stored); before = text }
     expect(stored.note.split('\n\n').sort()).toEqual(['mine, more', 'theirs'])
-    stored = foldNotes(st({ note: '', noteV: edited(v, before, 'two') }) as any, stored, before)
+    stored = foldNotes(st({ note: '', noteV: edited(v, before, 'two') }) as any, stored)
     expect(stored.note).toBe('theirs')
   })
   it('a tab with an old copy saves its place without touching the note of the other tab', () => {

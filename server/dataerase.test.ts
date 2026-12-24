@@ -35,6 +35,36 @@ describe('erase the saved copy', () => {
     expect(fs.existsSync(backupDir()) ? fs.readdirSync(backupDir()).filter((n) => n.endsWith('.json')) : []).toEqual([])
     expect(loadSnapshot()).toBeNull()
   })
+  it('also removes a half-written copy, shared courses, the list of calls and found search results, and keeps the rest', async () => {
+    saveSnapshot(snap(6), { backupGapMs: 0 })
+    fs.mkdirSync(path.join(dir, 'cache', 'find'), { recursive: true })
+    const gone = ['learnos-data.json.77.tmp', 'shared.json', 'calls.jsonl', 'calls.jsonl.1', 'cache/find/ab.json'], stays = ['guests.json', 'pairing-tokens.json', 'learnos-usage.json']
+    for (const n of [...gone, ...stays]) fs.writeFileSync(path.join(dir, n), '{}')
+    expect((await post(local, { confirm: 'erase' })).status).toBe(200)
+    for (const n of gone) expect(fs.existsSync(path.join(dir, n)), n).toBe(false)
+    for (const n of stays) expect(fs.existsSync(path.join(dir, n)), n).toBe(true)
+  })
+  it('a file that cannot be deleted is an error that names it, and the rest is gone', async () => {
+    saveSnapshot(snap(7), { backupGapMs: 0 })
+    const stuck = path.join(dir, 'learnos-data.json.9.tmp')
+    fs.mkdirSync(stuck) // a folder of that name cannot be deleted like a file
+    try {
+      const r = await post(local, { confirm: 'erase' })
+      expect(r.status).toBe(500); expect(r.json.code).toBe('ERASE_FAILED'); expect(r.json.error).toContain('learnos-data.json.9.tmp')
+      expect(fs.existsSync(dataFile())).toBe(false)
+    } finally { fs.rmdirSync(stuck) }
+  })
+  it('a protected copy made before the erase is refused, unless the learner chose to keep it', async () => {
+    const wrap = { iv: 'a', ct: 'b' }, env = { app: 'learnos', v: 1, kdf: 'PBKDF2-SHA256', iter: 1000, salt: 's', rsalt: 'r', iv: 'i', ct: 'c', wrap, rwrap: wrap, device: 'tablet' }
+    const { savedAt } = saveSnapshot(env)
+    await new Promise((r) => setTimeout(r, 5))
+    await post(local, { confirm: 'erase' })
+    expect(() => saveSnapshot(env, { base: savedAt })).toThrow(/erased/)
+    expect(loadSnapshot()).toBeNull()
+    expect(saveSnapshot({ ...env, keepErased: true }, { base: savedAt }).savedAt).toBeTruthy()
+    expect((loadSnapshot()!.snapshot as any).keepErased).toBeUndefined()
+    await post(local, { confirm: 'erase' })
+  })
   it('needs the confirm word', async () => {
     saveSnapshot(snap(4), { backupGapMs: 0 })
     expect((await post(local, {})).status).toBe(400)

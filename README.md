@@ -64,9 +64,9 @@ Keys are saved on your computer and sent only to the provider they belong to. Ru
 
 ## Privacy
 
-Your courses, notes and progress are saved on your own computer. There is no account.
+Your courses, notes and progress are saved in your browser, with a copy in the `data` folder on your own computer. The text of files you upload stays in the browser. There is no account. **Settings → Erase all my data** removes all of it.
 
-To write lessons and check answers, learnos sends your topic, answers, questions and any material you add to the AI provider you choose, or to your next saved provider if that one fails. Short search phrases also go to the services that find sources. Some free AI plans may use your text to improve their products, so do not enter private details. **Settings → What was sent** lists the AI and web search calls.
+To write lessons and check answers, learnos sends your topic, answers, questions and parts of any material you add to the AI provider you choose, or to your next saved provider if that one fails. Short search phrases also go to the services that find sources. Some free AI plans may use your text to improve their products, so do not enter private details. **Settings → What was sent** lists the last 500 AI and web search calls: when, which service and how much, not the words.
 
 ## Licence and bugs
 

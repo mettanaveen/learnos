@@ -62,3 +62,17 @@ export const earlier = (t: Teach, rung: number): TeachVersion[] => newestFirst(t
 export const setDiagnosis = (t: Teach, beliefs: string[], breaks: string): Teach => ({
   ...t, beliefs: beliefs.slice(0, 3).map((b) => b.slice(0, 140)), breaks: breaks.slice(0, 160),
 })
+
+// The same lesson's history saved twice: every explanation of both stays, once, oldest first. `a` is the newer one; it gives the last diagnosis.
+export function mergeTeach(a: unknown, b: unknown): Teach {
+  const x = parseTeach(a), y = parseTeach(b), by = new Map<string, TeachVersion>()
+  for (const v of [...x.versions, ...y.versions]) {
+    const k = `${v.rung}\u0001${v.text}`, h = by.get(k)
+    by.set(k, !h ? v : { ...((h.figures || h.figure) ? h : v), at: Math.min(h.at, v.at) })
+  }
+  const versions = [...by.values()].sort((p, q) => p.at - q.at || p.rung - q.rung || (p.text < q.text ? -1 : 1))
+  const left = new Map<number, number>()
+  for (const v of versions) left.set(v.rung, (left.get(v.rung) ?? 0) + 1)
+  const keep = versions.filter((v) => { const n = left.get(v.rung)!; left.set(v.rung, n - 1); return n <= MAX_PER_RUNG })
+  return { versions: keep, beliefs: x.beliefs.length ? x.beliefs : y.beliefs, breaks: x.breaks || y.breaks, updatedAt: Math.max(x.updatedAt, y.updatedAt) }
+}

@@ -5,7 +5,7 @@ interface Rec { at: string; type: string; provider: string; model: string; token
 // What each kind of call carries. The list shows sizes and names only; the text itself is never kept.
 const WHAT: Record<string, string> = {
   outline: 'the course topic, your level and place, and any pages or material you gave',
-  concept: 'the lesson: the topic, your level and place, and reference text from the pages listed',
+  concept: 'the lesson: the topic, your level and place, reference text from the pages listed, up to two short extracts from your own files, and notes from your earlier lessons if you left that on',
   grade: 'one question and your answer, to mark it',
   judge: 'a short page excerpt or question list, to decide if it is useful',
   sources: 'the topic, to rank reference pages',

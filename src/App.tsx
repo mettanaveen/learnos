@@ -99,6 +99,8 @@ function Main() {
   const aside = useMemo(() => answers.filter(isAside), [answers]) // the ones the learner set aside: kept, shown, and left out of everything that judges
   const [demo, setDemo] = useState(loadDemo())
   const [view, setView] = useState<View>({ name: 'home' })
+  const shown = useRef(view) // the page on screen: every press makes a new one
+  useEffect(() => { shown.current = view }, [view])
   const [packs, setPacks] = useState<Record<string, ConceptPack>>({})
   const [initial, setInitial] = useState<Record<string, CardState | null>>({})
   const [cursor, setCur] = useState<{ courseId: string; conceptId: string } | null>(null)
@@ -230,7 +232,8 @@ function Main() {
         try { home = !!sessionStorage.getItem('learnos.starthome'); sessionStorage.removeItem('learnos.starthome') } catch { /* as usual */ }
         if (r0 && !home && location.hash !== '#/log' && location.hash !== '#/privacy') {
           const t = await prepareResume(r0, cs, getProgress) // a lesson's saved rung, guess and draft are loaded BEFORE its card is drawn
-          if (t) { const ini = t.initial; if (ini) setInitial((m) => ({ ...m, [ini[0]]: ini[1] })); setView(t.view); if (r0.tab && t.view.name === 'course' && /^[a-z]+$/.test(r0.tab)) { const cid = t.view.courseId; setTabs((m) => ({ ...m, [cid]: r0.tab as 'learn' })) }; if (r0.settings) setSettingsOpen(true) }
+          if (shown.current !== view) { /* something was pressed meanwhile: the learner is left where they are */ }
+          else if (t) { const ini = t.initial; if (ini) setInitial((m) => ({ ...m, [ini[0]]: ini[1] })); setView(t.view); if (r0.tab && t.view.name === 'course' && /^[a-z]+$/.test(r0.tab)) { const cid = t.view.courseId; setTabs((m) => ({ ...m, [cid]: r0.tab as 'learn' })) }; if (r0.settings) setSettingsOpen(true) }
           else setRecent((r) => { const next = r.slice(1); try { localStorage.setItem('learnos.recent', JSON.stringify(next)) } catch { /* ignore */ } return next }) // stale: drop it and stay on Home
         }
         listArchived().then(setArchived).catch(() => {})
@@ -458,9 +461,9 @@ function Main() {
     if (!course || !concept) return
     setSteppedBack(back ? { conceptId, from: back.id, title: back.title } : null)
     if (unmetPrereqs(evidence, course, conceptId, demo ? DEMO_CONFIG : DEFAULT_CONFIG).length > 0) { setView({ name: 'card', courseId, conceptId }); return } // locked: show the overview, write no lesson
-    const seq = ++navSeq.current
+    const seq = ++navSeq.current, from = shown.current
     const prog = await getProgress(conceptId)
-    if (seq !== navSeq.current) return // the learner went somewhere else meanwhile
+    if (seq !== navSeq.current || shown.current !== from) return // the learner went somewhere else meanwhile
     setInitial((m) => ({ ...m, [conceptId]: prog }))
     setView({ name: 'card', courseId, conceptId })
     setCur({ courseId, conceptId })

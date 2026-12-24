@@ -18,7 +18,7 @@ const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
 const tidy = (v: any): any => (Array.isArray(v) ? v.map(tidy) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, tidy(v[k])])) : v)
 
 export interface Step { what: string; tab: number; n: number } // n: the seed of the choices inside this step, so leaving steps out changes no other step
-const WHAT: [string, number][] = [['note', 14], ['draw', 6], ['place', 5], ['answer', 8], ['topic', 5], ['course', 5], ['ask', 3], ['plan', 1], ['lesson', 8], ['steps', 7], ['more', 9], ['match', 4], ['rewrite', 3], ['explain', 3], ['project', 14], ['aim', 2], ['exam', 3], ['ideas', 1], ['report', 2],
+const WHAT: [string, number][] = [['note', 14], ['draw', 6], ['place', 5], ['answer', 12], ['aside', 12], ['topic', 5], ['course', 5], ['ask', 3], ['plan', 1], ['lesson', 8], ['steps', 7], ['more', 9], ['match', 4], ['rewrite', 3], ['explain', 3], ['project', 14], ['aim', 2], ['exam', 3], ['ideas', 1], ['report', 2],
   ['delete course', 1], ['delete project', 1], ['backup', 2], ['restore', 1], ['full', 5], ['room', 8], ['retry', 8], ['offline', 4], ['online', 7], ['save', 12], ['sync', 12], ['save and type', 4], ['close', 5]]
 export function stepsFor(seed: number, count: number): Step[] {
   const r = random(seed), bag = WHAT.flatMap(([w, n]) => Array<string>(n).fill(w))
@@ -52,6 +52,7 @@ class World {
   unsure = new Map<Tab, Set<string>>()
   last = new Map<string, any>() // single values: the last one chosen; undefined: not known any more
   questions = new Map<string, { id: string; lesson: number; step: string }>()
+  aside = new Map<string, Rec | null>() // the last change of each answer set aside or counted again; null: not known any more, its course was deleted
   asked = new Map<string, Set<number>>() // the steps asked for, per written lesson
   async begin() {
     emptyDisk()
@@ -136,8 +137,16 @@ class World {
       case 'answer': {
         if (!concept) return
         const w = this.word(concept.id)
-        const id = await app.addEvidence({ itemId: r() < 0.2 ? 'again' : `i${this.count}`, conceptId: concept.id, rung: 0, kind: 'core', correct: r() < 0.7, hintsUsed: 0, session: 's', at: now, answer: w }).catch(() => undefined)
+        const id = await app.addEvidence({ itemId: r() < 0.2 ? 'again' : `i${this.count}`, conceptId: concept.id, rung: 0, kind: 'core', correct: r() < 0.4, hintsUsed: 0, session: 's', at: now, answer: w }).catch(() => undefined)
         if (id === undefined) this.gone.add(w) // refused with a message, or only the first answer counts
+        return
+      }
+      case 'aside': {
+        const all = (await app.loadAllEvidence()).filter((e) => !e.correct), e = all.length ? pick(all) : undefined
+        if (!e) return
+        const row = await app.setAside(e, !e.aside?.on || r() < 0.3, { why: `why${now}` }).catch(() => undefined) // refused: no room, or too many are open
+        const k = `${e.conceptId} ${e.itemId} ${e.at}`, old = this.aside.get(k)
+        if (old !== null && row && (!old || row.aside!.n > old.n || (row.aside!.n === old.n && (row.aside!.at > old.at || (row.aside!.at === old.at && JSON.stringify(row.aside) > JSON.stringify(old)))))) this.aside.set(k, row.aside!)
         return
       }
       case 'topic': case 'course': case 'ask': case 'plan': {
@@ -214,9 +223,10 @@ class World {
       case 'delete course': {
         if (!course || seen.courses.length < 2) return
         const mine = [...this.typed].filter(([, o]) => o.split(/[ .]/).includes(course.id)).map(([w]) => w)
+        const answers = this.browsers.flatMap((b) => [...b.tables.evidence.values()])
         if (!(await app.deleteCourse(course.id).then(() => true, () => false))) return
         this.remove(mine); this.forget(course.id); for (const p of new Set([...this.typed.values()])) if (/^p/.test(p)) this.forget(p)
-        this.deleted.add(course.id)
+        this.deleted.add(course.id); for (const x of answers) if (x.conceptId.startsWith(`${course.id}.`)) this.aside.set(`${x.conceptId} ${x.itemId} ${x.at}`, null)
         seen.courses = seen.courses.filter((c: Rec) => c.id !== course.id)
         return
       }
@@ -229,7 +239,7 @@ class World {
         const after = typedIn(this.tables(tab.browser), tab.browser.local).join('\n')
         this.remove(this.wordsIn(before).filter((w) => !after.includes(w)))
         for (const k of this.last.keys()) this.last.set(k, undefined)
-        this.questions.clear(); this.restored = true
+        this.questions.clear(); this.aside.clear(); this.restored = true
         return this.reload(s.tab)
       }
       case 'full': tab.browser.full = true; return
@@ -299,6 +309,12 @@ class World {
       if (!row) { if (!this.deleted.size) return `gone: ${k}`; continue }
       const got = k === 'aim' ? aim : f.startsWith('step') ? row.steps[Number(f[4])].done : row[f]
       if (got !== want) return `an older choice came back: ${k} is ${got}, not ${want}`
+    }
+    for (const e of tables.evidence) {
+      const k = `${e.conceptId} ${e.itemId} ${e.at}`, want = this.aside.get(k)
+      if (tables.evidence.filter((x: Rec) => `${x.conceptId} ${x.itemId} ${x.at}` === k).length !== 1) return `an answer is there twice: ${k}`
+      if (want === null) continue
+      if (this.restored ? want && !e.aside : !same(tidy(e.aside), tidy(want))) return `an answer set aside is lost, or came back: ${k} is ${JSON.stringify(e.aside)}, not ${JSON.stringify(want)}`
     }
     for (const [q, at] of this.questions) {
       if (this.deleted.has(at.id.split('.')[0]) || (this.restored && [...this.asked.keys()].filter((k) => k.startsWith(`${at.id} `)).length > 1)) continue // a rewrite takes them away, and a backup can bring the older lesson back

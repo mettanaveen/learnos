@@ -2,6 +2,7 @@ import Dexie from 'dexie'
 import { db, exportAll, importAll, moveOldLocal, repairHere, TABLES } from './db.ts'
 import { learnOffset, loadOffset, offsetValue } from './clock.ts'
 import { HOSTED } from './keys.ts'
+import { storeThen } from './saving.ts'
 import { adoptHead, canProtect, isEnvelope, isUnlocked, NeedSecret, openValue, protectionOn, sealObject } from './protect.ts'
 
 // Local mode only: a copy of the learner's data is kept in a file on this computer (server/datafile.ts), so clearing browser data
@@ -44,7 +45,7 @@ try { notice = sessionStorage.getItem('learnos.syncmsg') ?? ''; sessionStorage.r
 export const onSyncNotice = (f: (m: string) => void) => { noticeL.add(f); if (notice) f(notice); return () => { noticeL.delete(f) } }
 export const clearSyncNotice = () => { notice = ''; noticeL.forEach((f) => f('')) }
 const say = (m: string) => { notice = m; try { sessionStorage.setItem('learnos.syncmsg', m) } catch { /* ignore */ } noticeL.forEach((f) => f(m)) }
-const reload = () => { if (halted) owed = true; else location.reload() }
+const reload = () => storeThen(() => { if (halted) owed = true; else location.reload() })
 // The few rows a closing page can still send with keepalive: where the learner is and the progress rows changed since the last full save.
 const pend = { progress: new Map<string, unknown>(), resume: undefined as unknown }
 export const notePatch = (p: { progress?: { conceptId: string }; resume?: unknown }) => { if (p.progress) pend.progress.set(p.progress.conceptId, p.progress); if (p.resume) pend.resume = p.resume }

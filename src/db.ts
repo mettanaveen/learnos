@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import { forgetCleared, forgetTried, hasClearedFlag, isCounted, rememberCleared, rememberCounted, rememberRungs, rememberTestedOut, rememberTried, settleFinished, triedOf } from './engine/complete.ts'
 import { conceptCleared } from './engine/depth.ts'
+import { counting, isAside, notAside, sameAnswer, WHY_MAX } from './engine/aside.ts'
 import { mergeTeach, parseTeach, type Teach } from './engine/teachlog.ts'
 import { syncNow } from './clock.ts'
 import { isTombstone, mergeBackups, pruneTombstones, type Tombstone } from './merge.ts'
@@ -284,11 +285,24 @@ export async function addEvidence(e: Evidence): Promise<number | undefined> {
   })
   if (id !== undefined && !isFormula && !hasClearedFlag(e.conceptId)) {
     // Cleared is remembered the first time it is true, so later misses never lock again what it opened.
-    const mine = await db.evidence.where('conceptId').equals(e.conceptId).toArray()
+    const mine = counting(await db.evidence.where('conceptId').equals(e.conceptId).toArray())
     if (conceptCleared(mine, e.conceptId)) await markCleared(e.conceptId)
   }
   return id
 }
+// "I think this is marked wrong", and its undo. Checked against what is stored, so a second tab cannot go over the limit. Rejects with a sentence for the learner.
+export const setAside = (e: Evidence, on: boolean, note: { q?: string; why?: string } = {}): Promise<Evidence> => db.transaction('rw', db.evidence, async () => {
+  const all = await db.evidence.toArray(), row = all.find((x) => sameAnswer(x, e))
+  if (!row) throw new Error('This answer is not saved on this device, so it cannot be set aside.')
+  if (on && !isAside(row)) {
+    const no = row.correct ? 'Only a missed answer can be set aside.' : notAside(all, row)
+    if (no) throw new Error(no)
+  }
+  const old = typeof row.aside === 'object' ? row.aside : undefined
+  const next: EvRec = { ...row, aside: { ...old, ...(note.q ? { q: note.q.slice(0, 400) } : {}), ...(note.why ? { why: note.why.slice(0, WHY_MAX) } : {}), on, n: (Number(old?.n) || 0) + 1, at: on && isAside(row) ? old!.at : Date.now() } }
+  await db.evidence.put(next)
+  return next
+})
 // Full storage: shown, and tried again. By then another tab may have stored more: explanations and steps asked for are put together, the rest are marks that are only ever set.
 const putMeta = (key: string, value: unknown, at = syncNow(), lesson?: number) => keepTrying(key, value, () => db.transaction('rw', [db.meta, db.packs, db.tombstones], async () => {
   const old = await db.meta.get(key), id = key.slice(key.indexOf(':') + 1)
@@ -331,7 +345,7 @@ export const loadEngineState = async (): Promise<void> => {
       else if (r.key.startsWith('testout:')) rememberTestedOut(r.key.slice(8))
       else if (r.key.startsWith('cleared:')) rememberCleared(r.key.slice(8))
     })
-    settleFinished(courses, evidence)
+    settleFinished(courses, counting(evidence))
   } catch { /* the lessons still open; locks fall back to the live evidence */ }
 }
 let engineLoaded: Promise<void> | undefined // read when the app starts, not when this file is loaded: before the age question nothing is stored, not even an empty database

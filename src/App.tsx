@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fieldOf } from './types.ts'
 import { buildStages } from './engine/stages.ts'
 import type { Ask, CardState, Clarification, ConceptPack, Course, Evidence, Outline, OutlineConcept, Depth } from './types.ts'
@@ -11,11 +11,13 @@ import { compactForPlan } from './engine/compact.ts'
 import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
-  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
+  addEvidence, setAside, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
   countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
-import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG, started, unmetPrereqs as gate } from './engine/depth.ts'
+import { backList, counting, isAside, sameAnswer } from './engine/aside.ts'
+import type { SetAside } from './components/Contest.tsx'
 import { isSettled, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
@@ -64,7 +66,7 @@ import { deleteCourseDocs, eraseDeletedDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
 
-type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { courseId: string; conceptId: string } } | { name: 'stick'; conceptId?: string } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
+type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { courseId: string; conceptId: string } } | { name: 'stick'; conceptId?: string; back?: true } | { name: 'field'; field: string } | { name: 'course'; courseId: string } | { name: 'book'; courseId: string } | { name: 'card'; courseId: string; conceptId: string }
 
 const loading = <p className="muted" role="status">Loading…</p>
 
@@ -87,7 +89,9 @@ function Main() {
   const [status, setStatus] = useState<Status | null>(null)
   const [ready, setReady] = useState(false)
   const [courses, setCourses] = useState<Course[]>([])
-  const [evidence, setEvidence] = useState<Evidence[]>([])
+  const [answers, setAnswers] = useState<Evidence[]>([]) // every answer given
+  const evidence = useMemo(() => counting(answers), [answers]) // the ones that count
+  const aside = useMemo(() => answers.filter(isAside), [answers]) // the ones the learner set aside: kept, shown, and left out of everything that judges
   const [demo, setDemo] = useState(loadDemo())
   const [view, setView] = useState<View>({ name: 'home' })
   const [packs, setPacks] = useState<Record<string, ConceptPack>>({})
@@ -179,7 +183,8 @@ function Main() {
   const attempted = useRef(new Set<string>()) // next-topic first steps already prepared this session
   const retries = useRef(new Map<string, number>()) // failed writes per concept:step, capped at 2 a session
   const [steppedBack, setSteppedBack] = useState<{ conceptId: string; from: string; title: string } | null>(null) // sent to a prerequisite by the 3-strike breaker
-  const unmetPrereqs = gate // fundamentals cannot be skipped: no way past the lock
+  // Fundamentals cannot be skipped: no way past the lock. A topic already started stays open, also when its only answer was set aside.
+  const unmetPrereqs: typeof gate = (all, c, id, cfg, assume) => (started(aside, id) ? [] : gate(all, c, id, cfg, assume))
   const timer = useRef<number | null>(null)
   const latest = useRef<{ id: string; s: CardState } | null>(null)
 
@@ -219,7 +224,7 @@ function Main() {
           else setRecent((r) => { const next = r.slice(1); try { localStorage.setItem('learnos.recent', JSON.stringify(next)) } catch { /* ignore */ } return next }) // stale: drop it and stay on Home
         }
         listArchived().then(setArchived).catch(() => {})
-        setEvidence(ev)
+        setAnswers(ev)
         setCur(cur)
         if (cur) setCursorState(await getProgress(cur.conceptId))
         deletedCourses().then(eraseDeletedDocs).catch(() => {}) // tried again at the next start
@@ -636,7 +641,7 @@ function Main() {
     void deleteCourseDocs(id).catch(() => {}) // uploaded files read for this course (local only); what is left goes at the next start
     setArchived((x) => x.filter((y) => y.id !== id))
     commitCourses((cs) => cs.filter((y) => y.id !== id))
-    setEvidence((ev) => ev.filter((e) => courseIdOf(e.conceptId) !== id))
+    setAnswers((ev) => ev.filter((e) => courseIdOf(e.conceptId) !== id))
     setRecent((r) => r.filter((e) => e.courseId !== id))
     if (cursor?.courseId === id) { setCur(null); setCursorState(null) }
     setView({ name: 'home' })
@@ -649,15 +654,19 @@ function Main() {
     if (!pack) { await ensure(c, k, [0]); pack = await getPack(id) }
     return pack?.rungs.find((r) => r.rung === 0)?.items ?? []
   }
+  const onAside: SetAside = async (e, on, note) => {
+    const row = await setAside(e, on, note)
+    setAnswers((p) => p.map((x) => (sameAnswer(x, e) ? row : x)))
+  }
   const onEvidence = (e: Evidence) => {
-    setEvidence((p) => [...p, e])
+    setAnswers((p) => [...p, e])
     addEvidence(e).catch(() => setDbOk(false))
   }
 
   useEffect(() => {
     const c = 'courseId' in view ? courses.find((x) => x.id === view.courseId) : undefined
     const k = view.name === 'card' ? c?.concepts.find((x) => x.id === view.conceptId) : undefined
-    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'you' ? 'You' : view.name === 'stick' ? 'Did it stick?' : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
+    const t = lost || ('courseId' in view && !c) ? 'Page not found' : settingsOpen ? 'Settings' : k ? k.title : view.name === 'you' ? 'You' : view.name === 'stick' ? (view.back ? 'A new question' : 'Did it stick?') : view.name === 'field' ? view.field : view.name === 'book' ? `My book, ${c?.title}` : c ? c.title : ''
     document.title = t ? `${stripMath(t)} - learnos` : 'learnos'
   }, [view, courses, lost, settingsOpen])
   const nav = useNav<View>({
@@ -716,6 +725,8 @@ function Main() {
           courses={courses}
           evidence={evidence}
           onEvidence={onEvidence}
+          back={backList(courses, answers).length}
+          onBack={() => go({ name: 'stick', back: true })}
           demo={demo}
           cursor={cursor}
           cursorState={cursorState}
@@ -737,14 +748,14 @@ function Main() {
         />
       )}
 
-      {status.configured && view.name === 'you' && <Suspense fallback={loading}><You courses={[...courses, ...archived]} active={courses} demo={demo} onStick={(id) => go({ name: 'stick', ...(id ? { conceptId: id } : {}) })} evidence={evidence} name={name} onName={setName} onOpen={(cid, kid) => { if (findCourse(cid)) void openConcept(cid, kid); else setArchiveOpen(true) }} onHome={() => go({ name: 'home' })} /></Suspense>}
+      {status.configured && view.name === 'you' && <Suspense fallback={loading}><You courses={[...courses, ...archived]} active={courses} demo={demo} onStick={(id) => go({ name: 'stick', ...(id ? { conceptId: id } : {}) })} evidence={evidence} aside={aside} onAside={onAside} onBack={(id) => go({ name: 'stick', conceptId: id, back: true })} name={name} onName={setName} onOpen={(cid, kid) => { if (findCourse(cid)) void openConcept(cid, kid); else setArchiveOpen(true) }} onHome={() => go({ name: 'home' })} /></Suspense>}
 
       {status.configured && view.name === 'stick' && (
-        <Suspense fallback={loading}><Stick list={stickList(courses, evidence, Date.now(), demo).ready.filter((x) => !view.conceptId || x.conceptId === view.conceptId)} courses={courses} evidence={evidence} onEvidence={onEvidence} onOpen={(cid, kid) => void openConcept(cid, kid)} onDone={() => go({ name: 'you' })} /></Suspense>
+        <Suspense fallback={loading}><Stick key={view.back ? 'back' : 'week'} back={view.back} aside={aside} onAside={onAside} list={(view.back ? backList(courses, answers) : stickList(courses, evidence, Date.now(), demo).ready).filter((x) => !view.conceptId || x.conceptId === view.conceptId)} courses={courses} evidence={evidence} onEvidence={onEvidence} onOpen={(cid, kid) => void openConcept(cid, kid)} onDone={() => go({ name: 'you' })} /></Suspense>
       )}
 
       {status.configured && view.name === 'mixed' && (
-        <Suspense fallback={loading}><MixedReview courses={view.next ? courses.filter((c) => c.id === view.next!.courseId) : courses} onlyIds={view.next && findCourse(view.next.courseId) ? [view.next.conceptId] : undefined} evidence={evidence} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
+        <Suspense fallback={loading}><MixedReview courses={view.next ? courses.filter((c) => c.id === view.next!.courseId) : courses} onlyIds={view.next && findCourse(view.next.courseId) ? [view.next.conceptId] : undefined} evidence={evidence} aside={aside} onAside={onAside} demo={demo} onEvidence={onEvidence} onHome={() => go({ name: 'home' })} /></Suspense>
       )}
 
       {status.configured && !gone.ok && <NotFound gone courseId={gone.courseId} onHome={() => go({ name: 'home' })} onCourse={(id) => go({ name: 'course', courseId: id })} />}
@@ -786,7 +797,7 @@ function Main() {
           onRepairOutline={(keep) => repairPlan(course, keep)}
           onRebuildConcept={(id) => renewConcept(course, course.concepts.find((k) => k.id === id)!)}
           onCourseChanged={(next) => { commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x))) }}
-          placement={{ loadItems: (id) => loadRung0(course, id), onEvidence }}
+          placement={{ loadItems: (id) => loadRung0(course, id), onEvidence, aside, onAside }}
         /></Suspense>
       )}
 
@@ -822,6 +833,8 @@ function Main() {
             onGoTo={(cid, back) => openConcept(course.id, cid, back)}
             cameFrom={steppedBack?.conceptId === cardConcept.id ? { id: steppedBack.from, title: steppedBack.title } : undefined}
             onEvidence={onEvidence}
+            aside={aside}
+            onAside={onAside}
             onProgress={(s) => onProgress(cardConcept.id, s)}
             onMore={(rung, asked, count, weak) => ensure(course, cardConcept, [rung], true, asked, count, weak)}
             asks={pendingAsksOf(course, cardConcept.id)}

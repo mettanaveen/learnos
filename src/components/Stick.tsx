@@ -7,16 +7,18 @@ import { firstWrong, freshAmong, freshFor, promptsOf, type StickItem } from '../
 import { solutionOf } from '../engine/solution.ts'
 import type { Course, Evidence, Item } from '../types.ts'
 import AfterMiss from './AfterMiss.tsx'
+import Contest, { type SetAside } from './Contest.tsx'
 import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 
-interface Props { list: StickItem[]; courses: Course[]; evidence: Evidence[]; onEvidence: (e: Evidence) => void; onOpen: (courseId: string, conceptId: string) => void; onDone: () => void }
+interface Props { aside?: Evidence[]; onAside?: SetAside; back?: boolean; list: StickItem[]; courses: Course[]; evidence: Evidence[]; onEvidence: (e: Evidence) => void; onOpen: (courseId: string, conceptId: string) => void; onDone: () => void }
 const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`
 
 // "Did it stick?": one new question per topic, no hints, first answer counts. A saved question nobody has answered is used first; only then is one written.
-export default function Stick({ list, courses, evidence, onEvidence, onOpen, onDone }: Props) {
+// `back`: the same page asks the new question for an answer that was set aside. It is no week-later check, so its answer is an ordinary one.
+export default function Stick({ aside = [], onAside, back, list, courses, evidence, onEvidence, onOpen, onDone }: Props) {
   const [round] = useState(() => list.slice(0, 3)) // fixed at the start: answering takes a topic off the list
-  const [met] = useState(() => evidence) // and the answers as they were before this round
+  const [met] = useState(() => [...evidence, ...aside]) // and the answers as they were before this round
   const [i, setI] = useState(0)
   const [item, setItem] = useState<Item | null>(null)
   const [choice, setChoice] = useState<number | null>(null)
@@ -25,7 +27,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   const [err, setErr] = useState('')
   const [writing, setWriting] = useState(false)
   const [tries, setTries] = useState(0)
-  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>> | null; given: string } | null>(null) // g is null after "I don’t remember"
+  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>> | null; given: string; row: Evidence } | null>(null) // g is null after "I don’t remember"
   const uid = useId()
   const head = useRef<HTMLHeadingElement>(null)
   const said = useRef<HTMLDivElement>(null)
@@ -40,11 +42,13 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
     ;(async () => {
       const pack = await getPack(t.conceptId).catch(() => null)
       const live = pack && { ...pack, rungs: pack.rungs.map((r) => ({ ...r, items: r.items.filter((x) => !gone.current.has(x.id)) })) }
-      let q = freshFor(live, met, t.conceptId, t.rung)
+      const contested = aside.flatMap((e) => (e.conceptId === t.conceptId && e.aside?.q ? [e.aside.q] : []))
+      const saved = freshFor(live, met, t.conceptId, t.rung)
+      let q = saved && freshAmong([saved], contested)
       if (!q) {
         if (!course || at < 0) throw new Error('This topic is no longer in a course.')
         if (on) setWriting(true)
-        const asked = promptsOf(pack)
+        const asked = [...promptsOf(pack), ...contested]
         const made = await getConcept(course.intent, course.title, course.concepts[at], course.concepts.slice(0, at), [t.rung], asked, 3, undefined, undefined, course.depth, undefined, undefined, { assessment: true })
         q = freshAmong(made.rungs.find((r) => r.rung === t.rung)?.items ?? [], asked)
         if (!q) throw new Error('No new question came back. Try again in a moment.')
@@ -58,8 +62,9 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   useEffect(() => { if (result) said.current?.focus() }, [result])
 
   const record = (ok: boolean, text: string) => {
-    if (!t || !item) return
-    onEvidence({ format: item.type, itemId: item.id, conceptId: t.conceptId, rung: t.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: text.slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current, source: 'stick' })
+    const row: Evidence = { format: item!.type, itemId: item!.id, conceptId: t!.conceptId, rung: t!.rung, kind: item!.kind, correct: ok, hintsUsed: 0, answer: text.slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current, ...(back ? {} : { source: 'stick' as const }) }
+    onEvidence(row)
+    return row
   }
   async function submit() {
     if (!item) return
@@ -70,8 +75,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
     try {
       const g = await gradeItem(item, { choice, answer })
       const given = item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer
-      record(g.ok, given)
-      setResult({ g, given })
+      setResult({ g, given, row: record(g.ok, given) })
     } catch (e: any) {
       if (e?.code === 'KEY_GONE') { gone.current.add(item.id); onceMore(); setErr('That question was retired, so it does not count. Here is another.') } else setErr(e.message)
     } finally { setBusy(false) }
@@ -82,7 +86,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   if (!t) return (
     <div className="wrap you">
       <h1 ref={head} tabIndex={-1}>{round.length ? 'That’s all for now' : 'Nothing to check yet'}</h1>
-      <p>{round.length ? 'Your You page shows what held up.' : 'A topic is ready a week after you last worked on it.'}</p>
+      <p>{back ? 'Your You page lists what you set aside.' : round.length ? 'Your You page shows what held up.' : 'A topic is ready a week after you last worked on it.'}</p>
       <button className="primary" onClick={onDone}>See your page</button>
     </div>
   )
@@ -96,9 +100,9 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   </>
   return (
     <div className="wrap you stick">
-      <p className="lbl">Did it stick?{round.length > 1 && ` ${i + 1} of ${round.length}`}</p>
+      <p className="lbl">{back ? 'A new question for an answer you set aside' : 'Did it stick?'}{round.length > 1 && ` ${i + 1} of ${round.length}`}</p>
       <h1 ref={head} tabIndex={-1}>{t.title}</h1>
-      <p className="muted small">{t.days ? `You last worked on this ${days(t.days)} ago. ` : ''}One new question, no hints. Your first answer counts.</p>
+      <p className="muted small">{t.days && !back ? `You last worked on this ${days(t.days)} ago. ` : ''}One new question, no hints. Your first answer counts.</p>
       {!item && !err && <p className="muted" role="status">{writing ? 'Writing a new question. This can take up to a minute…' : 'Finding a new question…'}</p>}
       {item && (
         <>
@@ -117,19 +121,19 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
       {item && !result && (
         <div className="row">
           <button className="primary" onClick={() => void submit()} disabled={busy || (item.type === 'mcq' ? choice === null : !answer.trim())}>{busy ? 'Checking…' : 'Check'}</button>
-          <button disabled={busy} onClick={() => { record(false, ''); setErr(''); setResult({ g: null, given: '' }) }}>I don’t remember</button>
+          <button disabled={busy} onClick={() => { setErr(''); setResult({ g: null, given: '', row: record(false, '') }) }}>I don’t remember</button>
         </div>
       )}
       {result && (
         <>
           <div className={`result ${ok ? 'good' : 'bad'}`} ref={said} tabIndex={-1} role="status">
-            <b>{ok ? 'It stuck.' : 'It slipped.'}</b>{' '}
-            {ok ? (t.days ? `Right without help, ${days(t.days)} later.` : 'Right without help.') : 'That is normal, and now you know what to go over.'}
+            <b>{back ? (ok ? 'Yes, that works.' : 'Not quite yet.') : ok ? 'It stuck.' : 'It slipped.'}</b>{' '}
+            {back ? null : ok ? (t.days ? `Right without help, ${days(t.days)} later.` : 'Right without help.') : 'That is normal, and now you know what to go over.'}
             {note && <p><MathText text={note} /></p>}
-            {ok && before && <p>At first you answered: “<MathText text={before} />”</p>}
+            {ok && before && !back && <p>At first you answered: “<MathText text={before} />”</p>}
             {after && <div className="after"><MathText text={after} /></div>}
           </div>
-          {missed && item ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={buttons} /> : <div className="row">{buttons(true)}</div>}
+          {missed && item ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={buttons} contest={onAside && <Contest answer={result.row} question={item.prompt} evidence={evidence} aside={aside} onAside={onAside} />} /> : <div className="row">{buttons(true)}</div>}
         </>
       )}
     </div>

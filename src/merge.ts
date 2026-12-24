@@ -1,10 +1,12 @@
 // Pure: combine this device's copy of the learner's data with the copy saved on the computer, when both changed since they last agreed.
-// Rows are matched by key and the newer one wins (updatedAt, else the row's own time field); evidence is append-only, so it is the union.
+// Rows are matched by key and the newer one wins (updatedAt, else the row's own time field); evidence is append-only, so it is the union
+// (only whether an answer is set aside can change, and there the last change wins).
 // A row that exists on one side only is kept (so a lesson written on the tablet and a lesson written on the laptop both survive).
 // A deleted course leaves a tombstone {kind:'course', id, deletedAt}: it removes every row of that course on both sides, unless any row of it changed after deletedAt
 // (the course was made again or used under the same id): then all its rows stay and the tombstone goes. Tombstones merge by union, keeping the latest deletedAt.
 // (No import from db.ts: the server uses this file, and db.ts is browser-only code.)
 import { syncNow } from './clock.ts'
+import { mergeAside } from './engine/aside.ts'
 import { mergeExam } from './engine/examEvidence.ts'
 import { mergeStates } from './notes.ts'
 import { mergeCourse, stampOf } from './courses.ts'
@@ -58,13 +60,14 @@ function courseOfRow(table: string, r: Rec): string | undefined {
 }
 // Written by the app itself while a lesson is only open: no sign that the learner went on with a deleted course.
 const byItself = (table: string, r: Rec) => table === 'packs' || (table === 'meta' && ['tried:', 'steps:', 'renewfail:', 'teach:'].some((p) => String(r.key).startsWith(p)))
-const lastChange = (table: string, r: Rec) => (table === 'evidence' ? Number(r.at) || 0 : stampOf(r))
+const lastChange = (table: string, r: Rec) => (table === 'evidence' ? Math.max(Number(r.at) || 0, Number(r.aside?.at) || 0) : stampOf(r))
 
 export function mergeRows(table: string, mine: Rec[], disk: Rec[], now = syncNow()): Rec[] {
   if (table === 'evidence') {
     const id = (e: Rec) => `${e.conceptId}\u0001${e.itemId}\u0001${e.at}`
-    const seen = new Set<string>()
-    return [...mine, ...disk].filter((e) => { const i = id(e); if (seen.has(i)) return false; seen.add(i); return true })
+    const by = new Map<string, Rec>()
+    for (const e of [...mine, ...disk]) { const i = id(e), have = by.get(i); by.set(i, have ? mergeAside(have, e) : e) }
+    return [...by.values()]
   }
   const key = KEY[table]
   if (!key) return [...mine]

@@ -28,6 +28,8 @@ interface Props {
   onMixed?: () => void
   onNextDay?: (courseId: string, conceptId: string) => void
   onStick?: () => void
+  back?: number // new questions waiting for answers that were set aside
+  onBack?: () => void
   onRename: (subject: string, to: string) => void
   onArchive: (id: string) => void
   archived: Course[]
@@ -116,6 +118,7 @@ export default function Home(p: Props) {
           <section className="due" aria-labelledby="due-h">
             <h2 id="due-h" className="shelfh">Due for a look</h2>
             {p.onStick && stick > 0 && <p><button onClick={p.onStick}>Did it stick? {stick === 1 ? '1 topic is' : `${stick} topics are`} ready</button></p>}
+            {p.onBack && !!p.back && <p><button onClick={p.onBack}>{p.back === 1 ? 'A new question for an answer you set aside' : `${p.back} new questions for answers you set aside`}</button></p>}
             {p.onNextDay && last && <p><button className="chipbtn" onClick={() => p.onNextDay!(last.courseId, last.conceptId)}>One question from last time<span className="muted small"> · {last.title}</span></button></p>}
             {open?.formula && <FormulaCard key={open.formula.id} pack={packs.find((k) => k.id === open.conceptId)!} rung={open.formula.rung} onEvidence={p.onEvidence} onDone={() => setOpen(null)} />}
             {due.length === 0 && !open ? (

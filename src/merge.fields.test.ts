@@ -42,6 +42,8 @@ it.each(Object.keys(STATE))('place in a lesson: %s comes with the later one', (f
 })
 it('answers, and all kinds of meta rows', () => {
   for (const r of both('evidence', EVIDENCE, EVIDENCE)) expect(r).toEqual(EVIDENCE)
+  const { aside: _aside, ...plain } = EVIDENCE
+  for (const r of both('evidence', EVIDENCE, plain)) expect(r).toEqual(EVIDENCE) // set aside on one device only
   const v: Record<string, [unknown, unknown, unknown]> = { 'tried:': [[1], [2], [1, 2]], 'exam:': [{ marks: [] }, { marks: [] }, { marks: [] }], 'teach:': [null, null, { versions: [], beliefs: [], breaks: '', updatedAt: 0 }] }
   for (const [kind, keys] of Object.entries(META)) for (const k of keys) {
     const [x, y, want] = v[k] ?? (kind === 'set' ? [true, true, true] : ['old', 'new', 'new'])

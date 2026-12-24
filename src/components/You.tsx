@@ -5,12 +5,14 @@ import { cardText, youOf, type Skill } from '../engine/you.ts'
 import { agoText } from '../engine/review.ts'
 import { levelName } from '../engine/levels.ts'
 import { stickList } from '../engine/stick.ts'
+import { BACK_AFTER, backList, OPEN_MAX, openAsides } from '../engine/aside.ts'
+import type { SetAside } from './Contest.tsx'
 import MathText from './MathText.tsx'
 
-interface Props { courses: Course[]; active: Course[]; demo: boolean; onStick: (conceptId?: string) => void; evidence: Evidence[]; name: string; onName: (v: string) => void; onOpen: (courseId: string, conceptId: string) => void; onHome: () => void }
+interface Props { aside?: Evidence[]; onAside?: SetAside; onBack?: (conceptId: string) => void; courses: Course[]; active: Course[]; demo: boolean; onStick: (conceptId?: string) => void; evidence: Evidence[]; name: string; onName: (v: string) => void; onOpen: (courseId: string, conceptId: string) => void; onHome: () => void }
 
 // The learner's own page: a name, what they are working toward, and what their answers show. It is saved with the rest of the learning data, not published.
-export default function You({ courses, active, demo, onStick, evidence, name, onName, onOpen, onHome }: Props) {
+export default function You({ aside = [], onAside, onBack, courses, active, demo, onStick, evidence, name, onName, onOpen, onHome }: Props) {
   const y = useMemo(() => youOf(courses, evidence), [courses, evidence])
   const [now] = useState(() => Date.now())
   const st = useMemo(() => stickList(active, evidence, now, demo), [active, evidence, now, demo])
@@ -70,11 +72,43 @@ export default function You({ courses, active, demo, onStick, evidence, name, on
           </ul>
         </section>
       )}
+      {aside.length > 0 && onAside && <SetAsideList {...{ aside, onAside, onBack, courses, active, evidence, now }} />}
       {y.now.length > 0 && <section aria-labelledby="now-h"><h2 id="now-h">Working on now</h2>{list(y.now)}</section>}
       <div className="row">
         {y.can.length > 0 ? <button className="primary" onClick={() => void copy()}>Copy as text</button> : <button className="primary" onClick={onHome}>Find something to learn</button>}
         {msg && <span className="small" role="status">{msg}</span>}
       </div>
     </div>
+  )
+}
+
+// Answers the learner set aside, newest first: what was asked, what they said, and what happens next.
+function SetAsideList({ aside, onAside, onBack, courses, active, evidence, now }: { aside: Evidence[]; onAside: SetAside; onBack?: (conceptId: string) => void; courses: Course[]; active: Course[]; evidence: Evidence[]; now: number }) {
+  const [err, setErr] = useState('')
+  const all = [...evidence, ...aside], open = new Set(openAsides(all, now)), ready = new Set(backList(active, all, now).map((r) => r.conceptId))
+  const rows = [...aside].sort((a, b) => b.aside!.at - a.aside!.at)
+  const line = (e: Evidence) => {
+    const c = courses.find((x) => x.concepts.some((k) => k.id === e.conceptId)), left = e.aside!.at + BACK_AFTER - now
+    return (
+      <li key={`${e.conceptId} ${e.itemId} ${e.at}`}>
+        <b>{c?.concepts.find((k) => k.id === e.conceptId)?.title ?? 'A topic'}</b>
+        {e.aside!.q && <p><MathText text={e.aside!.q} /></p>}
+        <p className="muted small">{e.answer && <>Your answer: “<MathText text={e.answer} />”. </>}{e.aside!.why && <>Your note: “{e.aside!.why}”. </>}{!open.has(e) ? 'You have answered a new question on this since.' : ready.has(e.conceptId) ? 'A new question is ready.' : left > 0 ? 'A new question comes tomorrow.' : 'Its course is in the archive. Restore it to get a new question.'}</p>
+        <div className="row">
+          {open.has(e) && ready.has(e.conceptId) && onBack && <button onClick={() => onBack(e.conceptId)}>Answer the new question</button>}
+          <button className="link small" onClick={() => { setErr(''); onAside(e, false).catch((x) => setErr(x.message)) }}>Count it after all</button>
+        </div>
+      </li>
+    )
+  }
+  const done = rows.filter((e) => !open.has(e))
+  return (
+    <section aria-labelledby="aside-h">
+      <h2 id="aside-h">Set aside</h2>
+      <p className="muted small">You think these were marked wrong. They count neither as right nor as wrong. At most {OPEN_MAX} can wait for a new question.</p>
+      <ul className="plain asidelist">{rows.filter((e) => open.has(e)).map(line)}</ul>
+      {done.length > 0 && <details className="fold"><summary>Answered again since ({done.length})</summary><ul className="plain asidelist">{done.map(line)}</ul></details>}
+      {err && <p className="err" role="alert">{err}</p>}
+    </section>
   )
 }

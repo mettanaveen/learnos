@@ -197,6 +197,7 @@ export interface ConceptPack {
   matchedAt?: number // when the background source matching last ran for this lesson
 }
 
+export interface Aside { on: boolean; n: number; at: number; q?: string; why?: string } // n: how often it was changed, so the last change wins on every device; q: the question as it was asked; why: the learner's note
 export interface Evidence {
   format?: Item['type'] | 'drill'
   itemId: string
@@ -209,6 +210,7 @@ export interface Evidence {
   at: number
   ms?: number // time taken to answer
   answer?: string // what the learner answered on this first try (option text, number or words; at most 400 characters). Absent on older records.
+  aside?: Aside // the learner set this answer aside ("I think this is marked wrong"): it is kept, and counts neither way while `on` (see engine/aside.ts)
   source?: 'testout' | 'stick' // testout: a test-out or placement check, not the lesson, so it never counts as "started". stick: a "Did it stick?" question, at least a week later, no hints
 }
 

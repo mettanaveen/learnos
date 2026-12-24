@@ -5,13 +5,15 @@ import type { ConceptPack, Course, Evidence } from '../types.ts'
 import { gradeItem } from '../api.ts'
 import { solutionOf } from '../engine/solution.ts'
 import AfterMiss from './AfterMiss.tsx'
+import Contest, { type SetAside } from './Contest.tsx'
+import { sameAnswer } from '../engine/aside.ts'
 import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { dueQueue, mixedReview, stageMixDue, type MixedItem } from '../engine/review.ts'
 import { sessionId } from '../store.ts'
 import { listPacks } from '../db.ts'
 
 // One question from each of a few due ideas, interleaved. No hints, the first answer counts, and each answer is evidence on its own idea.
-export default function MixedReview({ courses, evidence, demo, onEvidence, onHome, onlyIds, backLabel = 'Back to Home' }: { courses: Course[]; evidence: Evidence[]; demo: boolean; onEvidence: (e: Evidence) => void; onHome: () => void; onlyIds?: string[]; backLabel?: string }) {
+export default function MixedReview({ aside = [], onAside, courses, evidence, demo, onEvidence, onHome, onlyIds, backLabel = 'Back to Home' }: { aside?: Evidence[]; onAside?: SetAside; courses: Course[]; evidence: Evidence[]; demo: boolean; onEvidence: (e: Evidence) => void; onHome: () => void; onlyIds?: string[]; backLabel?: string }) {
   const [items, setItems] = useState<MixedItem[] | null>(null) // fixed at the start: answering changes what is due, but not this round
   const [i, setI] = useState(0)
   const [answer, setAnswer] = useState('')
@@ -19,8 +21,9 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [gone, setGone] = useState(false) // the server no longer has this question's key: it is skipped, not counted
-  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>>; given: string } | null>(null)
+  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>>; given: string; row: Evidence } | null>(null)
   const [right, setRight] = useState(0)
+  const [missedRows, setMissedRows] = useState<Evidence[]>([])
   const [skipped, setSkipped] = useState(0)
   const uid = useId()
   const head = useRef<HTMLHeadingElement>(null)
@@ -29,7 +32,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
 
   useEffect(() => {
     let on = true
-    listPacks().then((packs: ConceptPack[]) => { if (on) setItems(mixedReview(onlyIds ? stageMixDue(courses[0], onlyIds, evidence) : dueQueue(courses, evidence, packs, Date.now(), demo).filter((d) => !('formula' in d && d.formula)), packs, evidence)) }).catch(() => { if (on) setItems([]) })
+    listPacks().then((packs: ConceptPack[]) => { if (on) setItems(mixedReview(onlyIds ? stageMixDue(courses[0], onlyIds, evidence) : dueQueue(courses, evidence, packs, Date.now(), demo).filter((d) => !('formula' in d && d.formula)), packs, evidence, undefined, aside)) }).catch(() => { if (on) setItems([]) })
     return () => { on = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -49,9 +52,10 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     try { g = await gradeItem(item, { choice, answer }) } catch (e: any) { if (e?.code === 'KEY_GONE') { setGone(true); setSkipped((n) => n + 1); setErr('This question was retired, so it does not count.') } else setErr(e.message); setBusy(false); return }
     setBusy(false)
     const ok = g.ok, given = (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400)
-    onEvidence({ itemId: item.id, conceptId: m.conceptId, rung: m.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: given, session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
-    if (ok) setRight((r) => r + 1)
-    setResult({ g, given })
+    const row: Evidence = { itemId: item.id, conceptId: m.conceptId, rung: m.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: given, session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current }
+    onEvidence(row)
+    if (ok) setRight((r) => r + 1); else setMissedRows((l) => [...l, row])
+    setResult({ g, given, row })
   }
   function next() { setResult(null); setAnswer(''); setChoice(null); setErr(''); setGone(false); setI(i + 1) }
 
@@ -59,9 +63,10 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
   if (items.length === 0) return (
     <div><p>Nothing to mix right now.</p><button className="primary" onClick={onHome}>{backLabel}</button></div>
   )
+  const set = missedRows.filter((r) => aside.some((x) => sameAnswer(x, r))).length
   if (i >= items.length) return (
     <div role="status">
-      <h2 ref={head} tabIndex={-1}>Done — {right} of {items.length - skipped} right</h2>
+      <h2 ref={head} tabIndex={-1}>Done — {right} of {items.length - skipped - set} right{set > 0 && `, ${set} set aside`}</h2>
       <button className="primary" onClick={onHome}>{backLabel}</button>
     </div>
   )
@@ -90,7 +95,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
             <b>{missed ? 'Not quite yet.' : 'Yes, that works.'}</b> {hint && <MathText text={hint} />}
             {after && <div className="after"><MathText text={after} /></div>}
           </div>
-          {missed ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={go} /> : go(true)}
+          {missed ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={go} contest={onAside && <Contest answer={result.row} question={item.prompt} evidence={evidence} aside={aside} onAside={onAside} />} /> : go(true)}
         </>
       ) : gone ? go(true) : <button className="primary" onClick={submit} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>}
     </div>

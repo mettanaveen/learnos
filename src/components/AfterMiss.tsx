@@ -9,8 +9,9 @@ type Graded = Awaited<ReturnType<typeof gradeItem>>
 
 // After a miss that is already counted (a review, "Did it stick?", the practice exam): the full answer when it is due, else one more try first.
 // When it is due is the same rule as in the lesson (see solution.ts). Nothing here is recorded. `first` is null when no answer was given.
+// `contest`: "I think this is marked wrong", shown with the full answer.
 // `next` draws the buttons that go on: never blocked, and the main ones once there is no try left.
-export default function AfterMiss({ item, first, given = '', next }: { item: Item; first: Graded | null; given?: string; next?: (done: boolean) => ReactNode }) {
+export default function AfterMiss({ item, first, given = '', next, contest }: { contest?: ReactNode; item: Item; first: Graded | null; given?: string; next?: (done: boolean) => ReactNode }) {
   const [last, setLast] = useState<Graded | null>(first)
   const [misses, setMisses] = useState(first ? 1 : 0)
   const [choice, setChoice] = useState<number | null>(null)
@@ -56,6 +57,7 @@ export default function AfterMiss({ item, first, given = '', next }: { item: Ite
         : <><label className="lbl" htmlFor={`${uid}-a`}>Your answer{item.answerUnit ? ` (${item.answerUnit})` : ''}</label>
             <textarea id={`${uid}-a`} rows={item.type === 'text' ? 3 : 1} maxLength={1500} value={answer} disabled={busy} onChange={(e) => setAnswer(e.target.value)} /></>)}
       {err && <p className="err" role="alert">{err}</p>}
+      {done && first && contest}
       <div className="row">
         {!done && <button className="primary" onClick={() => void check()} disabled={busy || (item.type === 'mcq' ? choice === null : !answer.trim())}>{busy ? 'Checking…' : 'Check again'}</button>}
         {next?.(done)}

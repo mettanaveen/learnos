@@ -273,6 +273,7 @@ test('topics added on one device stay when the other opens a lesson of the cours
   await other.goto('/')
   await you(other)
   await expect.poll(() => meta(disk.now, 'resume')?.view).toBe('you')
+  await lesson(page) // a sync just now may have brought this device to the page of the other one
 
   await openCourse(page)
   await addTopic(page, 'Ice cores')

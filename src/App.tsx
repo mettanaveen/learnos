@@ -21,6 +21,7 @@ import type { SetAside } from './components/Contest.tsx'
 import { isSettled, wasTried } from './engine/complete.ts'
 const Overview = lazy(() => import('./components/Overview.tsx'))
 import DiskNotice from './components/DiskNotice.tsx'
+import ErrorBoundary from './components/ErrorBoundary.tsx'
 import { stickList } from './engine/stick.ts'
 import SharedView, { GuestBar } from './components/SharedView.tsx'
 const MixedReview = lazy(() => import('./components/MixedReview.tsx'))
@@ -127,7 +128,7 @@ function Main() {
   useEffect(() => { if (settingsOpen) setSettingsSeen(true) }, [settingsOpen])
   const [recentOpen, setRecentOpen] = useState(false)
   const [name, setName] = useState(() => localStorage.getItem('learnos.name') ?? '')
-  const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { return JSON.parse(localStorage.getItem('learnos.recent') ?? '[]') } catch { return [] } })
+  const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { const l = JSON.parse(localStorage.getItem('learnos.recent') ?? '[]'); return Array.isArray(l) ? l.filter((r) => typeof r?.courseId === 'string') : [] } catch { return [] } })
   useEffect(() => {
     if ((localStorage.getItem('learnos.name') ?? '') === name) return
     localStorage.setItem('learnos.name', name)
@@ -219,7 +220,9 @@ function Main() {
         let local: Resume | undefined
         try { local = JSON.parse(localStorage.getItem('learnos.resume') ?? 'null') ?? undefined } catch { /* ignore */ }
         const r0 = pickResume(newerRow(await getResume(), local), recent) // the position saved in the database (it travels to the other device), else this browser's list
-        if (r0 && location.hash !== '#/log' && location.hash !== '#/privacy') {
+        let home = false // the error page asked for Home, not for the place that could not be drawn
+        try { home = !!sessionStorage.getItem('learnos.starthome'); sessionStorage.removeItem('learnos.starthome') } catch { /* as usual */ }
+        if (r0 && !home && location.hash !== '#/log' && location.hash !== '#/privacy') {
           const t = await prepareResume(r0, cs, getProgress) // a lesson's saved rung, guess and draft are loaded BEFORE its card is drawn
           if (t) { const ini = t.initial; if (ini) setInitial((m) => ({ ...m, [ini[0]]: ini[1] })); setView(t.view); if (r0.tab && t.view.name === 'course' && /^[a-z]+$/.test(r0.tab)) { const cid = t.view.courseId; setTabs((m) => ({ ...m, [cid]: r0.tab as 'learn' })) }; if (r0.settings) setSettingsOpen(true) }
           else setRecent((r) => { const next = r.slice(1); try { localStorage.setItem('learnos.recent', JSON.stringify(next)) } catch { /* ignore */ } return next }) // stale: drop it and stay on Home
@@ -721,6 +724,7 @@ function Main() {
       {(!dbOk || unsavedText) && <p className="notice" role="status">Saving is off in this browser, so progress lasts only for this visit.</p>}
       {!status.configured && <Suspense fallback={null}><Setup onDone={refreshStatus} /></Suspense>}
 
+      <ErrorBoundary at={JSON.stringify(view)} onHome={() => go({ name: 'home' })} onSettings={() => setSettingsOpen(true)}>
       {status.configured && view.name === 'home' && (
         <Home
           courses={courses}
@@ -857,6 +861,7 @@ function Main() {
           </div>
         </div>
       )}
+      </ErrorBoundary>
       </main>
 
       {status.configured && (

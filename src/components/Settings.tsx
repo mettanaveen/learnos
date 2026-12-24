@@ -8,7 +8,8 @@ import { callKeys as call, PRESETS, STEPS, TAIL, testProvider, type Keys, type P
 import CallLog from './CallLog.tsx'
 import { GuestSettings } from './Network.tsx'
 import { getStatus, type TokenView } from '../api.ts'
-import { exportAll, importAll, parseBackup, wipeEverything, type Backup } from '../db.ts'
+import { exportAll, importAll, parseBackup, type Backup } from '../db.ts'
+import { wipeEverything } from '../erase.ts'
 import { isUnlocked, NeedSecret, openText, protectionOn, sealObject } from '../protect.ts'
 import { debugInUrl, saveDebug } from '../store.ts'
 import { Protect } from './Protect.tsx'
@@ -118,6 +119,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
   const restore = async () => {
     try { await importAll(bk); location.reload() } catch (e: any) { setBkErr(e.message) }
   }
+  const [erasing, setErasing] = useState('') // '' not started, 'busy', else why it failed
   const typed = ['erase', 'erase my data'].includes(sure.trim().toLowerCase())
   useEffect(() => {
     const d = ref.current
@@ -139,7 +141,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <DiskNotice errors={false} sync={false} />
 
       <h3 className="shelfh">You</h3>
-      <label className="lbl" htmlFor="nm">Your name (stays on this device)</label>
+      <label className="lbl" htmlFor="nm">Your name (never sent to the AI)</label>
       <input id="nm" value={name} onChange={(e) => onName(e.target.value.slice(0, 40))} autoComplete="off" />
       <label className="small"><input type="checkbox" checked={demo} onChange={(e) => onDemo(e.target.checked)} /> Demo mode: skip the one-day waits</label>
       <label className="small"><input type="checkbox" checked={dev || debugInUrl()} disabled={debugInUrl()} onChange={(e) => { saveDebug(e.target.checked); setDev(e.target.checked) }} /> Show developer tools{debugInUrl() ? ' (on because the address has ?debug)' : ''}</label>
@@ -149,7 +151,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <label className="small"><input type="checkbox" checked={tp.bestLessons} onChange={(e) => setPrefs({ ...tp, bestLessons: e.target.checked })} /> Use the best model for lessons</label>
       <p className="muted small">Uses more of your quota and is a little slower, but lessons are written by the stronger model.</p>
       <label className="small"><input type="checkbox" checked={link} onChange={(e) => { setLink(e.target.checked); try { localStorage.setItem('learnos.link', e.target.checked ? '1' : '0') } catch { /* storage unavailable */ } }} /> Link new lessons to what I already learned</label>
-      <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off sends only the topic.</p>
+      <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off leaves these notes out.</p>
       {keys && (keys.gemini.length > 0 || keys.openrouter || keys.nvidia || keys.groq || keys.custom) && !keys.geminiStrong && !keys.openrouter?.strong && !keys.nvidia?.strong && !keys.groq?.strong && !keys.custom?.strong && <p className="muted small">You set one model; it does both jobs.</p>}
       {keys && (() => {
         const all: [string, string][] = [['gemini', 'Gemini'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA'], ['groq', 'Groq'], ['custom', 'Custom']]
@@ -272,15 +274,15 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       </> : <p className="small">Folder selection is unavailable here. Download a backup and choose its location in your browser.</p>}
       {folderMessage && <p role="status">{folderMessage}</p>}
       <h3 className="shelfh">Your data</h3>
-      <p className="muted small">Everything you learn is saved in this browser only.</p>
+      <p className="muted small">{HOSTED ? 'Everything you learn is saved in this browser only.' : 'Everything you learn is saved in this browser, with a copy in the learnos data folder on your computer.'}</p>
       <div className="row">
         <a href="#/privacy" onClick={onClose}>Privacy and terms</a>
         {dev && <a href="#/log" onClick={onClose}>Build log</a>}
-        {dev && !HOSTED && <CallLog />}
+        {!HOSTED && <CallLog />}
       </div>
       <GuestSettings />
       <div className="row"><button onClick={() => void download()}>Download my data</button><button onClick={() => void download(true)}>Save backup to Files</button></div>
-      <p className="muted small">Unless you turn on a passphrase below, the file is not encrypted. Keep it private, because anyone who has it can read your courses and answers.</p>
+      <p className="muted small">Unless you turn on a passphrase below, the file is not encrypted. Keep it private, because anyone who has it can read your courses and answers. The text of files you uploaded is not in the backup. It stays in this browser.</p>
       <label className="lbl" htmlFor="rf">Restore from a file</label>
       <input id="rf" type="file" accept="application/json,.json" onChange={(e) => pick(e.target.files?.[0])} />
       {lockedText && (
@@ -324,10 +326,12 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           )}
         </>
       )}
-      <label className="lbl" htmlFor="erase">To erase all courses, progress and your name from this browser, type "erase my data"</label>
+      <label className="lbl" htmlFor="erase">{HOSTED ? 'To erase everything learnos keeps in this browser, your keys too, type "erase my data"' : 'To erase all courses, progress, uploaded files and your name from this browser and your computer, type "erase my data"'}</label>
+      <p className="muted small">Backups you saved yourself stay where you put them.{HOSTED ? '' : ' Your keys stay too: remove them above. Another device keeps its data until you open learnos there. It then asks you.'}</p>
+      {erasing && erasing !== 'busy' && <p className="err" role="alert">{erasing}</p>}
       <div className="row">
         <input id="erase" value={sure} autoComplete="off" onChange={(e) => setSure(e.target.value)} />
-        <button disabled={!typed} onClick={() => wipeEverything().then(() => location.reload())}>Erase all my data</button>
+        <button disabled={!typed || erasing === 'busy'} onClick={() => { setErasing('busy'); wipeEverything().catch((e) => setErasing(e.message)) }}>{erasing === 'busy' ? 'Erasing…' : 'Erase all my data'}</button>
       </div>
     </dialog>
   )

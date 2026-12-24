@@ -8,7 +8,7 @@ export function AgeGate({ onYes }: { onYes: () => void }) {
         <button className="primary" onClick={onYes}>I am 13 or older</button>
         <button onClick={() => { location.href = 'about:blank' }}>I am younger than 13</button>
       </div>
-      <p className="muted small">If you are under 13, please do not use this app. Nothing is saved until you answer.</p>
+      <p className="muted small">If you are under 13, please do not use this app. Nothing about you is saved until you answer.</p>
     </main></div>
   )
 }

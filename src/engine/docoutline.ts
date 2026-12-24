@@ -1,5 +1,5 @@
 // Compact outline of any number of uploaded documents, independent of their size: topics/subtopics, key terms and a one-line gist per topic.
-// The AI sees only toPlanText(); full text stays on this device.
+// The AI sees only toPlanText(); the rest of the text is only used for one module's plan and for the lesson extracts (localextracts.ts).
 import { stemTokens } from './relevance'
 import type { ReadDoc } from './docread'
 

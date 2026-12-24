@@ -11,8 +11,8 @@ import { compactForPlan } from './engine/compact.ts'
 import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
-  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse,
-  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
+  addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
+  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
@@ -47,7 +47,7 @@ import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
 import { useNav } from './nav.ts'
 const You = lazy(() => import('./components/You.tsx'))
-import { notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
+import { changedOutside, notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
 import { EXAM_DATE_ASK_ID } from './engine/intakeasks.ts'
 import { parseDate } from './engine/intake.ts'
 import { mergeGrounding, wantsBookAsk, bookAsk, BOOK_ASK_ID, groundedOf } from './engine/grounding.ts'
@@ -56,10 +56,11 @@ import { cardLoaded, newerRow, pendingAsksOf, pickResume, prepareResume } from '
 import { replanCourse } from './replan.ts'
 import { answersOf, mergeClarifications, toClarifications } from './engine/syllabusmap.ts'
 import { stripMath } from './engine/latex.ts'
-import { buildTaught } from './engine/taught.ts'
+import { buildTaught, knownBefore } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
-import { onWaiting, retryNow } from './saving.ts'
-import { deleteCourseDocs } from './engine/docstore.ts'
+import { beforeReload, onWaiting, retryNow } from './saving.ts'
+import { followErase } from './erase.ts'
+import { deleteCourseDocs, eraseDeletedDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
 import { matchShelf } from './engine/shelfmatch.ts'
 
@@ -67,7 +68,22 @@ type View = { name: 'home' } | { name: 'you' } | { name: 'mixed'; next?: { cours
 
 const loading = <p className="muted" role="status">Loading…</p>
 
+// Nothing is read or stored before the learner has said that they are old enough: the app itself starts after that.
 export default function App() {
+  const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const f = () => setHash(location.hash)
+    window.addEventListener('hashchange', f)
+    return () => window.removeEventListener('hashchange', f)
+  }, [])
+  if (adult) return <Main />
+  if (hash === '#/privacy') return <Suspense fallback={loading}><Legal /></Suspense>
+  if (hash === '#/shared') return <SharedView />
+  return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
+}
+
+function Main() {
   const [status, setStatus] = useState<Status | null>(null)
   const [ready, setReady] = useState(false)
   const [courses, setCourses] = useState<Course[]>([])
@@ -84,10 +100,10 @@ export default function App() {
   const [showLog, setShowLog] = useState(location.hash === '#/log')
   const [showLegal, setShowLegal] = useState(location.hash === '#/privacy')
   const [showShared, setShowShared] = useState(location.hash === '#/shared')
-  const [adult, setAdult] = useState(() => localStorage.getItem('learnos.age13') === '1')
   const [dbOk, setDbOk] = useState(true)
   const [unsavedText, setUnsavedText] = useState(false) // a note, draft or drawing waits for another try
   useEffect(() => onWaiting(setUnsavedText), [])
+  useEffect(followErase, [])
   const [lost, setLost] = useState(() => pageNotFound(location.pathname, location.hash))
   const coursesRef = useRef<Course[]>([])
   coursesRef.current = courses
@@ -109,7 +125,9 @@ export default function App() {
   const [name, setName] = useState(() => localStorage.getItem('learnos.name') ?? '')
   const [recent, setRecent] = useState<{ courseId: string; conceptId?: string; field?: string }[]>(() => { try { return JSON.parse(localStorage.getItem('learnos.recent') ?? '[]') } catch { return [] } })
   useEffect(() => {
+    if ((localStorage.getItem('learnos.name') ?? '') === name) return
     localStorage.setItem('learnos.name', name)
+    changedOutside()
   }, [name])
   useEffect(() => {
     // where we have been, for Recents (Back is in nav.ts)
@@ -204,6 +222,7 @@ export default function App() {
         setEvidence(ev)
         setCur(cur)
         if (cur) setCursorState(await getProgress(cur.conceptId))
+        deletedCourses().then(eraseDeletedDocs).catch(() => {}) // tried again at the next start
         askPersist()
         stopSave = startAutosave()
       } catch {
@@ -222,10 +241,12 @@ export default function App() {
     const l = latest.current
     if (l) {
       latest.current = null
-      void saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
+      const stored = saveProgress(l.id, l.s, (rec) => notePatch({ progress: rec }))
       notePatch({ progress: { conceptId: l.id, courseId: courseIdOf(l.id), state: l.s, updatedAt: syncNow() } as { conceptId: string } })
+      return stored
     }
   }, [])
+  useEffect(() => beforeReload(flush), [flush])
   useEffect(() => {
     const f = () => { void retryNow(); flush() }
     window.addEventListener('pagehide', f)
@@ -259,15 +280,15 @@ export default function App() {
       try {
         const idx = course.concepts.findIndex((x) => x.id === c.id)
         // More questions: send what the learner read on this rung, so new items are checked against it (no answers inside).
-        const held = asked.length > 0 && !reteach && rungs.length === 1 ? await getPack(c.id) : null
-        const read = held?.rungs.find((r) => r.rung === rungs[0])
+        const held = reteach ? null : await getPack(c.id).catch(() => null)
+        const read = asked.length > 0 && rungs.length === 1 ? held?.rungs.find((r) => r.rung === rungs[0]) : undefined
         const taught = held && read ? buildTaught(read, held, weak?.wrong.map((w) => w.learnerAnswer).filter(Boolean)) : undefined
         // Teach-before-ask: the server drops questions that use a later concept's term, or one an earlier concept did not teach (it never sends these lists to the model).
         const later = course.concepts.slice(idx + 1).flatMap((x) => [x.title, x.term ?? '']).filter(Boolean)
-        const earlierTerms = (await Promise.all(course.concepts.slice(0, idx).map((x) => getPack(x.id).catch(() => null)))).flatMap((pk) => (pk?.rungs ?? []).flatMap((r) => (r.terms ?? []).map((t) => t.term))).slice(0, 40)
+        const known = knownBefore(held, Math.min(...rungs), await Promise.all(course.concepts.slice(0, idx).map((x) => getPack(x.id).catch(() => null))))
         const outcomes = (course.syllabus?.outcomes ?? []).filter((o) => c.outcomes?.includes(o.id)).map((o) => o.text)
         const answers = answersOf(course.clarifications)
-        const fresh = await getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), rungs, asked, itemCount, weak, await loadProfile(c.id), depthOf(course), reteach, taught, { later, earlierTerms, outcomes, answers })
+        const fresh = await getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), rungs, asked, itemCount, weak, await loadProfile(c.id), depthOf(course), reteach, taught, { later, earlierTerms: known.terms, ...(asked.length ? {} : { read: known.read }), outcomes, answers })
         if (fresh.asks?.length) { // the lesson is here anyway; its questions wait in "Check these" and survive a reload
           const cur = coursesRef.current.find((x) => x.id === course.id)
           const known = new Set([...(cur?.pendingAsks ?? []).map((a) => a.id + (a.conceptId ?? '')), ...(cur?.clarifications ?? []).map((x) => x.askId + (x.conceptId ?? ''))])
@@ -292,7 +313,7 @@ export default function App() {
           }
           await (reteach ? replacePack(merged, rungs) : savePack(merged))
           if (!force && wanted.length) await countSteps(c.id)
-          if (!reteach) await markTried(c.id, rungs) // asked once: a step the writer left out is not asked for again
+          if (!reteach) await markTried(c.id, rungs, merged.meta?.at) // asked once: a step the writer left out is not asked for again
           setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
         })
         return added
@@ -402,8 +423,7 @@ export default function App() {
     setView({ name: 'card', courseId, conceptId })
     setCur({ courseId, conceptId })
     setCursorState(prog)
-    setCursor(courseId, conceptId).catch(() => {})
-    touchCourse(courseId, conceptId).catch(() => {})
+    openedLesson(courseId, conceptId).catch(() => {})
     commitCourses((cs) => cs.map((c) => (c.id === courseId ? { ...c, lastActiveAt: Date.now(), lastConceptId: conceptId } : c)))
     const stored = packs[conceptId] ?? (await getPack(conceptId))
     if (stored) {
@@ -615,7 +635,7 @@ export default function App() {
   }
   const removeForever = async (id: string) => {
     await deleteCourse(id).catch(() => setDbOk(false))
-    void deleteCourseDocs(id).catch(() => {}) // uploaded files read for this course (local only)
+    void deleteCourseDocs(id).catch(() => {}) // uploaded files read for this course (local only); what is left goes at the next start
     setArchived((x) => x.filter((y) => y.id !== id))
     commitCourses((cs) => cs.filter((y) => y.id !== id))
     setEvidence((ev) => ev.filter((e) => courseIdOf(e.conceptId) !== id))
@@ -651,7 +671,6 @@ export default function App() {
   if (showLegal) return <Suspense fallback={loading}><Legal /></Suspense>
   if (showShared) return <SharedView />
   if (lost) return <div className="shell"><main className="wrap"><NotFound onHome={() => { history.replaceState(null, '', '/'); setLost(false) }} /></main></div>
-  if (!adult) return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
   if (!status || !ready) return <div className="shell"><p className="muted" role="status">Starting…</p></div>
 
   const course = 'courseId' in view ? findCourse(view.courseId) : undefined

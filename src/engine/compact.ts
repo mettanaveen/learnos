@@ -1,5 +1,6 @@
-// What the planner receives from the learner's files. Files are read here, in the browser, by the document engine (docstore.ts): the AI only ever
-// gets the compact outline text (topics, key terms, short gist). The full text and the search index stay on this device, keyed by course.
+// What the planner receives from the learner's files. Files are read here, in the browser, by the document engine (docstore.ts): for the plan the AI
+// gets the compact outline text (topics, key terms, short gist) or the text of one module; with a lesson, the file name and up to two extracts of 700 characters (localextracts.ts).
+// The full text and the search index stay in this browser, keyed by course.
 import { compactForPlan as compactDocs, defaultStore, type Compact, type DocStore } from './docstore.ts'
 import type { ReadProgress } from './docread.ts'
 import type { ModuleInfo } from './docoutline.ts'

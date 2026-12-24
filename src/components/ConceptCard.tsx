@@ -385,7 +385,7 @@ export default function ConceptCard(p: Props) {
   saveRef.current = p.onProgress
   const known = useRef<unknown[] | null>(null) // the values last loaded or saved
   const byItself = useRef(false)
-  const kept = useRef({ note, noteV: I?.noteV, ink, inkV: I?.inkV })
+  const kept = useRef({ note, noteV: I?.noteV, noteParts: I?.noteParts, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
     const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
@@ -395,7 +395,7 @@ export default function ConceptCard(p: Props) {
     byItself.current = false
     if (quiet) return
     const k = kept.current
-    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
+    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), noteParts: note === k.note ? k.noteParts : undefined, ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
     saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
   }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 

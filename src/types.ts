@@ -265,6 +265,7 @@ export interface CardState {
   dismissed: number[]
   note?: string // the learner's own words about this concept
   noteV?: Record<string, number> // versions of the note and of the handwriting, so two devices can be combined (see notes.ts)
+  noteParts?: { t: string; v: Record<string, number> }[] // while the note holds texts written side by side on two devices: each with its own versions
   ink?: Record<string, Stroke[]> // handwriting per question id
   inkV?: Record<string, number>
   diag?: Diag | null // the last "where it went wrong" for the rung
@@ -313,6 +314,9 @@ export interface Project {
   status: 'active' | 'done'
   createdAt: number
   updatedAt: number
+  at?: Record<string, number> // the last change of each field and each step, and the versions of the texts and the sketch (see projects.ts)
+  v?: Record<string, Record<string, number>>
+  parts?: Record<string, { t: string; v: Record<string, number> }[]>
 }
 
 export interface Milestone { year: string; text: string }

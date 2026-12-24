@@ -14,7 +14,8 @@ import Rich from './Rich.tsx'
 import MathText from './MathText.tsx'
 import { unitMath } from '../engine/latex.ts'
 import Figure from './Figure.tsx'
-import { fmtNumber, gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
+import { solutionOf } from '../engine/solution.ts'
+import { gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
 import { fadeStage } from '../engine/fade.ts'
 import { gaming, hintsOffered } from '../engine/habits.ts'
 import { breakerTarget } from '../engine/breaker.ts'
@@ -620,9 +621,7 @@ export default function ConceptCard(p: Props) {
       ok = g.ok
       feedback = g.feedback || undefined
       belief = g.belief
-      // older saved lessons still hold the explanation locally; sealed ones get it from the server only when it is due
-      afterwards = item.keyId ? g.afterwards : ok || wrongs + 1 >= 2 ? item.afterwards : ''
-      reference = item.keyId ? g.reference ?? '' : ok || wrongs + 1 >= 2 ? (item.type === 'mcq' ? item.options?.[item.correctIndex ?? -1] ?? '' : item.type === 'number' ? `${typeof item.answerNumber === 'number' ? fmtNumber(item.answerNumber) : ''}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer) : ''
+      ;({ afterwards, reference } = solutionOf(item, g, wrongs + 1)) // empty until it is due
     } catch (e: any) {
       setBusy(false)
       if (e?.code === 'KEY_GONE') { setErr('This question was retired, so the lesson is being rewritten with fresh questions…'); p.onRenew().then(rebuilt).catch((x) => setErr(x.message)); return } // the server forgot its answer key: rebuild instead of dead-ending

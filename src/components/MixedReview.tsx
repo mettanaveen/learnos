@@ -3,6 +3,8 @@ import MathText from './MathText.tsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ConceptPack, Course, Evidence } from '../types.ts'
 import { gradeItem } from '../api.ts'
+import { solutionOf } from '../engine/solution.ts'
+import AfterMiss from './AfterMiss.tsx'
 import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { dueQueue, mixedReview, stageMixDue, type MixedItem } from '../engine/review.ts'
 import { sessionId } from '../store.ts'
@@ -17,11 +19,12 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [gone, setGone] = useState(false) // the server no longer has this question's key: it is skipped, not counted
-  const [result, setResult] = useState<{ ok: boolean; afterwards: string; hint: string } | null>(null)
+  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>>; given: string } | null>(null)
   const [right, setRight] = useState(0)
   const [skipped, setSkipped] = useState(0)
   const uid = useId()
   const head = useRef<HTMLHeadingElement>(null)
+  const said = useRef<HTMLDivElement>(null)
   const shownAt = useRef(Date.now())
 
   useEffect(() => {
@@ -31,6 +34,7 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => { head.current?.focus(); shownAt.current = Date.now() }, [i, items])
+  useEffect(() => { if (result) said.current?.focus() }, [result]) // the button that was pressed is gone
 
   async function submit() {
     const m = items![i]
@@ -41,19 +45,13 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
     if (unit) { setErr(unit); return }
     if (item.type === 'text' && !answer.trim()) return
     setBusy(true); setErr('')
-    let ok = false
-    let afterwards = ''
-    let hint = ''
-    try {
-      const g = await gradeItem(item, { choice, answer })
-      ok = g.ok
-      hint = ok ? '' : g.belief ? `A common reason for this choice: ${g.belief}` : g.feedback
-      afterwards = item.keyId ? g.afterwards : ok ? item.afterwards : '' // same release rule as the lesson: sealed ones come from the server only when due
-    } catch (e: any) { if (e?.code === 'KEY_GONE') { setGone(true); setSkipped((n) => n + 1); setErr('This question was retired, so it does not count.') } else setErr(e.message); setBusy(false); return }
+    let g: Awaited<ReturnType<typeof gradeItem>>
+    try { g = await gradeItem(item, { choice, answer }) } catch (e: any) { if (e?.code === 'KEY_GONE') { setGone(true); setSkipped((n) => n + 1); setErr('This question was retired, so it does not count.') } else setErr(e.message); setBusy(false); return }
     setBusy(false)
-    onEvidence({ itemId: item.id, conceptId: m.conceptId, rung: m.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
+    const ok = g.ok, given = (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400)
+    onEvidence({ itemId: item.id, conceptId: m.conceptId, rung: m.rung, kind: item.kind, correct: ok, hintsUsed: 0, answer: given, session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     if (ok) setRight((r) => r + 1)
-    setResult({ ok, afterwards, hint })
+    setResult({ g, given })
   }
   function next() { setResult(null); setAnswer(''); setChoice(null); setErr(''); setGone(false); setI(i + 1) }
 
@@ -69,28 +67,32 @@ export default function MixedReview({ courses, evidence, demo, onEvidence, onHom
   )
   const m = items[i]
   const item = m.item
+  const missed = !!result && !result.g.ok
+  const hint = result && missed ? (result.g.belief ? `A common reason for this choice: ${result.g.belief}` : result.g.feedback) : ''
+  const after = result && !missed ? solutionOf(item, result.g, 0).afterwards : ''
+  const go = (main: boolean) => <button className={main ? 'primary' : ''} onClick={next}>{i + 1 >= items.length ? 'Finish' : 'Next'}</button>
   return (
     <div className="testout">
       <h2 ref={head} tabIndex={-1}>{m.title}</h2>
       <p className="muted small">Question {i + 1} of {items.length}. No hints here, and the first answer counts.</p>
       {item.figure && <Figure key={item.id} figure={item.figure} stems={[item.prompt]} />}
       <p id={`${uid}-q`}><MathText text={item.prompt} /></p>
-      {item.type === 'mcq' && (
+      {item.type === 'mcq' && !missed && (
         <fieldset aria-labelledby={`${uid}-q`} disabled={!!result}><legend className="sr">Choose one</legend>
           {item.options?.map((o, k) => (<label key={k} className="opt"><input type="radio" name={`${uid}-${i}`} checked={choice === k} onChange={() => setChoice(k)} /> <MathText text={o} /></label>))}
         </fieldset>
       )}
-      {item.type !== 'mcq' && <><label className="sr" htmlFor={`${uid}-a`}>Your answer</label><textarea id={`${uid}-a`} rows={item.type === 'text' ? 3 : 1} value={answer} disabled={!!result} onChange={(e) => setAnswer(e.target.value)} /></>}
+      {item.type !== 'mcq' && !missed && <><label className="sr" htmlFor={`${uid}-a`}>Your answer</label><textarea id={`${uid}-a`} rows={item.type === 'text' ? 3 : 1} value={answer} disabled={!!result} onChange={(e) => setAnswer(e.target.value)} /></>}
       {err && <p className="err" role="alert">{err}</p>}
       {result ? (
         <>
-          <div className={`result ${result.ok ? 'good' : 'bad'}`} role="status">
-            <b>{result.ok ? 'Yes, that works.' : 'Not quite yet.'}</b> {result.hint && <MathText text={result.hint} />}
-            {result.afterwards && <div className="after"><MathText text={result.afterwards} /></div>}
+          <div className={`result ${missed ? 'bad' : 'good'}`} ref={said} tabIndex={-1} role="status">
+            <b>{missed ? 'Not quite yet.' : 'Yes, that works.'}</b> {hint && <MathText text={hint} />}
+            {after && <div className="after"><MathText text={after} /></div>}
           </div>
-          <button className="primary" onClick={next}>{i + 1 >= items.length ? 'Finish' : 'Next'}</button>
+          {missed ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={go} /> : go(true)}
         </>
-      ) : gone ? <button className="primary" onClick={next}>{i + 1 >= items.length ? 'Finish' : 'Next'}</button> : <button className="primary" onClick={submit} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>}
+      ) : gone ? go(true) : <button className="primary" onClick={submit} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>}
     </div>
   )
 }

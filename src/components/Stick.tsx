@@ -4,7 +4,9 @@ import { sessionId } from '../store.ts'
 import { getPack } from '../db.ts'
 import { parseNumber, unitProblem } from '../engine/grade.ts'
 import { firstWrong, freshAmong, freshFor, promptsOf, type StickItem } from '../engine/stick.ts'
+import { solutionOf } from '../engine/solution.ts'
 import type { Course, Evidence, Item } from '../types.ts'
+import AfterMiss from './AfterMiss.tsx'
 import Figure from './Figure.tsx'
 import MathText from './MathText.tsx'
 
@@ -23,7 +25,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
   const [err, setErr] = useState('')
   const [writing, setWriting] = useState(false)
   const [tries, setTries] = useState(0)
-  const [result, setResult] = useState<{ ok: boolean; note: string; after: string } | null>(null)
+  const [result, setResult] = useState<{ g: Awaited<ReturnType<typeof gradeItem>> | null; given: string } | null>(null) // g is null after "I don’t remember"
   const uid = useId()
   const head = useRef<HTMLHeadingElement>(null)
   const said = useRef<HTMLDivElement>(null)
@@ -67,8 +69,9 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
     setBusy(true); setErr('')
     try {
       const g = await gradeItem(item, { choice, answer })
-      record(g.ok, item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer)
-      setResult({ ok: g.ok, note: g.ok ? '' : g.belief ? `A common reason for this answer: ${g.belief}` : g.feedback, after: g.ok ? g.afterwards || (item.keyId ? '' : item.afterwards) : '' })
+      const given = item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer
+      record(g.ok, given)
+      setResult({ g, given })
     } catch (e: any) {
       if (e?.code === 'KEY_GONE') { gone.current.add(item.id); onceMore(); setErr('That question was retired, so it does not count. Here is another.') } else setErr(e.message)
     } finally { setBusy(false) }
@@ -84,6 +87,13 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
     </div>
   )
   const before = firstWrong(met, t.conceptId)
+  const ok = !!result?.g?.ok, missed = !!result && !ok
+  const note = !missed ? '' : result.g?.belief ? `A common reason for this answer: ${result.g.belief}` : result.g?.feedback ?? ''
+  const after = ok && item ? solutionOf(item, result!.g!, 0).afterwards : ''
+  const buttons = (done: boolean) => <>
+    {missed && <button className={done ? 'primary' : ''} onClick={() => onOpen(t.courseId, t.conceptId)}>Go over it</button>}
+    <button className={ok ? 'primary' : ''} onClick={i + 1 < round.length ? next : onDone}>{i + 1 < round.length ? 'Next topic' : 'See your page'}</button>
+  </>
   return (
     <div className="wrap you stick">
       <p className="lbl">Did it stick?{round.length > 1 && ` ${i + 1} of ${round.length}`}</p>
@@ -94,7 +104,7 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
         <>
           {item.figure && <Figure figure={item.figure} stems={[item.prompt]} />}
           <p className="lead" id={`${uid}-q`}><MathText text={item.prompt} /></p>
-          {item.type === 'mcq'
+          {missed ? null : item.type === 'mcq'
             ? <fieldset className="opts" aria-labelledby={`${uid}-q`} disabled={!!result || busy}><legend className="sr">Choose one</legend>
                 {item.options?.map((o, k) => <label key={k} className={`opt ${choice === k ? 'sel' : ''}`}><input type="radio" name={`${uid}-${i}`} checked={choice === k} onChange={() => setChoice(k)} /><span><MathText text={o} /></span></label>)}
               </fieldset>
@@ -107,22 +117,19 @@ export default function Stick({ list, courses, evidence, onEvidence, onOpen, onD
       {item && !result && (
         <div className="row">
           <button className="primary" onClick={() => void submit()} disabled={busy || (item.type === 'mcq' ? choice === null : !answer.trim())}>{busy ? 'Checking…' : 'Check'}</button>
-          <button disabled={busy} onClick={() => { record(false, ''); setErr(''); setResult({ ok: false, note: '', after: '' }) }}>I don’t remember</button>
+          <button disabled={busy} onClick={() => { record(false, ''); setErr(''); setResult({ g: null, given: '' }) }}>I don’t remember</button>
         </div>
       )}
       {result && (
         <>
-          <div className={`result ${result.ok ? 'good' : 'bad'}`} ref={said} tabIndex={-1} role="status">
-            <b>{result.ok ? 'It stuck.' : 'It slipped.'}</b>{' '}
-            {result.ok ? (t.days ? `Right without help, ${days(t.days)} later.` : 'Right without help.') : 'That is normal, and now you know what to go over.'}
-            {result.note && <p><MathText text={result.note} /></p>}
-            {result.ok && before && <p>At first you answered: “<MathText text={before} />”</p>}
-            {result.after && <div className="after"><MathText text={result.after} /></div>}
+          <div className={`result ${ok ? 'good' : 'bad'}`} ref={said} tabIndex={-1} role="status">
+            <b>{ok ? 'It stuck.' : 'It slipped.'}</b>{' '}
+            {ok ? (t.days ? `Right without help, ${days(t.days)} later.` : 'Right without help.') : 'That is normal, and now you know what to go over.'}
+            {note && <p><MathText text={note} /></p>}
+            {ok && before && <p>At first you answered: “<MathText text={before} />”</p>}
+            {after && <div className="after"><MathText text={after} /></div>}
           </div>
-          <div className="row">
-            {!result.ok && <button className="primary" onClick={() => onOpen(t.courseId, t.conceptId)}>Go over it</button>}
-            <button className={result.ok ? 'primary' : ''} onClick={i + 1 < round.length ? next : onDone}>{i + 1 < round.length ? 'Next topic' : 'See your page'}</button>
-          </div>
+          {missed && item ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={buttons} /> : <div className="row">{buttons(true)}</div>}
         </>
       )}
     </div>

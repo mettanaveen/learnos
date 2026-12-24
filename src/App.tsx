@@ -59,6 +59,7 @@ import { stripMath } from './engine/latex.ts'
 import { buildTaught, knownBefore } from './engine/taught.ts'
 import { syncNow } from './clock.ts'
 import { beforeReload, onWaiting, retryNow } from './saving.ts'
+import { UnusedAnswer } from './components/CheckThese.tsx'
 import { followErase } from './erase.ts'
 import { deleteCourseDocs, eraseDeletedDocs } from './engine/docstore.ts'
 import { normTitle, repairCourse } from '../server/outline.ts'
@@ -83,6 +84,9 @@ export default function App() {
   return <AgeGate onYes={() => { localStorage.setItem('learnos.age13', '1'); setAdult(true) }} />
 }
 
+const STEP = ['Notice', 'Name', 'Explain']
+class LeftOut extends Error { constructor(steps: number[]) { super(`The AI left out ${steps.map((r) => `“${STEP[r]}”`).join(' and ')}.`) } }
+
 function Main() {
   const [status, setStatus] = useState<Status | null>(null)
   const [ready, setReady] = useState(false)
@@ -96,6 +100,7 @@ function Main() {
   const [cursorState, setCursorState] = useState<CardState | null>(null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [loadErr, setLoadErr] = useState<Record<string, string>>({})
+  const [unusedAnswer, setUnusedAnswer] = useState<Record<string, string>>({}) // a course or topic whose plan or lesson could not be written again with an answer: why, or '' while it is tried again
   const [stepsErr, setStepsErr] = useState<Record<string, string>>({}) // the next steps of a topic: '' while they are written, else why they could not be
   const [showLog, setShowLog] = useState(location.hash === '#/log')
   const [showLegal, setShowLegal] = useState(location.hash === '#/privacy')
@@ -178,6 +183,7 @@ function Main() {
   const serial = (id: string, fn: () => Promise<void>) => { const run = (mergeQ.current.get(id) ?? Promise.resolve()).catch(() => {}).then(fn); mergeQ.current.set(id, run); return run.finally(() => { if (mergeQ.current.get(id) === run) mergeQ.current.delete(id) }) }
   const attempted = useRef(new Set<string>()) // next-topic first steps already prepared this session
   const retries = useRef(new Map<string, number>()) // failed writes per concept:step, capped at 2 a session
+  const leftOut = useRef(new Set<string>()) // concept:step the writer left out although every topic has it (Name, Explain): asked for by itself next
   const [steppedBack, setSteppedBack] = useState<{ conceptId: string; from: string; title: string } | null>(null) // sent to a prerequisite by the 3-strike breaker
   const unmetPrereqs = gate // fundamentals cannot be skipped: no way past the lock
   const timer = useRef<number | null>(null)
@@ -288,7 +294,14 @@ function Main() {
         const known = knownBefore(held, Math.min(...rungs), await Promise.all(course.concepts.slice(0, idx).map((x) => getPack(x.id).catch(() => null))))
         const outcomes = (course.syllabus?.outcomes ?? []).filter((o) => c.outcomes?.includes(o.id)).map((o) => o.text)
         const answers = answersOf(course.clarifications)
-        const fresh = await getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), rungs, asked, itemCount, weak, await loadProfile(c.id), depthOf(course), reteach, taught, { later, earlierTerms: known.terms, ...(asked.length ? {} : { read: known.read }), outcomes, answers })
+        const profile = await loadProfile(c.id)
+        const write = (steps: number[]) => getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), steps, asked, itemCount, weak, profile, depthOf(course), reteach, taught, { later, earlierTerms: known.terms, ...(asked.length ? {} : { read: known.read }), outcomes, answers })
+        const fresh = await write(rungs)
+        if (rungs.includes(0) && !asked.length && !fresh.rungs.some((r) => r.rung === 0)) { // no lesson without its first step: once more by itself, before anything is stored
+          const first = (await write([0])).rungs.filter((r) => r.rung === 0)
+          if (!first.length) throw new Error('The AI left out the first step.')
+          fresh.rungs = [...first, ...fresh.rungs]
+        }
         if (fresh.asks?.length) { // the lesson is here anyway; its questions wait in "Check these" and survive a reload
           const cur = coursesRef.current.find((x) => x.id === course.id)
           const known = new Set([...(cur?.pendingAsks ?? []).map((a) => a.id + (a.conceptId ?? '')), ...(cur?.clarifications ?? []).map((x) => x.askId + (x.conceptId ?? ''))])
@@ -298,6 +311,7 @@ function Main() {
         delete fresh.asks
         const wanted = fresh.rungs.filter((r) => rungs.includes(r.rung))
         const added = wanted.reduce((n, r) => n + r.items.length, 0)
+        let missing: number[] = [] // steps every topic has that the writer left out: they stay open, and are asked for once more (see stepsToWrite)
         await serial(c.id, async () => { // read-merge-write per concept in turn, so two lessons finishing together never overwrite each other
           const old = reteach ? null : (await getPack(c.id)) ?? null // a rewrite stands alone: it replaces the stored lesson
           let merged: ConceptPack
@@ -311,11 +325,15 @@ function Main() {
             merged = { ...old, rungs: [...by.values()].sort((a, b) => a.rung - b.rung), buildsOn: [...new Set([...(old.buildsOn ?? []), ...(fresh.buildsOn ?? [])])].slice(0, 3), ...(old.assumptions || fresh.assumptions ? { assumptions: old.assumptions ?? fresh.assumptions } : {}), ...(fresh.grounded ? { ...mergeGrounding(old, fresh, wanted.map((r) => r.rung)), grounded: old.grounded ?? fresh.grounded } : {}) }
             if (merged.grounded) merged.grounded = groundedOf(merged)
           }
-          await (reteach ? replacePack(merged, rungs) : savePack(merged))
+          missing = asked.length ? [] : rungs.filter((r) => r < 3 && !merged.rungs.some((x) => x.rung === r))
+          const done = rungs.filter((r) => !missing.includes(r))
+          for (const r of rungs) { const k = `${c.id}:${r}`; if (!missing.includes(r)) { leftOut.current.delete(k); retries.current.delete(k) } else { retries.current.set(k, leftOut.current.has(k) ? 2 : 1); leftOut.current.add(k) } }
+          await (reteach ? replacePack(merged, done) : savePack(merged))
           if (!force && wanted.length) await countSteps(c.id)
-          if (!reteach) await markTried(c.id, rungs, merged.meta?.at) // asked once: a step the writer left out is not asked for again
+          if (!reteach) await markTried(c.id, done, merged.meta?.at) // asked once: a formula step the writer left out is not asked for again
           setPacks((prev) => ({ ...prev, [c.id]: merged })) // last: the next steps to write are chosen from here
         })
+        if (missing.length && !force) throw new LeftOut(missing)
         return added
       } catch (e: any) {
         if (rungs.includes(0) && !force) setLoadErr((prev) => ({ ...prev, [c.id]: e.message }))
@@ -377,14 +395,29 @@ function Main() {
     const dateAns = answers[EXAM_DATE_ASK_ID] && parseDate(answers[EXAM_DATE_ASK_ID]) // an unparseable answer stays as text only
     if (dateAns) { next = { ...next, examDate: dateAns }; await put(next) }
     if (asks.some((a) => a.step !== 'lesson' && a.id !== EXAM_DATE_ASK_ID)) {
-      const r = await replanCourse(next, evidence, next.query)
-      if ('error' in r) throw new Error(r.error)
-      if ('course' in r) { next = r.course; await put(next) }
+      const got = await replanWithAnswer(next)
+      if (!got) return
+      next = got
     }
-    for (const id of new Set(asks.filter((a) => a.step === 'lesson' && a.conceptId && (a.id !== NO_SOURCE_ASK_ID || gotSource)).map((a) => a.conceptId!))) {
-      const k = next.concepts.find((x) => x.id === id)
-      if (k) await renewConcept(next, k).catch(() => {})
-    }
+    for (const id of new Set(asks.filter((a) => a.step === 'lesson' && a.conceptId && (a.id !== NO_SOURCE_ASK_ID || gotSource)).map((a) => a.conceptId!))) await renewWithAnswer(next, id)
+  }
+  // The answer is stored by now. A new plan or a rewrite that fails is told above the course or the lesson, with a way to try again.
+  const clearUnused = (id: string) => setUnusedAnswer((m) => { const { [id]: _old, ...rest } = m; return id in m ? rest : m })
+  const tryAnswer = async <T,>(id: string, work: () => Promise<T>): Promise<T | undefined> => {
+    setUnusedAnswer((m) => (id in m ? { ...m, [id]: '' } : m))
+    try { const r = await work(); clearUnused(id); return r } catch (e: any) { setUnusedAnswer((m) => ({ ...m, [id]: e?.message || 'Something went wrong.' })) }
+  }
+  const replanWithAnswer = (c: Course) => tryAnswer(c.id, async () => {
+    const r = await replanCourse(c, evidence, c.query)
+    if ('error' in r) throw new Error(r.error)
+    if (!('course' in r)) return c
+    await saveCourse(r.course, c)
+    return r.course
+  })
+  async function renewWithAnswer(c: Course, id: string) {
+    const k = c.concepts.find((x) => x.id === id)
+    if (!k) return
+    await tryAnswer(id, () => renewConcept(c, k))
   }
   const changeAssumption = (c: Course, cl: Clarification, answer: string) =>
     answerAsks(c, [{ id: cl.askId, ask: cl.ask, why: '', freeText: true, step: cl.step, source: 'model', blocking: false, ...(cl.conceptId ? { conceptId: cl.conceptId } : {}) }], { [cl.askId]: answer }).catch(() => {})
@@ -402,7 +435,7 @@ function Main() {
       write: (rungs, reteach) => ensure(course, k, rungs, true, [], undefined, undefined, reteach),
       restore: async (o) => { setPacks((m) => ({ ...m, [id]: o })) },
       read: () => getPack(id),
-    }))().finally(() => { renewing.current.delete(id) })
+    }).then(() => clearUnused(id)))().finally(() => { renewing.current.delete(id) })
     renewing.current.set(id, run)
     return run
   }
@@ -473,14 +506,15 @@ function Main() {
   // The next steps to write, two at a time: up to the stage ceiling, not written yet and not left out by the writer.
   const stepsToWrite = (course: Course, pack: ConceptPack) => {
     const have = new Set(pack.rungs.map((r) => r.rung))
-    return Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(pack.id, r)).slice(0, 2)
+    const open = Array.from({ length: ceilingOf(course) }, (_, i) => i + 1).filter((r) => !have.has(r) && !wasTried(pack.id, r))
+    return open.slice(0, leftOut.current.has(`${pack.id}:${open[0]}`) ? 1 : 2)
   }
   const writeSteps = (course: Course, c: OutlineConcept, want: number[]) => {
     if (inflight.current.has(`${c.id}:${want.join(',')}`)) return
     const show = (text?: string) => setStepsErr(({ [c.id]: _old, ...rest }) => (text === undefined ? rest : { ...rest, [c.id]: text }))
     show('')
     ensure(course, c, want).then(() => { if (![...inflight.current].some((k) => k.startsWith(`${c.id}:`))) show() }, (e) => { // the pair after it may be under way
-      want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1))
+      if (!(e instanceof LeftOut)) want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1))
       show(e.message)
     })
   }
@@ -763,6 +797,9 @@ function Main() {
             onChangeAssumption={(cl, ans) => void changeAssumption(course, cl, ans)}
             onOpen={(cid) => openConcept(course.id, cid)} onCourse={() => go({ name: 'course', courseId: course.id })} onBook={() => go({ name: 'book', courseId: course.id })} />
           <div className="doc">
+          {[course.id, ...(view.name === 'card' ? [view.conceptId] : [])].filter((id) => id in unusedAnswer).map((id) => (
+            <UnusedAnswer key={id} what={id === course.id ? 'plan could not be changed' : 'lesson could not be rewritten'} why={unusedAnswer[id]} onAgain={() => void (id === course.id ? replanWithAnswer(course) : renewWithAnswer(course, id))} />
+          ))}
       {status.configured && view.name === 'course' && course && (
         <Suspense fallback={loading}><CourseView
           key={course.id}
@@ -787,7 +824,7 @@ function Main() {
           onDelete={() => removeForever(course.id)}
           onRepairOutline={(keep) => repairPlan(course, keep)}
           onRebuildConcept={(id) => renewConcept(course, course.concepts.find((k) => k.id === id)!)}
-          onCourseChanged={(next) => { commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x))) }}
+          onCourseChanged={(next) => { clearUnused(next.id); commitCourses((cs) => cs.map((x) => (x.id === next.id ? next : x))) }}
           placement={{ loadItems: (id) => loadRung0(course, id), onEvidence }}
         /></Suspense>
       )}

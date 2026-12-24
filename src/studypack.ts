@@ -1,3 +1,4 @@
+import { withNeeds } from './engine/needs.ts'
 import type { ConceptPack, Course, Intent, LinkKind, OutlineConcept, Practical, Stage } from './types.ts'
 import { LINK_KINDS } from './types.ts'
 
@@ -66,7 +67,7 @@ export function buildPack(course: Course, packs: Record<string, ConceptPack | un
   const pack: StudyPack = {
     app: PACK_APP, version: PACK_VERSION, createdAt: new Date().toISOString().slice(0, 10), title: course.title, intent,
     ...(course.basis ? { basis: links(course.basis) } : {}),
-    concepts: course.concepts.map((k) => ({ id: k.id, title: k.title, oneLine: k.oneLine, ...(k.term ? { term: k.term } : {}), prereqs: k.prereqs, ...(k.links ? { links: k.links } : {}) })),
+    concepts: withNeeds(course.concepts).map((k) => ({ id: k.id, title: k.title, oneLine: k.oneLine, ...(k.term ? { term: k.term } : {}), prereqs: k.prereqs, ...(k.links ? { links: k.links } : {}) })),
     lessons,
   }
   if (opt.includeNotes) {

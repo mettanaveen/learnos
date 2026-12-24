@@ -19,7 +19,7 @@ export function stampEdit(fields: string[], old: Rec, now: number): { updatedAt:
   return own.length ? { updatedAt: now, at: { ...timesOf(old), ...Object.fromEntries(own.map((f) => [f, now])) } } : undefined
 }
 
-// Puts topics of `from` that `into` lacks behind the topic they followed there, always with an earlier topic to start from.
+// Puts topics of `from` that `into` lacks behind the topic they followed there.
 function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean): Topic[] {
   const out = [...into]
   from.forEach((t, i) => {
@@ -27,8 +27,7 @@ function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean):
     const before = from.slice(0, i).reverse().find((x) => out.some((y) => y.id === x.id))
     let pos = before ? out.findIndex((x) => x.id === before.id) + 1 : out.length
     while (out[pos] && out[pos].id < t.id && !from.some((x) => x.id === out[pos].id)) pos++ // added at the same place in both: the same order on every device
-    const prereqs = list(t.prereqs).filter((p) => out.slice(0, pos).some((x) => x.id === p))
-    out.splice(pos, 0, { ...t, prereqs: prereqs.length || !pos ? prereqs : [out[pos - 1].id] })
+    out.splice(pos, 0, t) // with the topics it named, also those missing here: what stands in for them is worked out when reading (withNeeds), so the order of syncing does not matter
   })
   return out
 }

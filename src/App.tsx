@@ -15,6 +15,7 @@ import {
   countSteps, markSkipped, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
+import { withNeeds } from './engine/needs.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, started, onwardFrom, unmetPrereqs as gate } from './engine/depth.ts'
 import { backList, counting, isAside, sameAnswer } from './engine/aside.ts'
 import type { SetAside } from './components/Contest.tsx'
@@ -730,6 +731,7 @@ function Main() {
     return to.next ? { onNext: () => openConcept(c.id, to.next!), nextTitle: title(to.next) } : to.shut ? { shut: { title: title(to.shut), needs: to.needs!.map(title), onLook: () => openConcept(c.id, to.shut!) } } : {}
   }
   const lockedNow = view.name === 'card' && course ? unmetPrereqs(evidence, course, view.conceptId, cfgNow) : []
+  const needs = course ? withNeeds(course.concepts) : []
   const cardConcept = view.name === 'card' && course ? course.concepts.find((k) => k.id === view.conceptId) : undefined
 
   setCrashView(view.name) // for the crash screen's bug report
@@ -878,8 +880,8 @@ function Main() {
             ceiling={ceilingOf(course)}
             depth={depthOf(course)}
             oneLine={cardConcept.oneLine}
-            courseConcepts={course.concepts}
-            prereqs={cardConcept.prereqs.map((id) => ({ id, title: course.concepts.find((k) => k.id === id)?.title ?? '' })).filter((x) => x.title)}
+            courseConcepts={needs}
+            prereqs={(needs.find((k) => k.id === cardConcept.id) ?? cardConcept).prereqs.map((id) => ({ id, title: course.concepts.find((k) => k.id === id)?.title ?? '' })).filter((x) => x.title)}
             onGoTo={(cid, back) => openConcept(course.id, cid, back)}
             cameFrom={steppedBack?.conceptId === cardConcept.id ? { id: steppedBack.from, title: steppedBack.title } : undefined}
             onEvidence={onEvidence}

@@ -65,5 +65,6 @@ call "%DEST%\start-windows.bat"
 exit /b
 
 :download
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $z=Join-Path $env:TEMP 'learnos.zip'; $t=Join-Path $env:TEMP 'learnos-unzip'; Invoke-WebRequest -UseBasicParsing $env:LEARNOS_ZIP -OutFile $z; if (Test-Path $t) { Remove-Item $t -Recurse -Force }; Expand-Archive $z $t; $src=Get-ChildItem $t -Directory | Select-Object -First 1; Move-Item $src.FullName $env:OUT; Remove-Item $z, $t -Recurse -Force"
+rem Not Expand-Archive: started from a PowerShell 7 window it failed in Windows PowerShell 5.1.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $z=Join-Path $env:TEMP 'learnos.zip'; $t=Join-Path $env:TEMP 'learnos-unzip'; Invoke-WebRequest -UseBasicParsing $env:LEARNOS_ZIP -OutFile $z; if (Test-Path $t) { Remove-Item $t -Recurse -Force }; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($z, $t); $src=Get-ChildItem $t -Directory | Select-Object -First 1; Move-Item $src.FullName $env:OUT; Remove-Item $z, $t -Recurse -Force"
 exit /b %errorlevel%

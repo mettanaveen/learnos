@@ -4,6 +4,7 @@ import { deleteProject, getIdeas, listProjects, putProject, setIdeas } from '../
 import { getIdeas as fetchIdeas } from '../api.ts'
 import { editProject } from '../projects.ts'
 import Scratchpad from './Scratchpad.tsx'
+import { projectState } from '../engine/shown.ts'
 
 // Small new projects that fit what the learner already understands. They work on them here and write them up here.
 interface Props {
@@ -160,7 +161,7 @@ export default function Projects({ course, tops }: Props) {
               const open = openId === p.id
               return (
                 <li key={p.id} className="source">
-                  <p className="muted small">{p.kind === 'technical' ? 'Technical' : 'Conceptual'}, {p.status === 'done' ? 'finished' : `${done} of ${p.steps.length} steps done`}</p>
+                  <p className="muted small">{p.kind === 'technical' ? 'Technical' : 'Conceptual'}, {p.status === 'done' ? projectState(p).split(', ').slice(1).join(', ') : `${done} of ${p.steps.length} steps done`}</p>
                   <h3>{p.title}</h3>
                   <p className="small">{p.pitch}</p>
                   <button className="link" aria-expanded={open} onClick={() => setOpenId(open ? null : p.id)}>{open ? 'Close workspace' : 'Open workspace'}</button>

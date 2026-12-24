@@ -12,7 +12,7 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, setAside, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
-  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
+  countSteps, markSkipped, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, started, unmetPrereqs as gate } from './engine/depth.ts'
@@ -662,7 +662,8 @@ function Main() {
     const row = await setAside(e, on, note)
     setAnswers((p) => p.map((x) => (sameAnswer(x, e) ? row : x)))
   }
-  const onEvidence = (e: Evidence) => {
+  const onEvidence = (given: Evidence) => {
+    const e: Evidence = demo ? { ...given, demo: true } : given
     setAnswers((p) => [...p, e])
     addEvidence(e).catch(() => setDbOk(false))
   }
@@ -848,6 +849,7 @@ function Main() {
             onGrounding={(got) => void saveGrounding(course, cardConcept.id, got)}
             onChangeAssumption={(cl, ans) => void changeAssumption(course, cl, ans)}
             onRetry={() => openConcept(course.id, cardConcept.id)}
+            onSkip={() => void markSkipped(cardConcept.id)}
             stepsError={stepsErr[cardConcept.id]}
             onRetrySteps={() => writeSteps(course, cardConcept, stepsToWrite(course, packs[cardConcept.id]))}
             {...((nx) => (nx ? { onNext: () => openConcept(course.id, nx.id), nextTitle: nx.title } : {}))(course.concepts[course.concepts.findIndex((k) => k.id === cardConcept.id) + 1])}

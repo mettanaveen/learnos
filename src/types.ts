@@ -211,6 +211,7 @@ export interface Evidence {
   ms?: number // time taken to answer
   answer?: string // what the learner answered on this first try (option text, number or words; at most 400 characters). Absent on older records.
   aside?: Aside // the learner set this answer aside ("I think this is marked wrong"): it is kept, and counts neither way while `on` (see engine/aside.ts)
+  demo?: true // given in demo mode, without the one-day wait: it opens steps but never counts for "understood" outside demo mode
   source?: 'testout' | 'stick' // testout: a test-out or placement check, not the lesson, so it never counts as "started". stick: a "Did it stick?" question, at least a week later, no hints
 }
 

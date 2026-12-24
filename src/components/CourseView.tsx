@@ -5,6 +5,7 @@ import { fieldOf } from '../types.ts'
 import type { Ask, Clarification, Course, Depth, Evidence, Outline } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import { outcomeRows } from '../engine/outcomes.ts'
+import { shownOf } from '../engine/shown.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
 import { DEPTHS, LEVELS, STAGE_NAME, ceilingOf, depthOf, levelName } from '../engine/levels.ts'
 import { ConfirmDelete } from './Home.tsx'
@@ -147,9 +148,9 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
           const n = rows.filter((r) => r.covered).length
           return (
             <details className="fold" aria-label="Learning outcomes">
-              <summary>Learning outcomes ({n} of {rows.length} covered)</summary>
+              <summary>Learning outcomes ({n} of {rows.length} understood)</summary>
               <ul className="plain">
-                {rows.map((r) => <li key={r.id}>{r.text} <span className="muted small">{r.covered ? 'covered' : 'not yet'}{r.conceptIds.length ? ` · ${r.conceptIds.map((id) => titleOf(id)).filter(Boolean).join(', ')}` : ''}</span></li>)}
+                {rows.map((r) => <li key={r.id}>{r.text} <span className="muted small">{r.covered ? 'understood' : 'not yet'}{r.conceptIds.length ? ` · ${r.conceptIds.map((id) => titleOf(id)).filter(Boolean).join(', ')}` : ''}</span></li>)}
               </ul>
             </details>
           )
@@ -195,7 +196,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
             <section className="span9" aria-labelledby="map-h">
               <h2 id="map-h" className="sr">Your map</h2>
               <p className="muted small">Filled means you showed it on new questions. Half means you’ve started. Empty means not yet. A dashed ring means it’s ready to revisit.</p>
-              <Atlas course={course} tops={tops} due={due} onOpen={onOpen} />
+              <Atlas course={course} said={new Map(course.concepts.map((k) => [k.id, shownOf(evidence, course, k.id, cfg)]))} tops={tops} due={due} onOpen={onOpen} />
             </section>
             <aside className="span3">
       <section className="sidebox" aria-labelledby="goal-h">

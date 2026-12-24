@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie'
-import { forgetCleared, forgetTried, hasClearedFlag, isCounted, rememberCleared, rememberCounted, rememberRungs, rememberTestedOut, rememberTried, settleFinished, triedOf } from './engine/complete.ts'
+import { forgetCleared, forgetTried, hasClearedFlag, isCounted, rememberCleared, rememberCounted, rememberRungs, rememberSkipped, rememberTestedOut, rememberTried, settleFinished, triedOf } from './engine/complete.ts'
 import { conceptCleared } from './engine/depth.ts'
 import { counting, isAside, notAside, sameAnswer, WHY_MAX } from './engine/aside.ts'
 import { mergeTeach, parseTeach, type Teach } from './engine/teachlog.ts'
@@ -285,7 +285,7 @@ export function scrubLocal(keys: string[], recentJson: string | null, courseId: 
 }
 
 // Pure: this course's per-concept meta keys (teach:/tried:/steps:/cleared:/testout:/testout-tried:), judged by the concept id inside the key.
-const CONCEPT_META = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:']
+const CONCEPT_META = ['teach:', 'tried:', 'steps:', 'cleared:', 'testout:', 'testout-tried:', 'renewfail:', 'skipped:']
 export function courseMetaKeys(keys: string[], courseId: string, conceptIds: string[]): string[] {
   const own = new Set(conceptIds)
   return keys.filter((k) => {
@@ -302,7 +302,7 @@ export async function deleteCourse(id: string): Promise<void> {
     const ids = c?.concepts.map((k) => k.id) ?? []
     const metaKeys = courseMetaKeys((await db.meta.toCollection().primaryKeys()) as string[], id, ids)
     await db.meta.bulkDelete(metaKeys)
-    metaKeys.filter((k) => k.startsWith('cleared:') || k.startsWith('testout:')).forEach((k) => forgetCleared(k.slice(k.indexOf(':') + 1))) // erased data forgets what it cleared
+    metaKeys.filter((k) => /^(cleared|testout|skipped):/.test(k)).forEach((k) => forgetCleared(k.slice(k.indexOf(':') + 1))) // erased data forgets what it cleared
     const ev = ownedKeys(await db.evidence.toArray(), id, ids, (r) => r.id, (r) => r.conceptId, (r) => r.courseId)
     await db.evidence.bulkDelete(ev as number[])
     await db.packs.bulkDelete(ownedKeys(await db.packs.toArray(), id, ids, (r) => r.conceptId, (r) => r.conceptId, (r) => r.courseId) as string[])
@@ -382,6 +382,7 @@ const putMeta = (key: string, value: unknown, at = syncNow(), lesson?: number) =
   } else if (key.startsWith('teach:') && old) value = late ? mergeTeach(old.value, value) : mergeTeach(value, old.value)
   await db.meta.put({ key, value, updatedAt: late ? old!.updatedAt : at })
 }))
+export const markSkipped = (conceptId: string, at = Date.now()) => { rememberSkipped(conceptId, at); return putMeta(`skipped:${conceptId}`, at) }
 export const markCleared = (conceptId: string) => { rememberCleared(conceptId); return putMeta(`cleared:${conceptId}`, true) }
 // A test-out is marked tried BEFORE the first question shows, so leaving or reloading mid-check cannot be used to see questions for free.
 // (The old marker lived in localStorage; it is still honoured.)
@@ -411,6 +412,7 @@ export const loadEngineState = async (): Promise<void> => {
       if (r.key.startsWith('tried:')) rememberTried(r.key.slice(6), r.value as number[])
       else if (r.key.startsWith('steps:')) rememberCounted(r.key.slice(6))
       else if (r.key.startsWith('testout:')) rememberTestedOut(r.key.slice(8))
+      else if (r.key.startsWith('skipped:')) rememberSkipped(r.key.slice(8), Number(r.value) || 0)
       else if (r.key.startsWith('cleared:')) rememberCleared(r.key.slice(8))
     })
     settleFinished(courses, counting(evidence))

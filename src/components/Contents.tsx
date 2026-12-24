@@ -5,12 +5,13 @@ import { lineEnd } from '../engine/line.ts'
 import type { Clarification, Course, Evidence } from '../types.ts'
 import { Assumptions } from './CheckThese.tsx'
 import { fieldOf } from '../types.ts'
-import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered, rungPassed, topicReached } from '../engine/depth.ts'
+import { DEFAULT_CONFIG, DEMO_CONFIG, rungPassed, topicReached } from '../engine/depth.ts'
 import { stepsOf, progressOf } from '../engine/complete.ts'
 import { LEVELS } from '../engine/levels.ts'
 import { currentStage, stageCleared, stageLabel, stagesOf } from '../engine/stages.ts'
 import '../stages.css'
 import { hasBeyond } from '../courseConcepts.ts'
+import { countShown, dotOf, shownOf } from '../engine/shown.ts'
 
 // The course's table of contents, always at hand beside the page, like a textbook or a docs site.
 export default function Contents({ course, evidence, demo, current, book, locked, onOpen, onCourse, onBook, onChangeAssumption }: { onChangeAssumption?: (c: Clarification, answer: string) => void; course: Course; evidence: Evidence[]; demo: boolean; current?: string; book?: boolean; locked?: Set<string>; onOpen: (id: string) => void; onCourse: () => void; onBook: () => void }) {
@@ -63,11 +64,10 @@ export default function Contents({ course, evidence, demo, current, book, locked
     return () => ro.disconnect()
   }, [evidence, course, demo, shown, hidden, open, current, fold])
   const nav = (f: () => void) => () => { f(); if (!mq.matches) setOpen(false) } // on a phone the tree gets out of the way after a choice
-  const state = (id: string) => (evidence.some((e) => e.conceptId === id) ? (topMastered(evidence, id, [0, 1, 2, 3, 4, 5, 6, 7], cfg) >= 0 ? 'k' : 'p') : 'n')
+  const state = (id: string) => dotOf(shownOf(evidence, course, id, cfg))
   // how far up this topic's ladder the learner has climbed (1/3, 1.5 of 4 ...), as a share of the steps the course aims for
   const steps = (id: string) => stepsOf(course, id) // only the steps this topic really has
   const passed = (id: string) => progressOf(evidence, id, steps(id), cfg)
-  const label = { k: 'understood', p: 'started', n: 'not yet' } as const
   if (hidden) return <button type="button" className="tocopen" onClick={() => setHidden(false)} aria-label="Show contents" title="Show contents"><SidebarIcon open={false} /></button>
   return (
     <details className="contents" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -75,7 +75,7 @@ export default function Contents({ course, evidence, demo, current, book, locked
       <nav aria-label="Course contents" ref={navRef}>
         <div className="between"><span className="small fieldname">{fieldOf(course)}</span><button type="button" className="tocclose" onClick={() => setHidden(true)} aria-label="Hide contents" title="Hide contents"><SidebarIcon /></button></div>
         <button className={`ctitle ${current || book ? '' : 'on'}`} aria-current={current || book ? undefined : 'page'} onClick={nav(onCourse)}>{course.title}</button>
-        {(() => { const n = main.filter((k) => state(k.id) === 'k').length; return <p className="small muted ccount">{n} of {main.length} covered</p> })()}
+        <p className="small muted ccount">{countShown(evidence, course, main, cfg)}</p>
         <Assumptions items={(course.clarifications ?? []).filter((c) => c.assumed && c.step !== 'lesson')} onChange={onChangeAssumption} />
         <span id="toc-lock" className="sr">Locked until the previous topic is done</span>
         <ol className="track">
@@ -90,7 +90,7 @@ export default function Contents({ course, evidence, demo, current, book, locked
               </li>
             )}
             {(!multi || stageOpen(st.id, si)) && st.conceptIds.map((id) => byId.get(id)).filter((k): k is NonNullable<typeof k> => !!k).map((k) => {
-            const s = state(k.id)
+            const said = shownOf(evidence, course, k.id, cfg), s = state(k.id)
             const seen = k.id === current || topicReached(evidence, course, k.id, cfg) // a later topic shows only its title until the one before it is cleared
             return (
               <li key={k.id} data-id={k.id} className={`tseg ${s}${seen ? '' : ' ahead'}`}>
@@ -98,7 +98,7 @@ export default function Contents({ course, evidence, demo, current, book, locked
                 <button type="button" className="chev" disabled={!seen} aria-expanded={seen && shown.has(k.id)} aria-label={`${shown.has(k.id) ? 'Hide' : 'Show'} what ${k.title} covers`} aria-describedby={seen ? undefined : 'toc-lock'} onClick={() => flip(k.id)}>{seen && shown.has(k.id) ? '–' : '+'}</button>
                 <button className={`${k.id === current ? 'on' : ''} ${locked?.has(k.id) ? 'locked' : ''}`} aria-current={k.id === current ? 'page' : undefined} onClick={nav(() => onOpen(k.id))}>
                   <i className={`dot ${s}`} aria-hidden="true" />{locked?.has(k.id) && <span className="lockg"><Lock /></span>}
-                  <span>{k.title}{k.linked && <span className="small muted" title={`Covered in ${k.linked}`}> linked</span>}<span className="sr"> ({locked?.has(k.id) ? 'locked, needs earlier ideas; opens an overview' : label[s]}; {`Step ${passed(k.id).filter(Boolean).length} of ${steps(k.id).length} passed`})</span></span>
+                  <span>{k.title}{k.linked && <span className="small muted" title={`Covered in ${k.linked}`}> linked</span>}{/skipped|tested/.test(said.mark) && <span className="small muted" aria-hidden="true"> {said.text}</span>}<span className="sr"> ({locked?.has(k.id) ? 'locked, needs earlier ideas; opens an overview' : said.text}; {`Step ${passed(k.id).filter(Boolean).length} of ${steps(k.id).length} passed`})</span></span>
                 </button>
                 </div>
                 {seen && shown.has(k.id) && (
@@ -127,7 +127,7 @@ export default function Contents({ course, evidence, demo, current, book, locked
             <h3 className="small">Beyond your course</h3>
             <ul className="plain" aria-label="Beyond your course">
               {beyond.map((k) => (
-                <li key={k.id}><button className={k.id === current ? 'on' : ''} aria-current={k.id === current ? 'page' : undefined} onClick={nav(() => onOpen(k.id))}>{k.title}<span className="sr"> (optional, {label[state(k.id)]})</span></button><p className="small muted">{k.oneLine}</p></li>
+                <li key={k.id}><button className={k.id === current ? 'on' : ''} aria-current={k.id === current ? 'page' : undefined} onClick={nav(() => onOpen(k.id))}>{k.title}<span className="sr"> (optional, {shownOf(evidence, course, k.id, cfg).text})</span></button><p className="small muted">{k.oneLine}</p></li>
               ))}
             </ul>
           </>
@@ -137,7 +137,7 @@ export default function Contents({ course, evidence, demo, current, book, locked
             <h3 className="small">From your earlier version</h3>
             <ul className="plain" aria-label="From your earlier version">
               {earlier.map((k) => (
-                <li key={k.id}><button className={k.id === current ? 'on' : ''} aria-current={k.id === current ? 'page' : undefined} onClick={nav(() => onOpen(k.id))}>{k.title}<span className="sr"> ({label[state(k.id)]})</span></button></li>
+                <li key={k.id}><button className={k.id === current ? 'on' : ''} aria-current={k.id === current ? 'page' : undefined} onClick={nav(() => onOpen(k.id))}>{k.title}<span className="sr"> ({shownOf(evidence, course, k.id, cfg).text})</span></button></li>
               ))}
             </ul>
           </>

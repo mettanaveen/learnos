@@ -101,14 +101,14 @@ const state = obj({
 })
 
 // An answer without its question, its time or whether it was right proves nothing, and neither does one with an unknown number of hints.
-const answer = obj({ conceptId: id, itemId: id, at: time, correct: b, rung: count, hintsUsed: count, kind: or(s, 'core'), session: text, format: opt(s), ms: opt(n), answer: opt(s), source: opt(s), aside: opt(obj({ on: b, n: count, at: time, q: opt(s), why: opt(s) })) })
+const answer = obj({ conceptId: id, itemId: id, at: time, correct: b, rung: count, hintsUsed: count, kind: or(s, 'core'), session: text, format: opt(s), ms: opt(n), answer: opt(s), source: opt(s), demo: opt(b), aside: opt(obj({ on: b, n: count, at: time, q: opt(s), why: opt(s) })) })
 const project = obj({
   id, courseId: id, title: or(s, 'Untitled project'), kind: or(s, 'conceptual'), pitch: text, uses: texts, needsToLearn: texts, steps: lists(obj({ text: s, done: or(b, false) })), deliverable: text, notes: text, plan: opt(s), how: opt(s), why: opt(s), ink: or(strokes, none),
   status: or(one('active', 'done'), 'active'), createdAt: or(time, 0), updatedAt: or(time, 0), at: opt(map(time)), v: opt(map(map(n))), parts: opt(map(list(obj({ t: s, v: or(map(n), () => ({})) })))),
 })
 const META: [string, Check][] = [
   ['tried:', list(count)], ['ideas:', list(obj({ id, title: s, kind: text, pitch: text, uses: texts, needsToLearn: texts, steps: texts, deliverable: text }))], ['exam:', isObjCheck], ['teach:', isObjCheck],
-  ['cleared:', one(true)], ['testout:', one(true)], ['testout-tried:', one(true)], ['steps:', one(true)], ['renewfail:', n], ['aim', s],
+  ['cleared:', one(true)], ['testout:', one(true)], ['testout-tried:', one(true)], ['steps:', one(true)], ['renewfail:', n], ['skipped:', time], ['aim', s],
   ['cursor', obj({ courseId: id, conceptId: id })], ['resume', obj({ at: time, courseId: opt(s), conceptId: opt(s), field: opt(s), view: opt(s), tab: opt(s) })],
 ]
 function isObjCheck(v: unknown) { return isObj(v) ? v : BAD }

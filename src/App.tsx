@@ -515,7 +515,8 @@ function Main() {
     show('')
     ensure(course, c, want).then(() => { if (![...inflight.current].some((k) => k.startsWith(`${c.id}:`))) show() }, (e) => { // the pair after it may be under way
       if (!(e instanceof LeftOut)) want.forEach((r) => retries.current.set(`${c.id}:${r}`, (retries.current.get(`${c.id}:${r}`) ?? 0) + 1))
-      show(e.message)
+      const empty = (e.code === 'BAD_JSON' || e.code === 'BAD_SHAPE') && want.length === 1 && leftOut.current.has(`${c.id}:${want[0]}`) // asked for by itself, the reply had nothing in it
+      show(empty ? new LeftOut(want).message : e.message)
     })
   }
   // Background: deeper levels up to the stage ceiling, then the next concept's first level.

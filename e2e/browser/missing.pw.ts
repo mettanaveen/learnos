@@ -28,7 +28,7 @@ test('a core step the AI left out is asked for once more by itself, then shown, 
   await openFirstLesson(page)
   await expect.poll(() => asked).toEqual(['0', '1,2', '2'])
   await passStep(page); await nextStep(page); await passStep(page)
-  await expect(GONE(page)).toBeVisible()
+  await expect(GONE(page)).toContainText('The AI left out “Explain”.')
   await expect(page.getByRole('button', { name: /^Next topic/ })).toHaveCount(0)
   await steps(page, '2 of 7 steps passed')
   await GONE(page).scrollIntoViewIfNeeded(); await shot(page, 'core-step-missing')

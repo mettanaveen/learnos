@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { CardState, ConceptPack, Course, Evidence } from '../types.ts'
@@ -23,7 +23,7 @@ afterEach(cleanup)
 let all: Evidence[] = []
 function World({ start, show, fail }: { start: Evidence[]; show: (p: any) => React.ReactNode; fail?: string }) {
   const [list, setList] = useState(start)
-  all = list
+  useEffect(() => { all = list }, [list])
   return <>{show({ evidence: counting(list), aside: list.filter(isAside), onEvidence: (e: Evidence) => setList((l) => [...l, e]),
     onAside: async (e: Evidence, on: boolean, note: object) => { if (fail) throw new Error(fail); setList((l) => l.map((x) => (sameAnswer(x, e) ? { ...x, aside: { ...x.aside, ...note, on, n: (x.aside?.n ?? 0) + 1, at: Date.now() } } : x))) } })}</>
 }

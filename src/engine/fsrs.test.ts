@@ -14,6 +14,11 @@ describe('fsrs', () => {
     expect(m.s).toBeGreaterThan(2)
     expect(retrievability(m, m.s * DAY)).toBeCloseTo(0.9, 1)
   })
+  it('uses the curve of FSRS-4.5: 90% on the planned day, 59% after eight times the gap', () => {
+    const m = first(3, 0)
+    expect(retrievability(m, m.s * DAY)).toBeCloseTo(0.9, 6)
+    expect(retrievability(m, 8 * m.s * DAY)).toBeCloseTo(0.59, 2)
+  })
   it('intervals grow after successes and shrink after a lapse', () => {
     let m = first(3, 0)
     const s1 = m.s

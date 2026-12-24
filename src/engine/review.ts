@@ -7,8 +7,9 @@ import { dueAt, next, replay, retrievability, type Grade, type Mem, type Review 
 export const GAPS_DAYS = [1, 3, 7, 16, 35]
 const DAY = 24 * 3600 * 1000
 
-// One review per day of practice: how that day went decides the grade (again, hard, good, easy).
-// The first day is the learning day: it starts the memory and can never grade above "good". A later day is graded only from items on steps
+// One review per day of practice: how that day went decides the grade. Right without help is "good". Right with help or partly right is "hard".
+// Never "easy": that is for a learner who says so, and it makes the gaps grow almost three times faster (280 days after three right answers).
+// The first day is the learning day: it starts the memory. A later day is graded only from items on steps
 // the learner had already passed before that day (errors on a brand-new step are learning, not forgetting); with none, that day is not a review.
 export function reviewsOf(ev: Evidence[]): Review[] {
   const startOf = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
@@ -27,8 +28,7 @@ export function reviewsOf(ev: Evidence[]): Review[] {
     if (d.length === 0) return
     const right = d.filter((e) => e.correct).length / d.length
     const help = d.reduce((n, e) => n + e.hintsUsed, 0) / d.length
-    let grade: Grade = right < 0.5 ? 1 : right < 1 || help >= 2 ? 2 : help > 0.5 ? 3 : 4
-    if (learning && grade > 3) grade = 3
+    const grade: Grade = right < 0.5 ? 1 : right < 1 || help >= 1 ? 2 : 3
     out.push({ at: Math.max(...d.map((e) => e.at)), grade })
   })
   return out

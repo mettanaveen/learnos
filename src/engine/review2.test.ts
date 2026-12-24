@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ConceptPack, Course, Evidence, Item } from '../types.ts'
 import { dueConcepts, mixedReview, reviewsOf } from './review.ts'
+import { dueAt, replay } from './fsrs.ts'
 import { courseMetaKeys } from '../db.ts'
 
 const DAY = 24 * 3600 * 1000
@@ -12,10 +13,20 @@ const passedDay0 = (cid = 'k.a', at = T0): Evidence[] => [ev({ conceptId: cid, a
 
 describe('review grading', () => {
   it('a perfect learning day grades good, never easy', () => expect(reviewsOf(passedDay0())[0].grade).toBe(3))
-  it('a later perfect day on a passed step can grade easy', () => {
+  it('a later perfect day grades good, and gaps grow to weeks, not to most of a year', () => {
     const r = reviewsOf([...passedDay0(), ev({ at: T0 + 3 * DAY }), ev({ at: T0 + 3 * DAY + 1 })])
-    expect(r.map((x) => x.grade)).toEqual([3, 4])
+    expect(r.map((x) => x.grade)).toEqual([3, 3])
+    // Each review on the day it is due.
+    const e = passedDay0()
+    const gaps: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const m = replay(reviewsOf(e))!
+      gaps.push(Math.round((dueAt(m) - m.at) / DAY))
+      e.push(ev({ at: dueAt(m) }))
+    }
+    expect(gaps).toEqual([4, 14, 47, 140])
   })
+  it('a right answer with a hint grades hard', () => expect(reviewsOf([...passedDay0(), ev({ at: T0 + 3 * DAY, hintsUsed: 1 })])[1].grade).toBe(2))
   it('misses on a brand-new step are not a lapse on the concept', () => {
     const r = reviewsOf([...passedDay0(), ev({ rung: 1, correct: false, at: T0 + 3 * DAY }), ev({ rung: 1, correct: false, at: T0 + 3 * DAY + 1 })])
     expect(r).toHaveLength(1) // that day is not a review at all

@@ -3,6 +3,7 @@ import type { Course, Idea, Project } from '../types.ts'
 import { deleteProject, getIdeas, listProjects, putProject, setIdeas } from '../db.ts'
 import { getIdeas as fetchIdeas } from '../api.ts'
 import { editProject } from '../projects.ts'
+import { beforeReload } from '../saving.ts'
 import Scratchpad from './Scratchpad.tsx'
 
 // Small new projects that fit what the learner already understands. They work on them here and write them up here.
@@ -13,25 +14,27 @@ interface Props {
 
 const KIND = { conceptual: 'Conceptual: worked out on paper', technical: 'Technical: built, coded or measured' } as const
 
-function Section({ id, label, ph, value, onSave }: { id: string; label: string; ph: string; value: string; onSave: (v: string) => void }) {
+function Section({ id, label, ph, value, onSave }: { id: string; label: string; ph: string; value: string; onSave: (v: string) => Promise<unknown> | undefined }) {
   const [v, setV] = useState(value)
-  const t = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(t.current), [])
+  const t = useRef<number | undefined>(undefined), waits = useRef<string | undefined>(undefined), saver = useRef(onSave)
+  useEffect(() => { saver.current = onSave })
+  const store = () => { window.clearTimeout(t.current); const x = waits.current; waits.current = undefined; return x === undefined ? undefined : saver.current(x) }
+  useEffect(() => { const off = beforeReload(store); return () => { off(); window.clearTimeout(t.current) } }, [])
   return (
     <>
       <label className="lbl" htmlFor={id}>{label}</label>
-      <textarea id={id} rows={3} placeholder={ph} value={v} onChange={(e) => { setV(e.target.value); window.clearTimeout(t.current); const x = e.target.value; t.current = window.setTimeout(() => onSave(x), 400) }} onBlur={() => onSave(v)} />
+      <textarea id={id} rows={3} placeholder={ph} value={v} onChange={(e) => { setV(e.target.value); waits.current = e.target.value; window.clearTimeout(t.current); t.current = window.setTimeout(store, 400) }} onBlur={store} />
     </>
   )
 }
 
-export function Workspace({ p, onChange, onDelete }: { p: Project; onChange: (p: Project) => void; onDelete: () => void }) {
+export function Workspace({ p, onChange, onDelete }: { p: Project; onChange: (p: Project) => Promise<unknown> | undefined; onDelete: () => void }) {
   const [padOpen, setPadOpen] = useState(false)
   const [sure, setSure] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const latest = useRef(p)
   latest.current = p
-  const save = (patch: Partial<Project>) => { const next = editProject(latest.current, patch); if (next !== latest.current) onChange(next) }
+  const save = (patch: Partial<Project>) => { const next = editProject(latest.current, patch); return next === latest.current ? undefined : onChange(next) }
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   return (
@@ -112,7 +115,7 @@ export default function Projects({ course, tops }: Props) {
   }
   const update = (p: Project) => {
     setProjects((ps) => ps.map((x) => (x.id === p.id ? p : x)))
-    putProject(p).catch(() => setErr('Could not save on this device. Free some space and try again.'))
+    return putProject(p).catch(() => setErr('Could not save on this device. Free some space and try again.'))
   }
   const remove = async (id: string) => {
     await deleteProject(id)

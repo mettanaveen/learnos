@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import type { ConceptPack, OutlineConcept } from '../types.ts'
 import { provenanceOf, whyInCourse } from '../engine/about.ts'
 import { db } from '../db.ts'
@@ -17,7 +17,7 @@ export function groundCounts(pack: ConceptPack): { parts: number; cited: number 
   return { parts: parts.length, cited: parts.filter((p) => ok.has(p)).length }
 }
 
-export default function AboutLesson({ pack, conceptId, title, oneLine, concepts, goal, needsFirst, buildsOn, onStart }: { pack: ConceptPack; conceptId: string; title: string; oneLine?: string; concepts: OutlineConcept[]; goal?: string; needsFirst: string[]; buildsOn: string[]; onStart: () => void }) {
+export default function AboutLesson({ pack, conceptId, title, oneLine, concepts, goal, needsFirst, buildsOn, onStart, head }: { head?: Ref<HTMLHeadingElement>; pack: ConceptPack; conceptId: string; title: string; oneLine?: string; concepts: OutlineConcept[]; goal?: string; needsFirst: string[]; buildsOn: string[]; onStart: () => void }) {
   const from = provenanceOf(pack)
   const teaches = (oneLine ?? '').trim() || (pack.context ? `Seen through: ${pack.context}` : pack.title)
   const links = pack.links ?? []
@@ -43,7 +43,7 @@ export default function AboutLesson({ pack, conceptId, title, oneLine, concepts,
   }, [pack])
   return (
     <section className="overview" aria-labelledby="overview-h">
-      <h1 className="h2" id="overview-h">Overview: {title}</h1>
+      <h1 className="h2" id="overview-h" ref={head} tabIndex={-1}>Overview: {title}</h1>
       <dl>
         <div><dt>Teaches</dt><dd>{teaches}</dd></div>
         <div><dt>In this course</dt><dd>{whyInCourse(conceptId, concepts, goal)}</dd></div>

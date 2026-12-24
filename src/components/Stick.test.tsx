@@ -20,6 +20,7 @@ it('uses a saved unanswered question, offers no hint, and shows the old answer b
   m.items = [item('new', 'Fresh?')]; m.grade.mockResolvedValue({ ok: true, feedback: '', afterwards: 'Because.' })
   const { onEvidence } = go()
   await screen.findByText('Fresh?')
+  expect(screen.getByRole('group', { name: 'Fresh?' })).toBeTruthy() // the choices are named by their question
   expect(m.made).not.toHaveBeenCalled()
   expect(screen.queryByText(/hint$/i)).toBeNull(); expect(screen.queryByText('secret hint')).toBeNull()
   expect(screen.queryByText(/my old idea/)).toBeNull() // not before they answer

@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
+import { splitMath } from '../engine/latex.ts'
 
-// Spoken text: no maths, source markers, markdown symbols or links.
+// Spoken text: no source markers, markdown symbols or links. A formula cannot be read out well, so the voice says that there is one on the screen; a lone letter or number is simply read.
+const GAP = '\u0000'
 function speakable(t: string): string {
-  return t
-    .replace(/\$\$[\s\S]*?\$\$|\$[^$\n]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, ' ')
+  return splitMath(t)
+    .map((g) => (!g.math ? g.s : /^\s*([A-Za-z]|\d+(\.\d+)?)\s*$/.test(g.s) ? g.s : GAP))
+    .join('')
     .replace(/\[S\d+\]/g, '')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/[*_`#>~|]/g, '')
+    .replace(new RegExp(`${GAP}(\\s*${GAP})*`, 'g'), GAP) // said once for a run of formulas
+    .replace(new RegExp(`${GAP}(?=\\s*([.,;:!?)]|$))`, 'g'), ' formula on the screen')
+    .replaceAll(GAP, ' formula on the screen, ')
     .replace(/\s+/g, ' ')
     .trim()
 }

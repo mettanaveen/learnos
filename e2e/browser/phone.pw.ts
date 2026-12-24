@@ -1,6 +1,6 @@
 // The whole first journey on a 390 px phone. Fake AI, no real key.
 import path from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { setup } from './fake.ts'
 import { answer, newCourse, openFirstLesson, shot } from './flow.ts'
 
@@ -99,6 +99,19 @@ test('after "Next" the new question is at the top of the screen, and after the l
   }
   await page.getByRole('button', { name: /more questions/i }).first().tap() // new questions from the summary start at the top too
   await expect(page.getByText(/Question 1 of/)).toBeInViewport({ ratio: 1 })
+})
+
+test('each step of a lesson starts where the eye is: its heading is on the screen, focused for screen readers, with no focus ring after a tap', async ({ page }) => {
+  await newCourse(page)
+  await page.getByRole('button', { name: 'Start', exact: true }).last().tap()
+  const at = async (what: Locator) => { await expect(what).toBeFocused(); await expect(what).toBeInViewport({ ratio: 1 }); expect(await what.evaluate((e) => e.matches(':focus-visible'))).toBe(false) }
+  const title = page.locator('.work h1')
+  await page.getByRole('button', { name: 'Start the lesson' }).tap(); await at(title)
+  await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows')
+  await page.getByRole('button', { name: 'Show me the idea' }).tap(); await at(title)
+  await expect(page.getByText('From your guess')).toBeInViewport()
+  await page.getByRole('button', { name: 'Got it, try questions' }).tap(); await at(page.getByText(/^Question 1 of/)) // from the very bottom of a long page
+  expect(await page.evaluate(() => scrollY)).toBe(0)
 })
 
 test('Settings: every checkbox has a line of its own', async ({ page }) => {

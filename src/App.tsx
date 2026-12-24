@@ -49,7 +49,7 @@ import NotFound from './components/NotFound.tsx'
 import { pageNotFound, resolveView } from './route.ts'
 import { useNav } from './nav.ts'
 const You = lazy(() => import('./components/You.tsx'))
-import { changedOutside, notePatch, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
+import { changedOutside, notePatch, checkSaved, restoreFromDisk, startAutosave, syncOnStart } from './localdata.ts'
 import { EXAM_DATE_ASK_ID } from './engine/intakeasks.ts'
 import { parseDate } from './engine/intake.ts'
 import { mergeGrounding, wantsBookAsk, bookAsk, BOOK_ASK_ID, groundedOf } from './engine/grounding.ts'
@@ -209,6 +209,7 @@ function Main() {
     let gone = false
     ;(async () => {
       try {
+        await checkSaved()
         if (await restoreFromDisk()) return // a saved copy on this computer is being restored; the page reloads
         if (await syncOnStart()) return // the other device saved newer progress: it was taken or merged, and the page reloads at that position
         await migrateOnce()

@@ -1,5 +1,5 @@
 import Dexie from 'dexie'
-import { db, exportAll, importAll, moveOldLocal, TABLES, validateBackup } from './db.ts'
+import { db, exportAll, importAll, moveOldLocal, repairHere, TABLES } from './db.ts'
 import { learnOffset, loadOffset, offsetValue } from './clock.ts'
 import { HOSTED } from './keys.ts'
 import { adoptHead, canProtect, isEnvelope, isUnlocked, NeedSecret, openValue, protectionOn, sealObject } from './protect.ts'
@@ -87,25 +87,32 @@ async function diskNewer(): Promise<DiskMeta | null> {
 // Bring the copy on this computer and this browser together. Nothing changed here: take the disk copy. Both changed: merge row by row.
 // The browser must reload afterwards (the caller does that), and a message says what happened.
 async function reconcile(): Promise<'none' | 'blocked' | 'taken' | 'merged'> {
-  const m = await diskNewer()
+  const m = damaged ? await fetchMeta().then((x) => (x?.exists ? x : null)) : await diskNewer() // damaged rows here: the copy on the computer may still have them whole
   if (!m) return 'none'
   const j = await timedFetch(URL_).then((r) => (r.ok ? r.json() : null)).catch(() => null)
   if (!j?.exists) return 'none'
   const snap = await plainSnap(j.snapshot)
   if (!snap) { setNewer(j.savedAt ?? m.savedAt ?? ''); return 'blocked' } // protected and cannot be opened here: the visible Load / Keep question
   let dirty = false
-  await bringIn(snap, () => (dirty = isDirty()))
+  const hurt = await bringIn(snap, (bad) => (dirty = isDirty() || bad)) || damaged // with damaged rows it is combined, so the whole ones here stay and go back
+  damaged = ''
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt ?? m.savedAt ?? '')
   setNewer('')
   imported = true
-  say(dirty ? 'Combined this device\'s progress with the copy saved on this computer.' : 'Synced with the copy saved on this computer.')
+  say((dirty ? 'Combined this device\'s progress with the copy saved on this computer.' : 'Synced with the copy saved on this computer.') + (hurt ? ` ${hurt}` : ''))
   return dirty ? 'merged' : 'taken'
 }
 // Puts a saved copy into this browser. The import's own change event is not a change by the learner; every other one marks this device as unsaved, up to the reload.
 let importing = false
-async function bringIn(snap: unknown, mergeIf: () => boolean) {
-  try { await importAll(validateBackup(snap), { keepStamps: true, mergeIf: () => { const m = mergeIf(); importing = true; return m } }) } finally { importing = false }
+async function bringIn(snap: unknown, mergeIf: (damaged: boolean) => boolean, keep = false) {
+  try { return await importAll(snap, { keepStamps: true, keep, mergeIf: (d) => { const m = mergeIf(d); importing = true; return m } }) } finally { importing = false }
+}
+// Once at the start, before anything else is read: damaged rows in this browser are mended or set aside (db.ts), so they cannot stop the app. Never throws.
+let damaged = ''
+export async function checkSaved(): Promise<void> {
+  try { damaged = await repairHere() } catch { return }
+  if (damaged) { markDirty(); say(damaged) }
 }
 
 // Load the disk copy into this browser (replacing what is here), or keep this device's copy (the next save replaces the disk one).
@@ -115,11 +122,11 @@ export async function takeDiskCopy(): Promise<void> {
   const snap = await plainSnap(j.snapshot)
   if (!snap) return
   let mark: string | null = null
-  await bringIn(snap, () => { mark = dirtyMark(); return false })
+  const hurt = await bringIn(snap, () => { mark = dirtyMark(); return false }, true)
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt)
   clearDirty(mark)
-  say('Loaded the copy saved on this computer.')
+  say('Loaded the copy saved on this computer.' + (hurt ? ` ${hurt}` : ''))
   reload()
 }
 export function keepThisDevice(): void { markSeen(newer || new Date().toISOString()); setNewer(''); markDirty(); say('Kept this device\'s progress; it will replace the copy on this computer.') }
@@ -139,7 +146,8 @@ export async function restoreFromDisk(): Promise<boolean> {
     sessionStorage.setItem('learnos.restored', '1') // never loop, even if the snapshot holds no rows
     const snap = await plainSnap(j.snapshot)
     if (!snap) return false
-    await importAll(snap, { keepStamps: true })
+    const hurt = await importAll(snap, { keepStamps: true })
+    if (hurt) say(hurt)
     if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
     markSeen(j.savedAt ?? '')
     reload()

@@ -65,10 +65,15 @@ const course = obj({
 })
 
 const item = obj({
-  id, prompt: s, type: one('mcq', 'number', 'text'), kind: or(s, 'core'), keyId: opt(s), options: opt(list(s, true)), correctIndex: opt(n), answerNumber: opt(n), answerUnit: opt(s), referenceAnswer: text, hints: texts,
+  id, prompt: s, type: opt(one('mcq', 'number', 'text')), kind: or(s, 'core'), keyId: opt(s), options: opt(list(s, true)), correctIndex: opt(n), answerNumber: opt(n), answerUnit: opt(s), referenceAnswer: text, hints: texts,
   genericHints: opt(list(b, true)), afterwards: text,
 })
-const question: Check = (v) => { const x = item(v); return x !== BAD && (x as Rec).type === 'mcq' && !((x as Rec).options as unknown[] | undefined)?.length ? BAD : x }
+const question: Check = (v) => {
+  const x = item(v) as Rec
+  if ((x as unknown) === BAD) return BAD
+  const some = !!(x.options as unknown[] | undefined)?.length
+  return !x.type ? { ...x, type: some ? 'mcq' : 'text' } : x.type === 'mcq' && !some ? BAD : x
+}
 const range = obj({ min: n, max: n, step: n })
 const practical = obj({
   formula: s, latex: opt(s), assumptions: opt(list(s)), limits: opt(list(s)), consider: opt(list(s)), symbols: lists(obj({ sym: s, meaning: text, unit: text })), why: text, derivation: texts, factors: lists(obj({ name: s, effect: text })),

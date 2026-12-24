@@ -6,7 +6,7 @@ import Dexie from 'dexie'
 import { dataDir, loadSnapshot, patchSnapshot, saveSnapshot, snapshotMeta } from './datafile.ts'
 
 type Rec = Record<string, any>
-const KEYS: Record<string, (r: Rec) => any> = { courses: (r) => r.id, packs: (r) => r.conceptId, progress: (r) => r.conceptId, meta: (r) => r.key, projects: (r) => r.id, tombstones: (r) => `${r.kind}|${r.id}`, evidence: (r) => r.id }
+const KEYS: Record<string, (r: Rec) => any> = { courses: (r) => r.id, packs: (r) => r.conceptId, progress: (r) => r.conceptId, meta: (r) => r.key, projects: (r) => r.id, tombstones: (r) => `${r.kind}|${r.id}`, evidence: (r) => r.id, kept: (r) => r.key }
 const idOf = (k: unknown) => (Array.isArray(k) ? k.join('|') : k)
 const copy = <T>(v: T): T => (v === undefined ? v : structuredClone(v))
 const quota = () => new DOMException('The browser has no room.', 'QuotaExceededError')
@@ -45,6 +45,7 @@ function connect(tab: Tab) {
     delete: async () => change(() => rows().forEach((r) => b.tables[t].delete(KEYS[t](r)))),
   })
   const api = Object.fromEntries(Object.keys(KEYS).map((t) => [t, {
+    schema: db._allTables[t].schema,
     ...list(t, () => [...b.tables[t].values()]),
     get: async (k: unknown) => copy(b.tables[t].get(idOf(k))), put: (r: Rec) => change(() => store(t, r)), add: (r: Rec) => change(() => store(t, r, true)), bulkAdd: (rs: Rec[]) => change(() => rs.forEach((r) => store(t, r, true))),
     update: async (k: unknown, m: Rec) => { const old = b.tables[t].get(idOf(k)); if (!old) return 0; await change(() => store(t, { ...old, ...m })); return 1 },
@@ -93,7 +94,8 @@ export async function openTab(browser: Browser, session: Rec = storage()): Promi
     tab.disk.startAutosave()
   } finally { (Dexie as Rec).on = on }
   browser.tabs.push(tab)
-  // as App does: first the copy on the computer, then what is here
+  // as App does: first a look for damaged rows, then the copy on the computer, then what is here
+  await tab.disk.checkSaved()
   for (let n = 0; n < 4; n++) { if (!(await tab.disk.restoreFromDisk()) && !(await tab.disk.syncOnStart())) { if (!tab.reload) break } return reopen(tab) }
   await tab.app.migrateOnce().catch(() => {}); await tab.app.engineReady()
   return tab

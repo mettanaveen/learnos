@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { edited } from './notes.ts'
 import { dropUnsaved, retryNow } from './saving.ts'
-import { db, markCleared, markTried, countSteps, putTeach, replacePack, saveCourse, savePack, saveProgress } from './db.ts'
+import { db, markCleared, openedLesson, markTried, countSteps, putTeach, replacePack, saveCourse, savePack, saveProgress } from './db.ts'
 
 const NOW = 1_800_000_000_000, later = 60_000
 let full = true
@@ -93,4 +93,17 @@ it('nothing is written for a course that was deleted elsewhere meanwhile', async
   await waits(() => Promise.all([saveProgress('c.1', { rung: 1 } as any, quiet), savePack(pack()), markCleared('c.1'), putTeach('c.1', { versions: [], beliefs: [], breaks: '', updatedAt: 1 }), saveCourse({ ...base, title: 'X' }, base, quiet)]),
     { tombstones: { kind: 'course', id: 'c', deletedAt: NOW + later } })
   for (const t of ['progress', 'packs', 'meta', 'courses']) expect([...store[t].keys()]).toEqual([])
+})
+
+it('the app reopening the lesson after a reload writes nothing; another lesson, or the same one later, does', async () => {
+  full = false
+  vi.spyOn(db.courses, 'update').mockImplementation((async (id: any, x: any) => { store.courses.set(id, { ...store.courses.get(id), ...x }) }) as any)
+  store.courses.set('c', { id: 'c', lastActiveAt: 1 }); store.courses.set('d', { id: 'd', lastActiveAt: 1 })
+  const times = () => [store.courses.get('c').lastActiveAt - NOW, store.courses.get('d').lastActiveAt - NOW, store.meta.get('cursor').value.conceptId]
+  const open = async (min: number, course: string, lesson: string) => { vi.setSystemTime(NOW + min * 60_000); await openedLesson(course, lesson); return times() }
+  await openedLesson('c', 'c.1')
+  expect(await open(1, 'c', 'c.1')).toEqual([0, 1 - NOW, 'c.1'])
+  expect(await open(2, 'd', 'd.1')).toEqual([0, 120_000, 'd.1'])
+  expect(await open(3, 'c', 'c.1')).toEqual([180_000, 120_000, 'c.1']) // back again: the course opened last comes first
+  expect(await open(20, 'c', 'c.1')).toEqual([1_200_000, 120_000, 'c.1'])
 })

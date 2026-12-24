@@ -210,6 +210,26 @@ test('an answer given while the combined copy is uploaded is saved too', async (
   await other.context().close()
 })
 
+test('two devices with the same lesson open come to rest after a change on both', async ({ page, browser }) => {
+  const disk = { now: null as Disk, n: 0 }
+  await join(page, disk)
+  await newCourse(page)
+  await openFirstLesson(page)
+  await expect.poll(() => states(disk.now).some((s) => s.phase === 'practice')).toBe(true)
+  const other = await (await browser.newContext()).newPage()
+  await join(other, disk)
+  await other.goto('/')
+  await expect(other.getByText(/Question 1 of/)).toBeVisible()
+  await note(page).fill('From the laptop')
+  await expect.poll(() => states(disk.now)[0].note).toBe('From the laptop')
+  await other.locator('summary, [role=tab]').filter({ hasText: 'Notes' }).first().click()
+  await note(other).fill('From the tablet')
+  await expect.poll(() => states(disk.now)[0].note).toMatch(/laptop[^]*tablet|tablet[^]*laptop/)
+  await expect(async () => { const n = disk.n; await page.waitForTimeout(5000); expect(disk.n).toBe(n) }).toPass({ timeout: 25_000 }) // no save for five seconds
+  expect(states(disk.now)[0].note).toMatch(/laptop[^]*tablet|tablet[^]*laptop/)
+  await other.context().close()
+})
+
 const topics = (d: Disk): string[] => d?.snapshot.tables.courses[0]?.concepts.map((c: any) => c.title) ?? []
 const addTopic = async (page: Page, title: string) => { await page.locator('summary', { hasText: 'Add what you learned today' }).click(); await page.getByPlaceholder('Say it in your own words: the topic you covered').fill(title); await page.getByRole('button', { name: 'Add to course' }).click() }
 

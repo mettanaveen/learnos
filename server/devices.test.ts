@@ -268,11 +268,12 @@ class World {
     const d2 = differ(one, again); if (d2) return `syncing again changes something: ${d2}`
 
     let quiet = 0
+    for (const i of [0, 1, 2]) { front(this.tabs[i]); await this.reopenLesson(i) }
     for (let round = 0; round < 12 && quiet < 3; round++) for (let i = 0; i < 3 && quiet < 3; i++) {
       vi.setSystemTime((this.now += 1000))
       const before = loadSnapshot()?.savedAt, t = this.tabs[i]
       front(t); await (t.browser.local['learnos.dirty'] ? t.disk.saveToDisk() : t.disk.syncNow())
-      if (t.reload) { await this.reload(i); quiet = 0 } else quiet = loadSnapshot()?.savedAt === before && !t.browser.local['learnos.dirty'] ? quiet + 1 : 0
+      if (t.reload) { await this.reload(i); await this.reopenLesson(i); quiet = 0 } else quiet = loadSnapshot()?.savedAt === before && !t.browser.local['learnos.dirty'] ? quiet + 1 : 0
     }
     if (quiet < 3) return 'the devices never stop syncing'
     const [a, b] = this.browsers.map((x) => ({ tables: this.tables(x), local: x.local }))
@@ -280,6 +281,8 @@ class World {
     const d4 = differ(plain(a), plain(loadSnapshot()!.snapshot)); if (d4) return `the copy on the computer differs: ${d4}`
     return this.check(a.tables, a.local)
   }
+  // As the app does after every reload. All devices have the same lesson open.
+  async reopenLesson(i: number) { const { app } = this.tabs[i], [c] = (await app.listCourses()).sort((x, y) => (x.id < y.id ? -1 : 1)); if (c) await app.openedLesson(c.id, c.concepts[0].id) }
   check(tables: Rec, local: Rec): string | undefined {
     const all = typedIn(tables, local).join('\n'), found = new Map<string, number>()
     for (const w of this.wordsIn(all)) found.set(w, (found.get(w) ?? 0) + 1)

@@ -267,8 +267,6 @@ export const saveCourse = (next: Course, from: Course, saved: (c: Course) => voi
   const when = { ...waiting?.when, ...changedNow(from, next, syncNow()) }
   return keepTrying(key, { base, when }, async () => { const c = await putCourse(next, base, when); if (c) saved(c) })
 }
-export const touchCourse = (id: string, conceptId?: string) =>
-  db.courses.update(id, { lastActiveAt: Date.now(), ...(conceptId ? { lastConceptId: conceptId } : {}) })
 
 export async function loadAllEvidence(): Promise<Evidence[]> {
   return db.evidence.toArray()
@@ -407,7 +405,14 @@ export async function putResume({ at = Date.now(), ...e }: Omit<Resume, 'at'> & 
 export async function getCursor(): Promise<{ courseId: string; conceptId: string } | null> {
   return ((await db.meta.get('cursor'))?.value as { courseId: string; conceptId: string }) ?? null
 }
-export const setCursor = (courseId: string, conceptId: string) => db.meta.put({ key: 'cursor', value: { courseId, conceptId } })
+// The learner opened a lesson. The app also does this by itself after every reload, so the lesson they are in is not written again for ten minutes:
+// otherwise two devices with a lesson open would each take the other's copy, reload, and save a new one, without end.
+export const openedLesson = (courseId: string, conceptId: string): Promise<void> => db.transaction('rw', db.meta, db.courses, async () => {
+  const cur = await getCursor(), c = await db.courses.get(courseId), at = Date.now()
+  if (cur?.conceptId === conceptId && c?.lastConceptId === conceptId && at - c.lastActiveAt < 600_000) return
+  await db.meta.put({ key: 'cursor', value: { courseId, conceptId } })
+  await db.courses.update(courseId, { lastActiveAt: at, lastConceptId: conceptId })
+})
 
 export async function askPersist() {
   try {

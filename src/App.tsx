@@ -12,7 +12,7 @@ import { courseConcepts } from './courseConcepts.ts'
 import { debugOn, loadDemo, saveDemo } from './store.ts'
 import {
   addEvidence, askPersist, engineReady, getResume, type Resume, putResume, courseIdOf, getCursor, getPack, getProgress, listCourses, loadAllEvidence, listArchived, deleteCourse, deletedCourses,
-  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, setCursor, touchCourse,
+  countSteps, migrateOnce, markTried, putCourse, replacePack, saveCourse as storeCourse, savePack, saveProgress, openedLesson,
 } from './db.ts'
 import { ceilingOf, depthOf } from './engine/levels.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, unmetPrereqs as gate } from './engine/depth.ts'
@@ -421,8 +421,7 @@ function Main() {
     setView({ name: 'card', courseId, conceptId })
     setCur({ courseId, conceptId })
     setCursorState(prog)
-    setCursor(courseId, conceptId).catch(() => {})
-    touchCourse(courseId, conceptId).catch(() => {})
+    openedLesson(courseId, conceptId).catch(() => {})
     commitCourses((cs) => cs.map((c) => (c.id === courseId ? { ...c, lastActiveAt: Date.now(), lastConceptId: conceptId } : c)))
     const stored = packs[conceptId] ?? (await getPack(conceptId))
     if (stored) {

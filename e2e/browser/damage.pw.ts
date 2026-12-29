@@ -71,7 +71,10 @@ test('a file with no readable course is refused, and what is here stays', async 
   await setup(page); await pick(page, () => {}); await restore(page)
   await pick(page, (t) => { delete c(t).concepts })
   await expect(page.getByText('None of the courses in this file can be read. Nothing was changed.')).toBeVisible()
-  await page.keyboard.press('Escape'); await works(page, true)
+  await page.keyboard.press('Escape')
+  // Until the app has noted that Settings is closed, the next page opens it again.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('learnos.resume') ?? '{}').settings ?? false)).toBe(false)
+  await works(page, true)
 })
 test('damaged settings inside the file', async ({ page }) => {
   await setup(page); await pick(page, () => {}, { 'learnos.recent': '{"a":1}', 'learnos.resume': '7', 'learnos.status': '[]', 'learnos.route': '5', 'learnos.tokens': 'null' }); await restore(page); await works(page, true)

@@ -4,7 +4,7 @@ import { parseBackup } from './db.ts'
 
 const store = new Map<string, string>()
 ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }
-const snap = { app: 'learnos', schema: 2, exportedAt: 'x', tables: { courses: [{ id: 'c1-secret-title-text' }] }, local: {} }
+const snap = { app: 'learnos', schema: 2, exportedAt: 'x', tables: { courses: [{ id: 'c1-secret-title-text', concepts: [] }] }, local: {} }
 const IT = 1000 // fast tests; production uses 600000
 beforeEach(() => { store.clear(); turnOff() })
 

@@ -9,10 +9,12 @@ export const getCrashView = () => viewName
 /** The message is shown to the learner only when it is a plain user-facing ApiError message (has a string code). */
 export function friendly(e: unknown): string {
   if (e instanceof Error && typeof (e as { code?: unknown }).code === 'string' && e.message.length < 200) return e.message
-  return 'This screen hit a problem. Your saved courses and progress are not affected.'
+  return 'This screen could not be shown. learnos deleted nothing.'
 }
 
 export function reportText(e: unknown, view: string, ua: string, version: string): string {
   const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300)
   return ['learnos bug report', `Error: ${msg}`, `Version: ${version}`, `View: ${view}`, `Browser: ${ua}`].join('\n')
 }
+
+export const backLabel = (at: number) => `Go back to the copy from before (${new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})`

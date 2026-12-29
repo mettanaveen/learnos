@@ -71,3 +71,14 @@ describe('Settings tiers', () => {
     expect(screen.getByLabelText(/Spending cap per day/)).toBeTruthy()
   })
 })
+
+describe('what Settings says about the learner\'s data', () => {
+  it('names both places where it is saved, what a backup leaves out, and shows what was sent', () => {
+    vi.stubGlobal('fetch', keys())
+    ui()
+    expect(screen.queryByText(/in this browser only/)).toBeNull()
+    expect(screen.getByText(/saved in this browser, with a copy in the learnos data folder/)).toBeTruthy()
+    expect(screen.getByText(/text of files you uploaded is not in the backup/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'What was sent' })).toBeTruthy()
+  })
+})

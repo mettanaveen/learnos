@@ -21,6 +21,11 @@ describe('course intake: one box', () => {
     expect(screen.getByLabelText(/Exam date \(optional\)/)).toBeTruthy()
     for (const w of [/institution|university or school/i, /module code|course code/i, /learning outcomes/i, /topics and subtopics/i, /books/i]) expect(screen.queryByLabelText(w)).toBeNull()
   })
+  it('says what of a file reaches the AI provider', () => {
+    open()
+    expect(screen.queryByText(/only gets a short outline/)).toBeNull()
+    expect(screen.getByText(/With each lesson it gets the file name and up to two short extracts/)).toBeTruthy()
+  })
   it('a file is read, a compact review card shows what was found, and planning never asks for the topic list again', async () => {
     const onNew = open()
     fireEvent.change(screen.getByLabelText('Add files'), { target: { files: [new File(['x'], 'handbook.pdf', { type: 'application/pdf' })] } })

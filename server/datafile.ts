@@ -96,11 +96,13 @@ export function saveSnapshot(snap: unknown, opts: { base?: string; backupGapMs?:
     if (!Array.isArray(tb) || !tb.every(isTombstone)) throw err(400, 'BAD_SNAPSHOT', 'The deleted-course list is damaged.')
     rest.tables = { ...(rest.tables as object), tombstones: pruneTombstones(tb) }
   }
-  if (!isEnvelope(snap)) { clampStamps(rest.tables); if (keepErased !== true) checkErased(newestStamp(rest.tables)); else try { fs.rmSync(erasedFile(), { force: true }) } catch { /* ignore */ } }
+  const base = opts.base ?? (typeof bodyBase === 'string' ? bodyBase : undefined)
+  if (!isEnvelope(snap)) clampStamps(rest.tables)
+  if (keepErased === true) try { fs.rmSync(erasedFile(), { force: true }) } catch { /* ignore */ }
+  else checkErased(isEnvelope(snap) ? Date.parse(base ?? '') || null : newestStamp(rest.tables)) // the rows of a protected copy cannot be read here: what counts is the copy it was made from
   // An encrypted copy is only ever replaced by plain content when the client says so (turning protection off).
   if (!isEnvelope(snap) && allowPlain !== true && isEnvelope(loadSnapshot()?.snapshot)) throw err(409, 'WOULD_UNPROTECT', 'The saved copy is protected, so it was not replaced with an unprotected one. Unlock protection and save again.')
   const savedBy = typeof device === 'string' ? device.replace(/[^\w-]/g, '').slice(0, 40) : ''
-  const base = opts.base ?? (typeof bodyBase === 'string' ? bodyBase : undefined)
   if (base !== undefined) {
     const m = snapshotMeta()
     if (m.exists && m.savedAt !== base && m.savedBy !== savedBy) throw err(409, 'CONFLICT', 'Another device saved newer progress. Merge it and save again.', { savedAt: m.savedAt })
@@ -184,14 +186,18 @@ export function loadSnapshot(): { snapshot: unknown; savedAt: string } | null {
   return null
 }
 
-// "Erase all my data": the saved copy, its .bak, the sidecar and every timestamped backup. Without this the next start restores everything.
+// "Erase all my data": the saved copy, its .bak, a half-written one, the sidecar, every timestamped backup, the courses shared on the network, the list of calls and the
+// results found for the topics. Without this the next start restores everything. Anything that could not be deleted is an error, never a success.
 export function eraseSnapshot(): { erased: number } {
-  let erased = 0
-  const rm = (p: string) => { try { fs.rmSync(p, { force: true }); erased++ } catch { /* already gone */ } }
-  for (const p of [dataFile(), dataFile() + '.bak', metaFile()]) if (fs.existsSync(p)) rm(p)
-  try { for (const n of fs.readdirSync(backupDir())) if (/^learnos-data-.*\.json$/.test(n)) rm(path.join(backupDir(), n)) } catch { /* no backups folder */ }
-  try { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(erasedFile(), JSON.stringify({ erasedAt: Date.now() })) } catch { /* the erase itself still happened */ }
-  return { erased }
+  // The mark comes first: from now on no device can bring the old data back.
+  try { fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(erasedFile(), JSON.stringify({ erasedAt: Date.now() })) } catch { throw err(500, 'ERASE_FAILED', `The folder ${dataDir()} could not be changed.`) }
+  const own: [string, RegExp][] = [['', /^(learnos-data\.(json|meta\.json).*|shared\.json|calls\.jsonl(\.1)?)$/], ['backups', /^learnos-data-.*\.json$/], [path.join('cache', 'find'), /\.json$/]]
+  const list = () => own.flatMap(([dir, name]) => { try { return fs.readdirSync(path.join(dataDir(), dir)).filter((n) => name.test(n)).map((n) => path.join(dir, n)) } catch (e: any) { if (e?.code === 'ENOENT') return []; return [dir || 'data'] } })
+  const all = list()
+  for (const n of all) try { fs.rmSync(path.join(dataDir(), n), { force: true }) } catch { /* still in the list below */ }
+  const left = list()
+  if (left.length) throw err(500, 'ERASE_FAILED', `Still in the folder ${dataDir()}: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}.`)
+  return { erased: all.length }
 }
 
 // Who saved last and when, without reading the whole snapshot.

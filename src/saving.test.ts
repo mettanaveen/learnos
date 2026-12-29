@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { dropUnsaved, keepTrying, onWaiting, unsaved } from './saving.ts'
+import { beforeReload, dropUnsaved, keepTrying, onWaiting, storeThen, unsaved } from './saving.ts'
 import { db, getPack, getProgress, getTeach, markCleared, markTried, putTeach, saveCourse, savePack, saveProgress } from './db.ts'
 
 const full = () => Promise.reject(new DOMException('full', 'QuotaExceededError'))
 let seen: boolean[] = [], off = () => {}
-beforeEach(() => { vi.useFakeTimers(); seen = []; off = onWaiting((w) => seen.push(w)) })
+beforeEach(() => {
+  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any); vi.spyOn(db.tombstones, 'get').mockResolvedValue(undefined as any)
+  vi.useFakeTimers(); seen = []; off = onWaiting((w) => seen.push(w))
+})
 afterEach(() => { off(); dropUnsaved(() => true); vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('a failed save is shown, tried again, and the notice goes when it worked', async () => {
@@ -39,7 +42,6 @@ it('an old save that fails late does not come back after a newer one worked', as
 it('a note that could not be saved is still there when the lesson is opened again, and keeps the time it was written', async () => {
   const at = Date.now(), rows: any[] = []
   let ok = false
-  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
   vi.spyOn(db.progress, 'get').mockImplementation((async () => undefined) as any)
   vi.spyOn(db.progress, 'put').mockImplementation((async (r: any) => { if (!ok) await full(); rows.push(r) }) as any)
   const state = { rung: 0, note: 'mine' } as any, told: any[] = []
@@ -79,7 +81,6 @@ it('a lesson that could not be stored is given back to the app, and stored once 
 it('two edits of a course made while storage is full are both stored once there is room', async () => {
   const stored = { id: 'c1', title: 'A', concepts: [{ id: 'c1.k1' }] } as any
   let ok = false, row = stored
-  vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
   vi.spyOn(db.courses, 'get').mockImplementation((async () => row) as any)
   vi.spyOn(db.courses, 'put').mockImplementation((async (c: any) => { if (!ok) await full(); row = c }) as any)
   const one = { ...stored, title: 'B' }, two = { ...one, concepts: [...one.concepts, { id: 'c1.k2' }] }, told: any[] = []
@@ -88,4 +89,21 @@ it('two edits of a course made while storage is full are both stored once there 
   ok = true
   await vi.advanceTimersByTimeAsync(10_000)
   expect(row).toMatchObject({ title: 'B', concepts: [{ id: 'c1.k1' }, { id: 'c1.k2' }] }); expect(told).toEqual([row]); expect(seen.at(-1)).toBe(false)
+})
+it('the app reloads itself only after typed text is stored, also text typed while storing, and never waits for ever', async () => {
+  const stored: string[] = [], reload = vi.fn(() => { stored.push('reload') })
+  let box: string | undefined = 'one'
+  const store = () => { const x = box; box = undefined; return x === undefined ? undefined : new Promise((ok) => setTimeout(() => { stored.push(x); if (x === 'one') box = 'two'; ok(0) }, 100)) }
+  let stop = beforeReload(store)
+  storeThen(reload)
+  expect(reload).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(300)
+  expect(stored).toEqual(['one', 'two', 'reload'])
+  storeThen(reload); expect(reload).toHaveBeenCalledTimes(2) // nothing waits: at once
+  stop()
+  let asked = 0
+  stop = beforeReload(() => (asked++ ? undefined : new Promise(() => {})))
+  storeThen(reload); await vi.advanceTimersByTimeAsync(3000)
+  expect(reload).toHaveBeenCalledTimes(3)
+  stop()
 })

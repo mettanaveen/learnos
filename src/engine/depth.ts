@@ -34,7 +34,7 @@ export const CEILING: Record<Stage, number> = {
 }
 
 export function rungMastered(all: Evidence[], conceptId: string, rung: number, cfg: DepthConfig = DEFAULT_CONFIG): boolean {
-  const ev = all.filter((e) => e.conceptId === conceptId && e.rung === rung && e.correct && e.hintsUsed < cfg.maxHintForCredit)
+  const ev = all.filter((e) => e.conceptId === conceptId && e.rung === rung && e.correct && e.hintsUsed < cfg.maxHintForCredit && !(e.demo && cfg.sessionGapMs)) // an answer from demo mode proves nothing outside it
   // distinct items only, keep the best attempt per item
   const byItem = new Map<string, Evidence>()
   for (const e of ev) {

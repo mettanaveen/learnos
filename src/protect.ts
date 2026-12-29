@@ -95,11 +95,11 @@ export function turnOff() { session = null; remember(null) }
 // ---- Seal and open ----
 export async function sealObject(snap: Record<string, unknown>): Promise<string> {
   if (!session) return JSON.stringify(snap)
-  const { device, ...rest } = snap
+  const { device, keepErased, ...rest } = snap // both are for the server, which cannot read the rest
   const iv = rnd(12)
   const ct = await subtle().encrypt({ name: 'AES-GCM', iv }, session.dk, enc(JSON.stringify(rest)))
   const env: Envelope = { app: 'learnos', v: 1, kdf: 'PBKDF2-SHA256', ...session.head, iv: b64(iv), ct: b64(ct) }
-  return JSON.stringify(typeof device === 'string' ? { ...env, device } : env)
+  return JSON.stringify({ ...env, ...(typeof device === 'string' ? { device } : {}), ...(keepErased === true ? { keepErased } : {}) })
 }
 
 // Plain text of a snapshot, decrypting an envelope. Throws NeedSecret when a passphrase or recovery code is required.

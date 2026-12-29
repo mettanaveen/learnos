@@ -20,7 +20,7 @@ import type { Syllabus as WireSyllabus } from './engine/intake.ts'
 import { toStored } from './engine/syllabusmap.ts'
 import { sanitizeItem } from './engine/leak.ts'
 import { validMethod } from './engine/methods.ts'
-import type { Taught } from './engine/taught.ts'
+import { READ_MAX, WORDS_MAX, type Taught } from './engine/taught.ts'
 import { gradeMcq, gradeNumber, isUndone, numberSlip, WORK_IT_OUT } from './engine/grade.ts'
 import { apiHeaders } from './keys.ts'
 import { cleanCites, cleanSources } from './engine/sourceclean.ts'
@@ -281,7 +281,7 @@ function rungFigures(r: any): { figure?: Rung['figure']; figures?: Rung['figures
   const figures = (Array.isArray(r.figures) ? r.figures : []).slice(0, 3).map((f: unknown) => cleanFigure(f)).filter((f: any): f is NonNullable<typeof f> => !!f)
   return { ...(figure ? { figure } : {}), ...(figures.length ? { figures } : {}) }
 }
-export async function getConcept(intent: Intent, title: string, concept: OutlineConcept, earlier: OutlineConcept[], rungs: number[], alreadyAsked: string[] = [], itemCount?: number, weak?: Weak, profile?: Profile, depth?: Depth, reteach?: Reteach, taught?: Taught, ctx?: { assessment?: boolean; later?: string[]; earlierTerms?: string[]; outcomes?: string[]; answers?: Record<string, string>; localExtracts?: { file: string; page?: number; text: string }[] }): Promise<ConceptPack> {
+export async function getConcept(intent: Intent, title: string, concept: OutlineConcept, earlier: OutlineConcept[], rungs: number[], alreadyAsked: string[] = [], itemCount?: number, weak?: Weak, profile?: Profile, depth?: Depth, reteach?: Reteach, taught?: Taught, ctx?: { assessment?: boolean; later?: string[]; earlierTerms?: string[]; read?: string; outcomes?: string[]; answers?: Record<string, string>; localExtracts?: { file: string; page?: number; text: string }[] }): Promise<ConceptPack> {
   const nonce = Date.now().toString(36)
   const p = await post<any>('concept', {
     ...(ctx?.assessment ? { assessment:true } : {}),
@@ -292,7 +292,8 @@ export async function getConcept(intent: Intent, title: string, concept: Outline
     ...await (async () => { const le = ctx?.localExtracts ?? (alreadyAsked.length ? [] : await localExtractsFor(courseIdOf(concept.id), concept.title).catch(() => [])); return le.length ? { localExtracts: le.slice(0, 2).map((e) => ({ file: e.file.slice(0, 120), ...(e.page ? { page: e.page } : {}), text: e.text.slice(0, 700) })) } : {} })(), // the learner's own file excerpts; the server fences them
     earlier: earlier.map((c) => c.title),
     ...(ctx?.later?.length ? { later: ctx.later.slice(0, 40) } : {}), // server-only (never sent on to the model): the teach-before-ask check
-    ...(ctx?.earlierTerms?.length ? { earlierTerms: ctx.earlierTerms.slice(0, 40) } : {}),
+    ...(ctx?.earlierTerms?.length ? { earlierTerms: ctx.earlierTerms.slice(0, WORDS_MAX) } : {}),
+    ...(ctx?.read ? { read: ctx.read.slice(0, READ_MAX) } : {}),
     rungs,
     alreadyAsked: alreadyAsked.slice(-60),
     ...(weak && (weak.focus.length || weak.wrong.length) ? { weak } : {}),

@@ -14,7 +14,9 @@ import Rich from './Rich.tsx'
 import MathText from './MathText.tsx'
 import { unitMath } from '../engine/latex.ts'
 import Figure from './Figure.tsx'
-import { fmtNumber, gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
+import Contest, { type SetAside } from './Contest.tsx'
+import { solutionOf } from '../engine/solution.ts'
+import { gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
 import { fadeStage } from '../engine/fade.ts'
 import { gaming, hintsOffered } from '../engine/habits.ts'
 import { breakerTarget } from '../engine/breaker.ts'
@@ -59,6 +61,9 @@ interface Props {
   evidence: Evidence[]
   demo: boolean
   onEvidence: (e: Evidence) => void
+  onSkip?: () => void // the next topic, though this one is not finished
+  aside?: Evidence[] // answers that were set aside: they do not count, but their questions are answered
+  onAside?: SetAside
   onMore: (rung: number, asked: string[], count?: number, weak?: Weak) => Promise<number>
   onRetry: () => void
   stepsError?: string // the next steps: '' while they are written, else why they could not be
@@ -259,6 +264,8 @@ function Versions({ now, before, figures, legacy, head }: { head: Ref<HTMLHeadin
 
 export default function ConceptCard(p: Props) {
   const cfg = p.demo ? DEMO_CONFIG : DEFAULT_CONFIG
+  const aside = p.aside ?? []
+  const given = aside.length ? [...p.evidence, ...aside] : p.evidence // every answer given, counted or not
   const notes = (
     <>
       <Assumptions items={p.assumed ?? []} notes={p.pack?.assumptions} onChange={p.onChangeAssumption} />
@@ -279,7 +286,7 @@ export default function ConceptCard(p: Props) {
   const srcOn = !!p.pack?.grounded
   const I = p.initial
   const [rungNo, setRungNo] = useState<number | null>(I?.rung ?? null)
-  const [phase, setPhase] = useState<Phase>(I?.phase ?? (p.evidence.some((e) => e.conceptId === p.conceptId) ? 'explain' : 'overview'))
+  const [phase, setPhase] = useState<Phase>(I?.phase ?? (given.some((e) => e.conceptId === p.conceptId) ? 'explain' : 'overview'))
   const [bridge, setBridge] = useState<Bridge | null>(I?.bridge ?? null)
   const [bridging, setBridging] = useState(false)
   const [guess, setGuess] = useState(I?.guess ?? '')
@@ -385,7 +392,7 @@ export default function ConceptCard(p: Props) {
   saveRef.current = p.onProgress
   const known = useRef<unknown[] | null>(null) // the values last loaded or saved
   const byItself = useRef(false)
-  const kept = useRef({ note, noteV: I?.noteV, ink, inkV: I?.inkV })
+  const kept = useRef({ note, noteV: I?.noteV, noteParts: I?.noteParts, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
     const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
@@ -395,7 +402,7 @@ export default function ConceptCard(p: Props) {
     byItself.current = false
     if (quiet) return
     const k = kept.current
-    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
+    kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), noteParts: note === k.note ? k.noteParts : undefined, ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
     saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
   }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 
@@ -407,12 +414,12 @@ export default function ConceptCard(p: Props) {
     const r = rungs.find((x) => x.rung === rungNo)
     if (reconciled.current || !r) return
     reconciled.current = true
-    const q = currentQuestion(r.items, p.evidence, batchStart)
-    const answeredHere = r.items.some((it) => p.evidence.some((e) => e.itemId === it.id))
+    const q = currentQuestion(r.items, given, batchStart)
+    const answeredHere = r.items.some((it) => given.some((e) => e.itemId === it.id))
     if (!I && answeredHere && q > 0 && q < r.items.length) { byItself.current = true; setPhase('practice'); setIdx(q); toQuestion() } // progress lost but answers kept: continue at the next question, not the explanation
     else if (I && phase === 'practice') {
       const cur = r.items[idx]
-      if (!result && cur && p.evidence.some((e) => e.itemId === cur.id)) { // the answer was recorded but the position was not
+      if (!result && cur && given.some((e) => e.itemId === cur.id)) { // the answer was recorded but the position was not
         byItself.current = true
         if (q >= r.items.length) setPhase('done'); else setIdx(q)
         resetItem()
@@ -443,7 +450,7 @@ export default function ConceptCard(p: Props) {
   }
   function goRung(n: number) {
     setRungNo(n)
-    setPhase(p.evidence.some((e) => e.conceptId === p.conceptId && e.rung === n) ? 'explain' : 'predict') // a level already worked on skips the guess
+    setPhase(given.some((e) => e.conceptId === p.conceptId && e.rung === n) ? 'explain' : 'predict') // a level already worked on skips the guess
     setBridge(null)
     setBridging(false)
     setGuess('')
@@ -489,6 +496,7 @@ export default function ConceptCard(p: Props) {
 
   const items = rung.items
   const item: Item | undefined = items[idx]
+  const missRow = item && given.filter((e) => e.itemId === item.id && e.conceptId === p.conceptId && !e.correct).at(-1)
   const shownExplain = explainText?.text ?? rung.explanation
   const showDiag = !!diag && !explainText
   const orig = !explainText && (!diag || showOrig || !diag.reteach) // the extras of the original lesson (hook, example, mix-ups) show only with it
@@ -506,7 +514,7 @@ export default function ConceptCard(p: Props) {
   const attempts: Attempt[] = p.evidence.filter((e) => e.conceptId === p.conceptId && e.rung === rung.rung).sort((a, b) => a.at - b.at).slice(-8).flatMap((e) => { const it = wrongOf(e); return it?.keyId ? [{ itemId: it.keyId, prompt: it.prompt, learnerAnswer: e.answer ?? '', correct: e.correct, hints: e.hintsUsed }] : [] })
   const lastWrong = attempts.filter((a) => !a.correct).at(-1)
   const weak: Weak = { focus: diag?.focus ?? [], wrong: attempts.filter((a) => !a.correct).map((a) => ({ prompt: a.prompt, learnerAnswer: a.learnerAnswer })) }
-  const openStems = items.filter((i) => !p.evidence.some((e) => e.itemId === i.id)).map((i) => i.prompt) // the open questions' texts: a figure's readout is masked when it would give one away
+  const openStems = items.filter((i) => !given.some((e) => e.itemId === i.id)).map((i) => i.prompt) // the open questions' texts: a figure's readout is masked when it would give one away
   const inlinePlan = (() => { // "Try it" sliders for display formulas in the explanation, then the derivation: 3 per lesson, none that would reveal an open drill
     const pr = rung.practical, d = pr?.drill
     const drills: OpenDrill[] = d ? [{ expr: d.expr, vars: d.vars, answered: p.evidence.some((e) => e.itemId.startsWith(`num:${p.conceptId}:${rung.rung}:`)) }] : []
@@ -620,9 +628,7 @@ export default function ConceptCard(p: Props) {
       ok = g.ok
       feedback = g.feedback || undefined
       belief = g.belief
-      // older saved lessons still hold the explanation locally; sealed ones get it from the server only when it is due
-      afterwards = item.keyId ? g.afterwards : ok || wrongs + 1 >= 2 ? item.afterwards : ''
-      reference = item.keyId ? g.reference ?? '' : ok || wrongs + 1 >= 2 ? (item.type === 'mcq' ? item.options?.[item.correctIndex ?? -1] ?? '' : item.type === 'number' ? `${typeof item.answerNumber === 'number' ? fmtNumber(item.answerNumber) : ''}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer) : ''
+      ;({ afterwards, reference } = solutionOf(item, g, wrongs + 1)) // empty until it is due
     } catch (e: any) {
       setBusy(false)
       if (e?.code === 'KEY_GONE') { setErr('This question was retired, so the lesson is being rewritten with fresh questions…'); p.onRenew().then(rebuilt).catch((x) => setErr(x.message)); return } // the server forgot its answer key: rebuild instead of dead-ending
@@ -632,7 +638,7 @@ export default function ConceptCard(p: Props) {
     setBusy(false)
     // Only the first attempt on an item counts as evidence.
     if (!ok && feedback && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
-    const seen = p.evidence.some((e) => e.itemId === item.id)
+    const seen = given.some((e) => e.itemId === item.id)
     if (wrongs === 0 && !result && !seen) {
       p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     }
@@ -685,6 +691,7 @@ export default function ConceptCard(p: Props) {
       : null
   const ceiling = p.ceiling
   const myRungs = stepsOf({ depth: p.depth, intent: p.intent }, p.conceptId) // the same list Contents and the gate use
+  const skip = () => { p.onSkip?.(); p.onNext?.() }
   const complete = conceptComplete(p.evidence, p.conceptId, myRungs, cfg) // every one of them passed
 
   const answeredHere = p.evidence.filter((e) => e.conceptId === p.conceptId && e.rung === rung.rung)
@@ -946,26 +953,26 @@ export default function ConceptCard(p: Props) {
                 {suggestion === 'next' ? (
                   <>
                     {nextState === 'offered' && nextRung !== undefined && <button className="primary" onClick={() => goRung(nextRung)}>Next step: {rungs.find((r) => r.rung === nextRung)?.label} →</button>}
-                    {!complete ? (p.onNext && <button className="link" onClick={p.onNext}>Skip to next topic: {p.nextTitle} →</button>) : p.onNext ? <button className="primary" onClick={p.onNext}>Next topic: {p.nextTitle} →</button> : <><span className="body">You have finished this course.</span><button className="primary" onClick={p.onCourse}>Back to the course</button></>}
+                    {!complete ? (p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>) : p.onNext ? <button className="primary" onClick={p.onNext}>Next topic: {p.nextTitle} →</button> : <><span className="body">You have finished this course.</span><button className="primary" onClick={p.onCourse}>Back to the course</button></>}
                     <button className="link" onClick={() => more(3)} disabled={busy}>{busy ? 'Writing new questions…' : 'A few more questions first'}</button>
                   </>
                 ) : suggestion === 'review' ? (
                   <>
                     <button className="primary" onClick={review} disabled={busy}>{busy ? 'Looking at your answers…' : 'Review the idea again'}</button>
                     <button onClick={() => more()} disabled={busy}>{busy ? 'Writing new questions…' : 'More questions'}</button>
-                    {p.onNext && <button className="link" onClick={p.onNext}>Skip to next topic: {p.nextTitle} →</button>}
+                    {p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>}
                   </>
                 ) : (
                   <>
                     <button className="primary" onClick={() => more()} disabled={busy}>{busy ? 'Writing new questions…' : 'More questions'}</button>
-                    {p.onNext && <button className="link" onClick={p.onNext}>Skip to next topic: {p.nextTitle} →</button>}
+                    {p.onNext && <button className="link" onClick={skip}>Skip to next topic: {p.nextTitle} →</button>}
                   </>
                 )}
               </div>
             </>
           )}
           {mastered && <Suspense fallback={null}><ExplainBack key={rung.rung} intent={p.intent} concept={p.conceptTitle} rungLabel={rung.label} lesson={rung.explanation} openIds={openIds(new Set(attempts.filter((a) => a.correct).map((a) => a.itemId)))} /></Suspense>}
-          {mastered && p.onNext && <div className="row"><button className={complete ? 'primary' : 'link'} onClick={p.onNext}>{complete ? 'Next topic' : 'Skip to next topic'}: {p.nextTitle} →</button></div>}
+          {mastered && p.onNext && <div className="row"><button className={complete ? 'primary' : 'link'} onClick={complete ? p.onNext : skip}>{complete ? 'Next topic' : 'Skip to next topic'}: {p.nextTitle} →</button></div>}
           {mastered && rung.rung >= ceiling && <p className="muted small">That is as deep as your depth setting goes. Move the slider on the course page to go further.</p>}
           {p.pack.readNext.length > 0 && mastered && (
             <p className="muted small">Suggested reading (titles only, check them yourself): {p.pack.readNext.join(' · ')}</p>
@@ -1020,6 +1027,7 @@ export default function ConceptCard(p: Props) {
                   )}
                   {!result.ok && wrongs < 2 && <button className="retry" onClick={() => { qRef.current?.focus({ preventScroll: true }); qRef.current?.scrollIntoView({ block: 'start' }) }}>Try again</button>}
                   {(result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
+                  {missRow && p.onAside && (result.reference || result.afterwards) && <Contest key={item.id} answer={missRow} question={item.prompt} evidence={p.evidence} aside={aside} onAside={p.onAside} />}
                 </div>
               )}
               {stepBack && (

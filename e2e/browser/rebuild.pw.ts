@@ -30,7 +30,7 @@ test('closing the app while a lesson is rewritten keeps the lesson, and its ques
   await setup(page)
   await newCourse(page)
   await openFirstLesson(page)
-  await expect.poll(async () => (await saved(page))?.rungs.length).toBeGreaterThan(0)
+  await expect.poll(async () => (await saved(page))?.tried.length, { timeout: 15_000 }).toBe(7) // the later steps are written in the background
   await page.waitForTimeout(500)
   const before = (await saved(page))!
   const h = await hold(page)
@@ -64,7 +64,7 @@ test('a rewrite that fails leaves the old lesson on screen and on the device', a
   await setup(page)
   await newCourse(page)
   await openFirstLesson(page)
-  await expect.poll(async () => (await saved(page))?.rungs.length).toBeGreaterThan(0)
+  await expect.poll(async () => (await saved(page))?.tried.length, { timeout: 15_000 }).toBe(7) // the later steps are written in the background
   await page.waitForTimeout(500)
   const before = await saved(page)
   await page.route('**/api/concept', (r) => r.fulfill({ status: 500, json: { error: 'The model is busy.' } }))
@@ -79,6 +79,7 @@ test('a lesson from before the course was planned again stays stored while it is
   await setup(page)
   await newCourse(page)
   await openFirstLesson(page)
+  await expect.poll(async () => (await saved(page))?.tried.length, { timeout: 15_000 }).toBe(7)
   await page.waitForTimeout(500)
   const before = await saved(page)
   await page.evaluate(() => new Promise<void>((ok) => {

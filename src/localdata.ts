@@ -1,7 +1,8 @@
 import Dexie from 'dexie'
-import { db, exportAll, importAll, moveOldLocal, TABLES, validateBackup } from './db.ts'
+import { db, exportAll, importAll, moveOldLocal, repairHere, TABLES } from './db.ts'
 import { learnOffset, loadOffset, offsetValue } from './clock.ts'
 import { HOSTED } from './keys.ts'
+import { storeThen } from './saving.ts'
 import { adoptHead, canProtect, isEnvelope, isUnlocked, NeedSecret, openValue, protectionOn, sealObject } from './protect.ts'
 
 // Local mode only: a copy of the learner's data is kept in a file on this computer (server/datafile.ts), so clearing browser data
@@ -44,7 +45,7 @@ try { notice = sessionStorage.getItem('learnos.syncmsg') ?? ''; sessionStorage.r
 export const onSyncNotice = (f: (m: string) => void) => { noticeL.add(f); if (notice) f(notice); return () => { noticeL.delete(f) } }
 export const clearSyncNotice = () => { notice = ''; noticeL.forEach((f) => f('')) }
 const say = (m: string) => { notice = m; try { sessionStorage.setItem('learnos.syncmsg', m) } catch { /* ignore */ } noticeL.forEach((f) => f(m)) }
-const reload = () => location.reload()
+const reload = () => storeThen(() => { if (halted) owed = true; else location.reload() })
 // The few rows a closing page can still send with keepalive: where the learner is and the progress rows changed since the last full save.
 const pend = { progress: new Map<string, unknown>(), resume: undefined as unknown }
 export const notePatch = (p: { progress?: { conceptId: string }; resume?: unknown }) => { if (p.progress) pend.progress.set(p.progress.conceptId, p.progress); if (p.resume) pend.resume = p.resume }
@@ -87,25 +88,32 @@ async function diskNewer(): Promise<DiskMeta | null> {
 // Bring the copy on this computer and this browser together. Nothing changed here: take the disk copy. Both changed: merge row by row.
 // The browser must reload afterwards (the caller does that), and a message says what happened.
 async function reconcile(): Promise<'none' | 'blocked' | 'taken' | 'merged'> {
-  const m = await diskNewer()
+  const m = damaged ? await fetchMeta().then((x) => (x?.exists ? x : null)) : await diskNewer() // damaged rows here: the copy on the computer may still have them whole
   if (!m) return 'none'
   const j = await timedFetch(URL_).then((r) => (r.ok ? r.json() : null)).catch(() => null)
   if (!j?.exists) return 'none'
   const snap = await plainSnap(j.snapshot)
   if (!snap) { setNewer(j.savedAt ?? m.savedAt ?? ''); return 'blocked' } // protected and cannot be opened here: the visible Load / Keep question
   let dirty = false
-  await bringIn(snap, () => (dirty = isDirty()))
+  const hurt = await bringIn(snap, (bad) => (dirty = isDirty() || bad)) || damaged // with damaged rows it is combined, so the whole ones here stay and go back
+  damaged = ''
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt ?? m.savedAt ?? '')
   setNewer('')
   imported = true
-  say(dirty ? 'Combined this device\'s progress with the copy saved on this computer.' : 'Synced with the copy saved on this computer.')
+  say((dirty ? 'Combined this device\'s progress with the copy saved on this computer.' : 'Synced with the copy saved on this computer.') + (hurt ? ` ${hurt}` : ''))
   return dirty ? 'merged' : 'taken'
 }
 // Puts a saved copy into this browser. The import's own change event is not a change by the learner; every other one marks this device as unsaved, up to the reload.
 let importing = false
-async function bringIn(snap: unknown, mergeIf: () => boolean) {
-  try { await importAll(validateBackup(snap), { keepStamps: true, mergeIf: () => { const m = mergeIf(); importing = true; return m } }) } finally { importing = false }
+async function bringIn(snap: unknown, mergeIf: (damaged: boolean) => boolean, keep = false) {
+  try { return await importAll(snap, { keepStamps: true, keep, mergeIf: (d) => { const m = mergeIf(d); importing = true; return m } }) } finally { importing = false }
+}
+// Once at the start, before anything else is read: damaged rows in this browser are mended or set aside (db.ts), so they cannot stop the app. Never throws.
+let damaged = ''
+export async function checkSaved(): Promise<void> {
+  try { damaged = await repairHere() } catch { return }
+  if (damaged) { markDirty(); say(damaged) }
 }
 
 // Load the disk copy into this browser (replacing what is here), or keep this device's copy (the next save replaces the disk one).
@@ -115,11 +123,11 @@ export async function takeDiskCopy(): Promise<void> {
   const snap = await plainSnap(j.snapshot)
   if (!snap) return
   let mark: string | null = null
-  await bringIn(snap, () => { mark = dirtyMark(); return false })
+  const hurt = await bringIn(snap, () => { mark = dirtyMark(); return false }, true)
   if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
   markSeen(j.savedAt)
   clearDirty(mark)
-  say('Loaded the copy saved on this computer.')
+  say('Loaded the copy saved on this computer.' + (hurt ? ` ${hurt}` : ''))
   reload()
 }
 export function keepThisDevice(): void { markSeen(newer || new Date().toISOString()); setNewer(''); markDirty(); say('Kept this device\'s progress; it will replace the copy on this computer.') }
@@ -139,7 +147,8 @@ export async function restoreFromDisk(): Promise<boolean> {
     sessionStorage.setItem('learnos.restored', '1') // never loop, even if the snapshot holds no rows
     const snap = await plainSnap(j.snapshot)
     if (!snap) return false
-    await importAll(snap, { keepStamps: true })
+    const hurt = await importAll(snap, { keepStamps: true })
+    if (hurt) say(hurt)
     if (isEnvelope(j.snapshot)) adoptHead(j.snapshot)
     markSeen(j.savedAt ?? '')
     reload()
@@ -168,7 +177,7 @@ export async function syncNow(): Promise<boolean> {
   } catch (e: any) { setSaveErr(`Could not sync with the copy on this computer (${e?.message ?? 'unknown error'}). Your progress is still in this browser.`); return false } finally { free() }
 }
 // The next save, if one was asked for meanwhile.
-const free = () => { busy = false; if (again) { again = false; void saveToDisk() } }
+const free = () => { busy = false; idle.forEach((f) => f()); idle.clear(); if (again) { again = false; void saveToDisk() } }
 
 let busy = false
 let imported = false // a disk copy was taken or merged into this browser: it reloads once the save is done
@@ -206,11 +215,13 @@ const erasedL = new Set<(e: boolean) => void>()
 const setErased = (e: boolean) => { if (erased === e) return; erased = e; if (e) setSaveErr(''); erasedL.forEach((f) => f(e)); if (e) say('This computer\'s copy was erased from another device. Erase this device too, or keep your data and upload it again.') }
 export const onErasedElsewhere = (f: (e: boolean) => void) => { erasedL.add(f); if (erased) f(true); return () => { erasedL.delete(f) } }
 // The two answers to "erased from another device": wipe this browser too, or keep it and send it back (the server accepts it once).
-export async function eraseThisDevice(): Promise<void> { const m = await import('./db.ts'); await m.wipeEverything() }
+export async function eraseThisDevice(): Promise<void> { const m = await import('./erase.ts'); await m.wipeEverything({ onlyHere: true }) }
 export async function keepAndReupload(): Promise<void> { keepOnce = true; setErased(false); await saveToDisk() }
-let stopper: (() => void) | undefined
-// Erase-everything: no save may run from now on (the page reloads straight after).
-export function haltSaving(): void { halted = true; stopper?.() }
+// Erase-everything: no save may start from now on. Resolves once a save that is under way has ended. resumeSaving: nothing was erased after all.
+let owed = false // a reload that was asked for meanwhile
+const idle = new Set<() => void>()
+export function haltSaving(): Promise<void> { halted = true; return busy ? new Promise((ok) => idle.add(ok)) : Promise.resolve() }
+export function resumeSaving(): void { halted = false; markDirty(); if (owed) reload(); else void saveToDisk() }
 export async function saveToDisk(): Promise<void> {
   if (HOSTED || halted || erased) return
   if (busy) { again = true; return }
@@ -241,20 +252,24 @@ export function sendPatch(): void {
 }
 
 // Save about a second after each change, and whenever the page is hidden or closed. Coming back to the page checks for newer progress from the other device.
+// A change outside the database (a report, the name) is saved like any other; without this the next copy from another device would take its place.
+let outside = () => {}
+export const changedOutside = () => outside()
 export function startAutosave(): () => void {
   if (HOSTED) return () => {}
   let t: number | undefined
-  const later = () => { if (importing) return; markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
+  const later = () => { if (importing || halted) return; markDirty(); window.clearTimeout(t); t = window.setTimeout(() => void saveToDisk(), 1000) }
   const now = () => { window.clearTimeout(t); if (isDirty()) { sendPatch(); void saveToDisk() } }
   const hide = () => { if (document.visibilityState === 'hidden') now() }
   Dexie.on('storagemutated', later)
+  outside = later
   const show = () => { if (document.visibilityState === 'visible') void syncNow() }
   document.addEventListener('visibilitychange', hide)
   document.addEventListener('visibilitychange', show)
   window.addEventListener('pagehide', now)
   if (isDirty()) later() // changes from an earlier visit that never reached the computer
-  stopper = () => { window.clearTimeout(t); Dexie.on('storagemutated').unsubscribe(later) }
   return () => {
+    outside = () => {}
     window.clearTimeout(t)
     Dexie.on('storagemutated').unsubscribe(later)
     document.removeEventListener('visibilitychange', hide)

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { SCHEMA, parseBackup, validateBackup } from './db.ts'
+import { SCHEMA, damageOf, parseBackup, validateBackup } from './db.ts'
 
-const good = () => ({ app: 'learnos', schema: SCHEMA, exportedAt: '2026-01-01T00:00:00Z', tables: { courses: [{ id: 'c1' }], evidence: [{ id: 5, conceptId: 'c1.a' }], meta: [{ key: 'cursor', value: 1 }] }, local: { 'learnos.name': 'A', other: 'x' } })
+const good = () => ({ app: 'learnos', schema: SCHEMA, exportedAt: '2026-01-01T00:00:00Z', tables: { courses: [{ id: 'c1', concepts: [] }], evidence: [{ id: 5, conceptId: 'c1.a', itemId: 'q', at: 5, correct: true, rung: 0, hintsUsed: 0, kind: 'core', session: 's', courseId: 'c1' }], meta: [{ key: 'cursor', value: 1 }] }, local: { 'learnos.name': 'A', other: 'x' } })
 
 describe('backup validation', () => {
   it('accepts a good file, fills missing tables, drops unknown keys and evidence ids', () => {
     const b = validateBackup({ ...good(), tables: { ...good().tables, junk: [{}] } })
     expect(b.tables.packs).toEqual([])
-    expect(b.tables.evidence[0]).toEqual({ conceptId: 'c1.a' })
+    expect(b.tables.evidence[0]).toEqual({ conceptId: 'c1.a', itemId: 'q', at: 5, correct: true, rung: 0, hintsUsed: 0, kind: 'core', session: 's', courseId: 'c1' })
     expect('junk' in b.tables).toBe(false)
     expect(b.local).toEqual({ 'learnos.name': 'A' })
   })
@@ -19,7 +19,7 @@ describe('backup validation', () => {
     expect(() => validateBackup({ ...good(), app: 'x' })).toThrow()
     expect(() => validateBackup({ ...good(), schema: SCHEMA + 1 })).toThrow(/newer/)
     expect(() => validateBackup({ ...good(), tables: { courses: {} } })).toThrow()
-    expect(() => validateBackup({ ...good(), tables: { courses: [{ id: 7 }] } })).toThrow(/id/)
+    expect(() => validateBackup({ ...good(), tables: { courses: [{ id: 7 }] } })).toThrow(/None of the courses/)
     expect(() => validateBackup({ ...good(), tables: { courses: [1] } })).toThrow()
     expect(() => parseBackup('{nope')).toThrow()
     expect(() => parseBackup(' '.repeat(50 * 1024 * 1024 + 1))).toThrow(/too large/)
@@ -45,9 +45,10 @@ describe('backup secrets and intent', () => {
     const b = validateBackup({ ...good(), local: { 'learnos.keys': '{"custom":{}}', 'learnos.name': 'A' } })
     expect(b.local).toEqual({ 'learnos.name': 'A' })
   })
-  it('rejects a course whose intent field is not a string', () => {
-    expect(() => validateBackup({ ...good(), tables: { courses: [{ id: 'c1', intent: { place: {} } }] } })).toThrow(/damaged/)
-    expect(() => validateBackup({ ...good(), tables: { courses: [{ id: 'c1', intent: { place: 'x' } }] } })).not.toThrow()
+  it('empties an intent field that is not a string, and says so', () => {
+    const read = (place: unknown) => validateBackup({ ...good(), tables: { courses: [{ id: 'c1', concepts: [], intent: { place, level: 'l' } }] } })
+    expect(read({}).tables.courses[0].intent).toMatchObject({ level: 'l' }); expect((read({}).tables.courses[0].intent as any).place).toBeUndefined(); expect(damageOf(read({}))).toMatch(/1 course/)
+    expect((read('x').tables.courses[0].intent as any).place).toBe('x'); expect(damageOf(read('x'))).toBe('')
   })
 })
 
@@ -88,7 +89,7 @@ describe('restoring a backup', () => {
     let cur = ''
     vi.spyOn(db, 'table').mockImplementation(((t: string) => { cur = t; return { toArray: async () => [], clear: async () => {}, bulkAdd: async (rows: any[]) => { added[t] = rows } } }) as any)
     vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
-    const bk = { app: 'learnos', schema: 2, exportedAt: '', tables: { courses: [{ id: 'c', updatedAt: 5 }], evidence: [{ conceptId: 'c.1', itemId: 'q', at: 5 }] }, local: {} }
+    const bk = { app: 'learnos', schema: 2, exportedAt: '', tables: { courses: [{ id: 'c', concepts: [], updatedAt: 5 }], evidence: [{ conceptId: 'c.1', itemId: 'q', at: 5, correct: true, rung: 0, hintsUsed: 0 }] }, local: {} }
     const before = Date.now()
     await importAll(bk)
     expect(added.courses[0].updatedAt).toBeGreaterThanOrEqual(before); expect(added.evidence[0].at).toBe(5)
@@ -101,7 +102,7 @@ describe('restoring a backup', () => {
     vi.spyOn(db, 'table').mockImplementation(((t: string) => ({ toArray: async () => [], clear: async () => {}, bulkAdd: async (rows: any[]) => { added[t] = rows } })) as any)
     vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
     const n = Date.now(); learnOffset(n - 3600_000, n, n)
-    try { await importAll({ app: 'learnos', schema: 2, exportedAt: '', tables: { courses: [{ id: 'c', updatedAt: 5 }] }, local: {} }) } finally { _resetOffset() }
+    try { await importAll({ app: 'learnos', schema: 2, exportedAt: '', tables: { courses: [{ id: 'c', concepts: [], updatedAt: 5 }] }, local: {} }) } finally { _resetOffset() }
     expect(added.courses[0].updatedAt).toBeLessThan(n - 3500_000)
   })
 })
@@ -115,10 +116,10 @@ describe('backup folder handle stays with the browser', () => {
   })
   it.each([[{}], [{ keepStamps: true }]])('survives an import, and a handle from elsewhere is not taken (%o)', async (opts) => {
     ;(globalThis as any).localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-    const data: Record<string, any[]> = { meta: [{ key: 'backup-folder-handle', value: 'mine', updatedAt: 7 }, { key: 'cursor', value: 1 }] }
+    const data: Record<string, any[]> = { meta: [{ key: 'backup-folder-handle', value: 'mine', updatedAt: 7 }, { key: 'aim', value: '1' }] }
     vi.spyOn(db, 'table').mockImplementation(((t: string) => ({ toArray: async () => data[t] ?? [], clear: async () => { data[t] = [] }, bulkAdd: async (rows: any[]) => { data[t].push(...rows) } })) as any)
     vi.spyOn(db, 'transaction').mockImplementation(((...a: any[]) => a[a.length - 1]()) as any)
-    await importAll({ app: 'learnos', schema: 2, exportedAt: '', tables: { meta: [{ key: 'backup-folder-handle', value: 'theirs' }, { key: 'cursor', value: 2 }] }, local: {} }, opts)
-    expect(data.meta.map((r) => [r.key, r.value]).sort()).toEqual([['backup-folder-handle', 'mine'], ['cursor', 2]])
+    await importAll({ app: 'learnos', schema: 2, exportedAt: '', tables: { meta: [{ key: 'backup-folder-handle', value: 'theirs' }, { key: 'aim', value: '2' }] }, local: {} }, opts)
+    expect(data.meta.map((r) => [r.key, r.value]).sort()).toEqual([['aim', '2'], ['backup-folder-handle', 'mine']])
   })
 })

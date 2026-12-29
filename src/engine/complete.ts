@@ -12,11 +12,16 @@ export function conceptComplete(all: Evidence[], conceptId: string, rungs: numbe
 // Concepts whose test-out was passed (persisted as db.meta `testout:<id>`, loaded by db.ts).
 const tested = new Set<string>()
 export const rememberTestedOut = (conceptId: string) => { tested.add(conceptId) }
+export const isTestedOut = (conceptId: string) => tested.has(conceptId)
+// When "Skip to next topic" was last pressed on a topic that was not finished (persisted as db.meta `skipped:<id>`).
+const skips = new Map<string, number>()
+export const rememberSkipped = (conceptId: string, at: number) => { skips.set(conceptId, Math.max(at, skippedAt(conceptId))) }
+export const skippedAt = (conceptId: string) => skips.get(conceptId) ?? 0
 
 // Concepts that were cleared once (persisted as db.meta `cleared:<id>`). Cleared never goes away: later misses cannot re-lock what it opened.
 const clearedFlags = new Set<string>()
 export const rememberCleared = (conceptId: string) => { clearedFlags.add(conceptId) }
-export const forgetCleared = (conceptId: string) => { clearedFlags.delete(conceptId); tested.delete(conceptId) }
+export const forgetCleared = (conceptId: string) => { clearedFlags.delete(conceptId); tested.delete(conceptId); skips.delete(conceptId) }
 export const hasClearedFlag = (conceptId: string) => clearedFlags.has(conceptId) || tested.has(conceptId)
 
 // The engine holds no rung list (steps are written lazily), so it is rungs 0..the course depth ceiling, as the app asks for them.

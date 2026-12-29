@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react'
 import type { Course } from '../types.ts'
-import { levelName } from '../engine/levels.ts'
+import type { Shown } from '../engine/shown.ts'
 
 // The concept map: prerequisites flow left to right. Filled = understood, half = started, empty = not yet.
 // A dashed ring means it is ready to revisit.
 interface Props {
   course: Course
+  said?: Map<string, Shown> // how far each topic was shown, in words
   tops: Map<string, number> // -2 not started, -1 started, >=0 top mastered rung
   due: Set<string>
   onOpen: (conceptId: string) => void
 }
 
-export default function Atlas({ course, tops, due, onOpen }: Props) {
+export default function Atlas({ course, said, tops, due, onOpen }: Props) {
   const [zoom, setZoom] = useState(1)
   const layout = useMemo(() => {
     const depth = new Map<string, number>()
@@ -58,12 +59,12 @@ export default function Atlas({ course, tops, due, onOpen }: Props) {
           {course.concepts.map((c) => {
             const p = layout.pos.get(c.id)!
             const t = tops.get(c.id) ?? -2
-            const label = t >= 0 ? `Understood to ${levelName(t)}` : t === -1 ? 'Started' : 'Not yet'
+            const label = said?.get(c.id)?.text ?? (t >= -1 ? 'Started' : 'Not started')
             return (
               <g key={c.id} role="button" tabIndex={0} aria-label={`${c.title}. ${label}${due.has(c.id) ? '. Ready to revisit' : ''}`} className="anode" onClick={() => onOpen(c.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpen(c.id)}>
                 {due.has(c.id) && <circle cx={p.x} cy={p.y} r="17" fill="none" stroke="currentColor" strokeDasharray="3 3" />}
                 <circle cx={p.x} cy={p.y} r="11" fill="var(--paper)" stroke="currentColor" strokeWidth="1.6" />
-                {t >= 0 && <circle cx={p.x} cy={p.y} r="11" fill="currentColor" />}
+                {said?.get(c.id)?.mark === 'full' && <circle cx={p.x} cy={p.y} r="11" fill="currentColor" />}
                 {t === -1 && <path d={`M${p.x},${p.y - 11} A11,11 0 0 0 ${p.x},${p.y + 11} Z`} fill="currentColor" />}
                 <text x={p.x} y={p.y + 30} textAnchor="middle" fontSize="12" fill="currentColor">
                   {c.title.length > 26 ? c.title.slice(0, 25) + '…' : c.title}

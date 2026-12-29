@@ -1,3 +1,4 @@
+import { storeThen } from './saving.ts'
 // Service worker registration (production, secure contexts only) and the "new version" signal.
 export const UPDATE_EVENT = 'learnos-update'
 export let pendingUpdate: (() => void) | null = null
@@ -36,6 +37,6 @@ export function registerSw() {
     }).catch(() => {})
     let reloading = false
     const had = !!navigator.serviceWorker.controller
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; location.reload() } })
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; storeThen(() => location.reload()) } })
   })
 }

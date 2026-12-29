@@ -35,3 +35,13 @@ export function keepTrying(key: string, value: unknown, write: () => Promise<unk
 export const unsaved = <T>(key: string) => open.get(key)?.value as T | undefined
 // What was deleted must not be written again.
 export const dropUnsaved = (which: (key: string) => boolean) => { for (const k of [...open.keys()]) if (which(k)) done(k) }
+
+// Typed text is stored a moment after the last key. When the app reloads the page by itself, that text is stored first: a write that starts while the page closes may be cut off.
+// Each screen that waits like this says how to store at once: undefined when nothing waits.
+const typing = new Set<() => Promise<unknown> | undefined>()
+export const beforeReload = (store: () => Promise<unknown> | undefined) => { typing.add(store); return () => { typing.delete(store) } }
+export function storeThen(reload: () => void): void {
+  const work = [...typing].map((f) => f()).filter(Boolean)
+  if (!work.length) return reload()
+  void Promise.race([Promise.allSettled(work), new Promise((ok) => setTimeout(ok, 3000))]).then(() => storeThen(reload)) // once more: typed meanwhile
+}

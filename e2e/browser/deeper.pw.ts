@@ -90,3 +90,22 @@ test('a theory-only topic finishes, and steps left out on purpose are asked for 
   await steps(page, '3 of 3 steps passed')
   await expect(page.getByRole('button', { name: /^Next topic/ })).toBeVisible()
 })
+
+test('the later steps show the questions the AI wrote when they use a word the topic has already explained', async ({ page }) => {
+  // step 1 explains the topic's own word; the later steps use it without explaining it again
+  const Q = 'Which foundations does the harder case rest on?'
+  fake.tweak = (kind, json) => {
+    if (kind !== 'concept') return json
+    for (const r of json.rungs) {
+      if (r.rung === 1) { r.terms.push({ term: 'foundations', plain: 'the first ideas that everything else rests on' }); r.explanation += ' The foundations are the first ideas that everything else rests on.' }
+      if (r.rung >= 3) r.items = r.items.map((i: any) => (i.type === 'mcq' ? { ...i, prompt: `${i.prompt} ${Q}` } : i))
+    }
+    return json
+  }
+  await newCourse(page)
+  await openFirstLesson(page)
+  const written = () => page.evaluate(() => new Promise<Record<string, string[]>>((ok) => { const o = indexedDB.open('learnos'); o.onsuccess = () => { const g = o.result.transaction('packs').objectStore('packs').getAll(); g.onsuccess = () => { o.result.close(); ok(Object.fromEntries(g.result.flatMap((x: any) => x.pack.rungs.filter((r: any) => r.rung >= 3).map((r: any) => [r.rung, r.items.map((i: any) => i.prompt)])))) } } }))
+  await expect.poll(async () => Object.keys(await written())).toEqual(['3', '4', '5', '6'])
+  const w = await written()
+  for (const n of ['3', '4']) expect(w[n].filter((p) => p.endsWith(Q)).length).toBeGreaterThan(1)
+})

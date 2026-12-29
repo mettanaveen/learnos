@@ -5,6 +5,7 @@ import { fieldOf } from '../types.ts'
 import type { Ask, Clarification, Course, Depth, Evidence, Outline } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import { outcomeRows } from '../engine/outcomes.ts'
+import { shownOf } from '../engine/shown.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
 import { DEPTHS, LEVELS, STAGE_NAME, ceilingOf, depthOf, levelName } from '../engine/levels.ts'
 import { ConfirmDelete } from './Home.tsx'
@@ -25,6 +26,7 @@ import { placementList } from '../engine/depth.ts'
 import type { Item } from '../types.ts'
 import { stageHasStarted } from '../engine/review.ts'
 import MixedReview from './MixedReview.tsx'
+import type { SetAside } from './Contest.tsx'
 import { currentStage, isCleared, stageCleared, stageLabel, stagesOf } from '../engine/stages.ts'
 import '../stages.css'
 import { hasBeyond } from '../courseConcepts.ts'
@@ -52,7 +54,7 @@ interface Props {
   onRebuildConcept?: (conceptId: string) => Promise<void>
   onCourseChanged?: (c: Course) => void
   onRepairOutline?: (keep: Set<string>) => Promise<void>
-  placement?: { loadItems: (conceptId: string) => Promise<Item[]>; onEvidence: (e: Evidence) => void }
+  placement?: { loadItems: (conceptId: string) => Promise<Item[]>; onEvidence: (e: Evidence) => void; aside?: Evidence[]; onAside?: SetAside }
 }
 
 export default function CourseView({ course, courses, evidence, demo, onOpen, onNewCourse, onAddToCourse, onAddMany, onBook, onDepth, onExam, onDeepen, onAddMissing, tab: tabIn, onTab, onArchive, onDelete, onRebuildConcept, onCourseChanged, onRepairOutline, placement, onAnswerAsks, onChangeAssumption }: Props) {
@@ -146,9 +148,9 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
           const n = rows.filter((r) => r.covered).length
           return (
             <details className="fold" aria-label="Learning outcomes">
-              <summary>Learning outcomes ({n} of {rows.length} covered)</summary>
+              <summary>Learning outcomes ({n} of {rows.length} understood)</summary>
               <ul className="plain">
-                {rows.map((r) => <li key={r.id}>{r.text} <span className="muted small">{r.covered ? 'covered' : 'not yet'}{r.conceptIds.length ? ` · ${r.conceptIds.map((id) => titleOf(id)).filter(Boolean).join(', ')}` : ''}</span></li>)}
+                {rows.map((r) => <li key={r.id}>{r.text} <span className="muted small">{r.covered ? 'understood' : 'not yet'}{r.conceptIds.length ? ` · ${r.conceptIds.map((id) => titleOf(id)).filter(Boolean).join(', ')}` : ''}</span></li>)}
               </ul>
             </details>
           )
@@ -194,7 +196,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
             <section className="span9" aria-labelledby="map-h">
               <h2 id="map-h" className="sr">Your map</h2>
               <p className="muted small">Filled means you showed it on new questions. Half means you’ve started. Empty means not yet. A dashed ring means it’s ready to revisit.</p>
-              <Atlas course={course} tops={tops} due={due} onOpen={onOpen} />
+              <Atlas course={course} said={new Map(course.concepts.map((k) => [k.id, shownOf(evidence, course, k.id, cfg)]))} tops={tops} due={due} onOpen={onOpen} />
             </section>
             <aside className="span3">
       <section className="sidebox" aria-labelledby="goal-h">
@@ -274,7 +276,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
                   </>
                 ) : <h3 id="stage-h">Every stage is done</h3>}
                 {mixStage && placement ? (
-                  <MixedReview key={mixStage} courses={[course]} evidence={evidence} demo={demo} onEvidence={placement.onEvidence} onHome={() => setMixStage(null)} backLabel="Back to the course" onlyIds={stages.find((x) => x.id === mixStage)?.conceptIds ?? []} />
+                  <MixedReview key={mixStage} courses={[course]} evidence={evidence} demo={demo} onEvidence={placement.onEvidence} aside={placement.aside} onAside={placement.onAside} onHome={() => setMixStage(null)} backLabel="Back to the course" onlyIds={stages.find((x) => x.id === mixStage)?.conceptIds ?? []} />
                 ) : null}
                 <ul className="stagelist" aria-label="All stages">
                   {stages.map((st, i) => i === curStage ? null : (

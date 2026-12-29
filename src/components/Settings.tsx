@@ -8,7 +8,9 @@ import { callKeys as call, PRESETS, STEPS, TAIL, testProvider, type Keys, type P
 import CallLog from './CallLog.tsx'
 import { GuestSettings } from './Network.tsx'
 import { getStatus, type TokenView } from '../api.ts'
-import { exportAll, importAll, parseBackup, wipeEverything, type Backup } from '../db.ts'
+import { beforeAt, damageOf, exportAll, forgetApart, goBack, importAll, keptApart, parseBackup, type Backup } from '../db.ts'
+import { backLabel } from '../crash.ts'
+import { wipeEverything } from '../erase.ts'
 import { isUnlocked, NeedSecret, openText, protectionOn, sealObject } from '../protect.ts'
 import { debugInUrl, saveDebug } from '../store.ts'
 import { Protect } from './Protect.tsx'
@@ -21,8 +23,9 @@ const SEARCH_SVC: Record<string, { name: string; page: string; note: string }> =
   brave: { name: 'Brave Search', page: 'https://api-dashboard.search.brave.com/app/keys', note: 'Pick a plan first, then create the key on the API Keys page.' },
   exa: { name: 'Exa', page: 'https://dashboard.exa.ai/api-keys', note: 'New accounts get some free credits.' },
 }
+// `rescue`: opened from the error page, without the app around it, so without the settings the app itself holds.
 // Name, keys (free or paid, several allowed), demo mode and erase, all in one place. Keys live in a file on this computer, never in the browser.
-export default function Settings({ open, onClose, demo, onDemo, name, onName, aiLine, onKeysChanged }: { open: boolean; onClose: () => void; demo: boolean; onDemo: (v: boolean) => void; name: string; onName: (v: string) => void; aiLine: string; onKeysChanged: () => void }) {
+export default function Settings({ open, onClose, demo, onDemo, name, onName, aiLine, onKeysChanged, rescue }: { open: boolean; onClose: () => void; demo: boolean; onDemo: (v: boolean) => void; name: string; onName: (v: string) => void; aiLine: string; rescue?: boolean; onKeysChanged: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [folderName, setFolderName] = useState('')
   const [folderMessage, setFolderMessage] = useState('')
@@ -118,6 +121,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
   const restore = async () => {
     try { await importAll(bk); location.reload() } catch (e: any) { setBkErr(e.message) }
   }
+  const [erasing, setErasing] = useState('') // '' not started, 'busy', else why it failed
   const typed = ['erase', 'erase my data'].includes(sure.trim().toLowerCase())
   useEffect(() => {
     const d = ref.current
@@ -138,10 +142,12 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <div className="between"><h2 id="set-h">Settings</h2><button onClick={onClose}>Close</button></div>
       <DiskNotice errors={false} sync={false} />
 
+      {!rescue && <>
       <h3 className="shelfh">You</h3>
-      <label className="lbl" htmlFor="nm">Your name (stays on this device)</label>
+      <label className="lbl" htmlFor="nm">Your name (never sent to the AI)</label>
       <input id="nm" value={name} onChange={(e) => onName(e.target.value.slice(0, 40))} autoComplete="off" />
       <label className="small"><input type="checkbox" checked={demo} onChange={(e) => onDemo(e.target.checked)} /> Demo mode: skip the one-day waits</label>
+      </>}
       <label className="small"><input type="checkbox" checked={dev || debugInUrl()} disabled={debugInUrl()} onChange={(e) => { saveDebug(e.target.checked); setDev(e.target.checked) }} /> Show developer tools{debugInUrl() ? ' (on because the address has ?debug)' : ''}</label>
 
       <h3 className="shelfh">AI use</h3>
@@ -149,7 +155,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <label className="small"><input type="checkbox" checked={tp.bestLessons} onChange={(e) => setPrefs({ ...tp, bestLessons: e.target.checked })} /> Use the best model for lessons</label>
       <p className="muted small">Uses more of your quota and is a little slower, but lessons are written by the stronger model.</p>
       <label className="small"><input type="checkbox" checked={link} onChange={(e) => { setLink(e.target.checked); try { localStorage.setItem('learnos.link', e.target.checked ? '1' : '0') } catch { /* storage unavailable */ } }} /> Link new lessons to what I already learned</label>
-      <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off sends only the topic.</p>
+      <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off leaves these notes out.</p>
       {keys && (keys.gemini.length > 0 || keys.openrouter || keys.nvidia || keys.groq || keys.custom) && !keys.geminiStrong && !keys.openrouter?.strong && !keys.nvidia?.strong && !keys.groq?.strong && !keys.custom?.strong && <p className="muted small">You set one model; it does both jobs.</p>}
       {keys && (() => {
         const all: [string, string][] = [['gemini', 'Gemini'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA'], ['groq', 'Groq'], ['custom', 'Custom']]
@@ -272,15 +278,15 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       </> : <p className="small">Folder selection is unavailable here. Download a backup and choose its location in your browser.</p>}
       {folderMessage && <p role="status">{folderMessage}</p>}
       <h3 className="shelfh">Your data</h3>
-      <p className="muted small">Everything you learn is saved in this browser only.</p>
+      <p className="muted small">{HOSTED ? 'Everything you learn is saved in this browser only.' : 'Everything you learn is saved in this browser, with a copy in the learnos data folder on your computer.'}</p>
       <div className="row">
         <a href="#/privacy" onClick={onClose}>Privacy and terms</a>
         {dev && <a href="#/log" onClick={onClose}>Build log</a>}
-        {dev && !HOSTED && <CallLog />}
+        {!HOSTED && <CallLog />}
       </div>
       <GuestSettings />
       <div className="row"><button onClick={() => void download()}>Download my data</button><button onClick={() => void download(true)}>Save backup to Files</button></div>
-      <p className="muted small">Unless you turn on a passphrase below, the file is not encrypted. Keep it private, because anyone who has it can read your courses and answers.</p>
+      <p className="muted small">Unless you turn on a passphrase below, the file is not encrypted. Keep it private, because anyone who has it can read your courses and answers. The text of files you uploaded is not in the backup. It stays in this browser.</p>
       <label className="lbl" htmlFor="rf">Restore from a file</label>
       <input id="rf" type="file" accept="application/json,.json" onChange={(e) => pick(e.target.files?.[0])} />
       {lockedText && (
@@ -292,7 +298,8 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       {bkErr && <p className="err" role="alert">{bkErr}</p>}
       {bk && (
         <>
-          <p className="small">This file has {bk.tables.courses.length} courses, {bk.tables.progress.length} concepts with progress, {bk.tables.evidence.length} answers and {bk.tables.projects.length} projects{bk.exportedAt ? `, saved ${bk.exportedAt.slice(0, 10)}` : ''}. Restoring replaces everything now in this browser.</p>
+          <p className="small">This file has {counted(bk.tables.courses.length, 'course')}, {counted(bk.tables.progress.length, 'concept')} with progress, {counted(bk.tables.evidence.length, 'answer')} and {counted(bk.tables.projects.length, 'project')}{bk.exportedAt ? `, saved ${bk.exportedAt.slice(0, 10)}` : ''}. Restoring replaces everything now in this browser. What is here now is kept as the copy from before.</p>
+          <Damaged b={bk} />
           <label className="lbl" htmlFor="rt">Type "restore" to continue</label>
           <div className="row">
             <input id="rt" value={rs} autoComplete="off" onChange={(e) => setRs(e.target.value)} />
@@ -300,6 +307,7 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           </div>
         </>
       )}
+      <Kept />
       <Protect />
       <h3 className="shelfh">Google Drive backup</h3>
       {!drive.driveReady() ? <p className="muted small">Google sign-in is not set up on this copy yet.</p> : (
@@ -314,7 +322,8 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           {dv && <p className={dv === 'Working…' ? 'small' : 'err'} role="alert">{dv}</p>}
           {dBk && (
             <>
-              <p className="small">The Drive backup has {dBk.tables.courses.length} courses, {dBk.tables.progress.length} concepts with progress, {dBk.tables.evidence.length} answers and {dBk.tables.projects.length} projects{dBk.exportedAt ? `, saved ${dBk.exportedAt.slice(0, 10)}` : ''}. Restoring replaces everything now in this browser.</p>
+              <p className="small">The Drive backup has {counted(dBk.tables.courses.length, 'course')}, {counted(dBk.tables.progress.length, 'concept')} with progress, {counted(dBk.tables.evidence.length, 'answer')} and {counted(dBk.tables.projects.length, 'project')}{dBk.exportedAt ? `, saved ${dBk.exportedAt.slice(0, 10)}` : ''}. Restoring replaces everything now in this browser. What is here now is kept as the copy from before.</p>
+              <Damaged b={dBk} />
               <label className="lbl" htmlFor="dt">Type "restore" to continue</label>
               <div className="row">
                 <input id="dt" value={dr} autoComplete="off" onChange={(e) => setDr(e.target.value)} />
@@ -324,11 +333,36 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
           )}
         </>
       )}
-      <label className="lbl" htmlFor="erase">To erase all courses, progress and your name from this browser, type "erase my data"</label>
+      <label className="lbl" htmlFor="erase">{HOSTED ? 'To erase everything learnos keeps in this browser, your keys too, type "erase my data"' : 'To erase all courses, progress, uploaded files and your name from this browser and your computer, type "erase my data"'}</label>
+      <p className="muted small">Backups you saved yourself stay where you put them.{HOSTED ? '' : ' Your keys stay too: remove them above. Another device keeps its data until you open learnos there. It then asks you.'}</p>
+      {erasing && erasing !== 'busy' && <p className="err" role="alert">{erasing}</p>}
       <div className="row">
         <input id="erase" value={sure} autoComplete="off" onChange={(e) => setSure(e.target.value)} />
-        <button disabled={!typed} onClick={() => wipeEverything().then(() => location.reload())}>Erase all my data</button>
+        <button disabled={!typed || erasing === 'busy'} onClick={() => { setErasing('busy'); wipeEverything().catch((e) => setErasing(e.message)) }}>{erasing === 'busy' ? 'Erasing…' : 'Erase all my data'}</button>
       </div>
     </dialog>
+  )
+}
+
+const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+const Damaged = ({ b }: { b: Backup }) => { const t = damageOf(b); return t ? <p className="notice" role="status">{t} The rest of the file can be restored. The damaged items as they were are kept apart in this browser.</p> : null }
+// What restoring and the check for damage put away (db.ts): the copy from before, and damaged items as they were.
+function Kept() {
+  const [at, setAt] = useState(0)
+  const [apart, setApart] = useState<Awaited<ReturnType<typeof keptApart>>>([])
+  const [err, setErr] = useState('')
+  useEffect(() => { beforeAt().then(setAt).catch(() => {}); keptApart().then(setApart).catch(() => {}) }, [])
+  const it = apart.length === 1 ? 'it' : 'them'
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(apart, null, 1)], { type: 'application/json' })), a = document.createElement('a')
+    a.href = url; a.download = 'learnos-damaged-items.json'; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  }
+  return (
+    <>
+      {at > 0 && <><p className="small">What was here before the last restore is still kept. Going back swaps the two, so you can change your mind.</p><div className="row"><button onClick={() => { goBack().then(() => location.reload()).catch(() => setErr('The copy could not be brought back. Nothing was changed.')) }}>{backLabel(at)}</button></div></>}
+      {apart.length > 0 && <><p className="small">{apart.length === 1 ? '1 damaged item is' : `${apart.length} damaged items are`} kept apart, as {apart.length === 1 ? 'it was' : 'they were'}. learnos does not use {it}.</p><div className="row"><button onClick={save}>Download {it}</button><button onClick={() => { forgetApart().then(() => setApart([])).catch(() => setErr('This could not be deleted. Try again.')) }}>Delete {it}</button></div></>}
+      {err && <p className="err" role="alert">{err}</p>}
+    </>
   )
 }

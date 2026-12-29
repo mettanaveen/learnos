@@ -8,6 +8,7 @@ export async function newCourse(page: Page, topic = TOPIC) {
   await page.getByPlaceholder('Say it in your own words: level, subject, place, topic').fill(topic)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByRole('heading', { name: new RegExp(topic.slice(0, 20)) }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Manage this course')).toBeVisible({ timeout: 30_000 }) // Home shows the new course on its shelf for a moment first, with the same heading
 }
 
 export async function openFirstLesson(page: Page) {

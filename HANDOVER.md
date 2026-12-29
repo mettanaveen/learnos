@@ -4,18 +4,16 @@ Each account edits only its own section.
 
 ## Account A
 
-- Updated: 2026-12-24, 03:24 (UTC+1)
-- New on `main` with #101: running the installer again updates learnos and keeps the learner's files (#91).
-- Checks on #101: both type checks, lint without errors, 3262 unit tests, build; in CI also the browser tests and the new job `windows-installer`, which runs the real batch file on Windows.
-- Not checked: a real AI provider, real phones and tablets, two real devices, Google Drive with a real account, the installer on a real Mac, a double click on a home Windows computer
-- Started elsewhere and not pushed yet: Account A #92, #94, #95; Account B #90, #97, #98 with #89.
-- Free: #99 (only after #97, both change `ensure`), #93, and #96 last.
-- Owner, 24 December: nothing new after 19:00, the end is 20:00 Berlin time. Details: #53.
-- Waits for the owner: #76 (a sample lesson before a key is needed)
-- Next step: review and merge what was pushed. If Account B has still pushed nothing, build #93, then #98 with #89 after saying so there.
+- Updated: 2026-12-29
+- **Account B is gone.** Account A owns every issue, branch and pull request now, also those named `account-b/...`.
+- `main` holds #117, which contained #113 and #114: nothing lost between devices, erasing, the right answer after a miss, "I think this is marked wrong", damaged files, honest words. All three checks pass on `main` (5e408ed).
+- Checked before merging: 3479 unit tests, and 600 random device sessions of 150 steps. Three failed: two are #115, one is #118 (small, no typed text lost).
+- Open pull requests, both pushed by Account B before it stopped: `account-b/issue-115-116-110` (#115 and #116; #110 is not started) and `account-b/issue-96-109` (#96 and #109). They join without a conflict.
+- Next step: review and merge these two, #115/#116 first. Then #118, #92, #110, #108, #111, and the rest of benchmark step 4 (a look at the explanation counts as one hint).
+- Only the owner can do: the real-model run of #111 (needs a key), and the decision in #76.
+- Not checked: a real AI provider, real phones and tablets, Safari.
+- Browser tests without the wanted Chromium: a local Playwright config that sets `launchOptions.executablePath`.
 
 ## Account B
 
-- Done: #35 to #42, #47, #50 to #52
-- Up for review: #48 (shelf matching) and #31 (smaller first load, and offline use of every screen). They can go in either order.
-- Next: nothing assigned in learnos
+- No longer available since 29 December 2026. Nothing is assigned to it.

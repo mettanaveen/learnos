@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, stampEdit } from './courses.ts'
+import { applyEdit, mergeCourse, stampEdit } from './courses.ts'
 import { withNeeds } from './engine/needs.ts'
 import { unmetPrereqs } from './engine/depth.ts'
 import { mergeBackups } from './merge.ts'
@@ -109,4 +109,12 @@ describe('two tabs: only what changed is written', () => {
     expect(ids({ courses: [out] })).toEqual(['a', 't1']); expect('examDate' in out).toBe(false)
     expect(withNeeds(out.concepts as any[])[1].prereqs).toEqual(['c.a'])
   })
+})
+
+it('topics added by the learner stand in the order they were added, whatever plan they come from (#115)', () => {
+  const k = (id: string) => ({ id, title: id, oneLine: '', prereqs: [] })
+  const first = 'c.tmywpnhll', second = 'c.tmywpnutm'
+  const old = { id: 'c', concepts: [k('c.k1'), k(second), k('c.r1'), k(first)], addedFromClass: { [first]: '1 Dec', [second]: '1 Dec' }, updatedAt: 10, at: { '': 1, concepts: 10 } }
+  const plan = { id: 'c', concepts: [k('c.k1')], previous: { at: 20, query: '', concepts: [k('c.k1'), k('c.r1')] }, rebuiltAt: 20, addedFromClass: {}, updatedAt: 20, at: { '': 1, concepts: 20, rebuiltAt: 20, previous: 20 } }
+  for (const [a, b] of [[old, plan], [plan, old]]) expect(mergeCourse(a, b, plan, (t) => t).concepts.map((x: { id: string }) => x.id)).toEqual(['c.k1', first, second])
 })

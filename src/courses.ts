@@ -31,6 +31,13 @@ function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean):
   })
   return out
 }
+// Neighbouring topics the learner added stand in the order they were added (their ids hold the time), so every device shows the same order.
+const ADDED = /\.[tm][a-z0-9]{8,}$/
+function addedInOrder(l: Topic[]): Topic[] {
+  const out = [...l]
+  for (let i = 0; i < out.length; i++) for (let j = i; j > 0 && ADDED.test(out[j].id) && ADDED.test(out[j - 1].id) && out[j].id < out[j - 1].id; j--) [out[j - 1], out[j]] = [out[j], out[j - 1]]
+  return out
+}
 const askKey = (a: Rec) => `${a.askId ?? a.id}\u0001${a.conceptId ?? ''}`
 const setOr = (r: Rec, f: string, v: unknown) => { if (v === undefined) delete r[f]; else r[f] = v }
 
@@ -45,7 +52,7 @@ export function mergeCourse(a: Rec, b: Rec, win: Rec, cap: (t: number) => number
   if (Array.isArray(plan.concepts) && Array.isArray(other.concepts)) {
     const dropped = new Set(list(plan.previous?.concepts).map((t) => t.id)), samePlan = plan.rebuiltAt === other.rebuiltAt
     const byLearner = (t: Topic) => !!other.addedFromClass?.[t.id] || /\.[tm][a-z0-9]{8,}$/.test(t.id)
-    out.concepts = addTopics(plan.concepts, other.concepts, (t) => !dropped.has(t.id) && (samePlan ? t.oneLine !== 'From your list' : byLearner(t))) // a line of a pasted list goes only when a refresh takes it out
+    out.concepts = addedInOrder(addTopics(plan.concepts, other.concepts, (t) => !dropped.has(t.id) && (samePlan ? t.oneLine !== 'From your list' : byLearner(t)))) // a line of a pasted list goes only when a refresh takes it out
   }
   if (isRec(a.addedFromClass) && isRec(b.addedFromClass)) out.addedFromClass = { ...lose.addedFromClass, ...win.addedFromClass }
   if (a.clarifications && b.clarifications) {

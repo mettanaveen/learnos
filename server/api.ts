@@ -1015,11 +1015,11 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     const subj = [clip(b.title, 200), clip(b.intent?.subject, 80), clip(b.intent?.field, 80)]
     const q = clip(b.concept?.term || b.concept?.title, 120) && buildSourceQuery(clip(b.concept?.term || b.concept?.title, 120), ...subj)
     const ctx = { concept: { title: clip(b.concept?.title, 120), term: clip(b.concept?.term, 120), oneLine: clip(b.concept?.oneLine, 300) }, course: { courseTitle: clip(b.title, 200), subject: clip(b.intent?.subject, 80), field: clip(b.intent?.field, 80), level: clip(b.intent?.level, 60) } }
-    const tc = asked.length && !cleanReteach(b.reteach) ? cleanTaught(b.taught) : null // More questions only; a missing brief (old client) means today's behaviour
+    const tc = !cleanReteach(b.reteach) ? cleanTaught(b.taught) : null // questions for a lesson already read (More questions, or a step that has none yet); no brief means a new lesson
     const finderP = q && !tc ? findConcept(q, ctx, { saver, env: getEnv() }) : Promise.resolve([] as Source[])
     const foundP = q ? Promise.race([findRelevantSources(q, 'basic', ctx).then((s) => s.topics.slice(0, 2).map((t) => (saver ? { ...t, extract: t.extract.slice(0, 700) } : t))).catch(() => []), new Promise<never[]>((r) => setTimeout(() => r([]), 6000))]) : Promise.resolve([] as any[])
     const wenv = getEnv()
-    const wq = !asked.length && searchCfg(wenv) && q ? [clip(b.concept?.term || b.concept?.title, 120), clip(b.intent?.subject, 80) || clip(b.title, 120), clip(b.intent?.level, 60)].filter(Boolean).join(' ') : '' // More/Review (asked non-empty): no web search
+    const wq = !asked.length && !tc && searchCfg(wenv) && q ? [clip(b.concept?.term || b.concept?.title, 120), clip(b.intent?.subject, 80) || clip(b.title, 120), clip(b.intent?.level, 60)].filter(Boolean).join(' ') : '' // More/Review (asked non-empty): no web search
     const fetched = new Date().toISOString().slice(0, 10)
     const webP = wq ? searchSafe(wenv, wq).then((h) => keepWebHits(h, ctx.concept, ctx.course, (sys, user) => askJson(sys, user, 'fast', { kind: 'judge', ...small }), saver)).catch(() => [] as WebHit[]) : Promise.resolve([] as WebHit[])
     const [found, web, finderSrc] = await Promise.all([foundP, webP, finderP])

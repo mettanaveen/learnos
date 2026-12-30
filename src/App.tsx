@@ -300,7 +300,7 @@ function Main() {
         const idx = course.concepts.findIndex((x) => x.id === c.id)
         // More questions: send what the learner read on this rung, so new items are checked against it (no answers inside).
         const held = reteach ? null : await getPack(c.id).catch(() => null)
-        const read = asked.length > 0 && rungs.length === 1 ? held?.rungs.find((r) => r.rung === rungs[0]) : undefined
+        const read = (asked.length > 0 || force) && rungs.length === 1 ? held?.rungs.find((r) => r.rung === rungs[0]) : undefined // also a step with no questions yet (from a study pack)
         const taught = held && read ? buildTaught(read, held, weak?.wrong.map((w) => w.learnerAnswer).filter(Boolean)) : undefined
         // Teach-before-ask: the server drops questions that use a later concept's term, or one an earlier concept did not teach (it never sends these lists to the model).
         const later = course.concepts.slice(idx + 1).flatMap((x) => [x.title, x.term ?? '']).filter(Boolean)
@@ -310,7 +310,7 @@ function Main() {
         const profile = await loadProfile(c.id)
         const write = (steps: number[]) => getConcept(course.intent, course.title, c, course.concepts.slice(0, idx), steps, asked, itemCount, weak, profile, depthOf(course), reteach, taught, { later, earlierTerms: known.terms, ...(asked.length ? {} : { read: known.read }), outcomes, answers })
         const fresh = await write(rungs)
-        if (rungs.includes(0) && !asked.length && !fresh.rungs.some((r) => r.rung === 0)) { // no lesson without its first step: once more by itself, before anything is stored
+        if (rungs.includes(0) && !asked.length && !taught && !fresh.rungs.some((r) => r.rung === 0)) { // no lesson without its first step: once more by itself, before anything is stored
           const first = (await write([0])).rungs.filter((r) => r.rung === 0)
           if (!first.length) throw new Error('The AI left out the first step.')
           fresh.rungs = [...first, ...fresh.rungs]

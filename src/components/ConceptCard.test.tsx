@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { CardState, ConceptPack, Figure } from '../types.ts'
 
 vi.mock('../db.ts', async (orig) => ({
@@ -12,12 +12,12 @@ vi.mock('../api.ts', async (orig) => ({ ...(await orig<typeof import('../api.ts'
 import ConceptCard from './ConceptCard.tsx'
 
 const fig = (title: string, at?: number): Figure => ({ kind: 'matrix', rows: [[1, 2], [3, 4]], title, ...(at === undefined ? {} : { at }) })
-const mount = (explanation: string, extra: Record<string, unknown> = {}) => {
+const mount = (explanation: string, extra: Record<string, unknown> = {}, props: { onMore?: () => Promise<number> } = {}) => {
   const pack: ConceptPack = { id: 'c1', title: 'T', context: '', needsFirst: [], rungs: [{ rung: 0, label: 'Basics', predict: 'p', explanation, example: '', items: [
     { id: 'i1', keyId: 'k1', kind: 'core', type: 'text', prompt: 'Q1', referenceAnswer: '', hints: [], afterwards: '' }], ...extra }], misconceptions: [], wonder: '', readNext: [] }
   const st: CardState = { rung: 0, phase: 'explain', guess: '', explainShown: null, tried: [], idx: 0, batchStart: 0, hints: 0, answerDraft: '', choice: null, result: null, wrongs: 0, dismissed: [], note: '', ink: {}, diag: null, bridge: null }
   return render(<ConceptCard intent={{ level: 'x', stage: 'high', subject: 's', region: 'r', topic: 't', goal: 'g' }} conceptTitle="T" conceptId="c1" pack={pack} loading={false} loadError={null} evidence={[]} demo={false}
-    onEvidence={() => {}} onMore={async () => 2} onRetry={() => {}} onRenew={async () => {}} initial={st} onProgress={() => {}} onHome={() => {}} onCourse={() => {}} ceiling={3} depth="basic" prereqs={[]} onGoTo={() => {}} />)
+    onEvidence={() => {}} onMore={async () => 2} onRetry={() => {}} onRenew={async () => {}} initial={st} onProgress={() => {}} onHome={() => {}} onCourse={() => {}} ceiling={3} depth="basic" prereqs={[]} onGoTo={() => {}} {...props} />)
 }
 const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 beforeEach(() => vi.clearAllMocks())
@@ -54,6 +54,22 @@ describe('a rung with zero questions', () => {
     expect(screen.queryByText(/Got it, try questions/)).toBeNull()
     expect(screen.getByText('Rebuild this lesson')).toBeTruthy()
     expect(r.container.textContent).not.toMatch(/You.ve got/)
+  })
+})
+
+describe('a lesson from a study pack', () => {
+  it('has no questions yet and offers to write them', async () => {
+    const onMore = vi.fn(async () => 2)
+    mount('Teaching text stays.', { items: [] }, { onMore })
+    fireEvent.click(screen.getByRole('button', { name: 'Write my questions' }))
+    await waitFor(() => expect(onMore).toHaveBeenCalledWith(0, [], undefined, { focus: [], wrong: [] }))
+    expect(screen.queryByText('Back to the summary')).toBeNull()
+  })
+  it('keeps the lesson readable and says why when they cannot be written', async () => {
+    mount('Teaching text stays.', { items: [] }, { onMore: async () => { throw new Error('No key.') } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write my questions' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('No key.')
+    expect(screen.getByText(/Teaching text stays/)).toBeTruthy()
   })
 })
 

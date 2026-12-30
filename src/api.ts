@@ -313,7 +313,7 @@ export async function getConcept(intent: Intent, title: string, concept: Outline
       .map((it: unknown, i: number) => cleanItem(it, `${concept.id}.${no}.${nonce}.${i}`))
       .filter((x: Item | null): x is Item => !!x)
       .map((it: Item) => sanitizeItem(it).item)
-    if (!str(r.explanation)) continue // a rung whose questions were all dropped stays, marked thin, so the teaching is not lost
+    if (!str(r.explanation) && !(taught && items.length)) continue // questions for a step already held need no text; otherwise a rung whose questions were all dropped stays, marked thin, so the teaching is not lost
     out.push({ rung: no, label: str(r.label, `Level ${no + 1}`), predict: str(r.predict, 'What do you think is going on here?'), ...(str(r.situation) ? { situation: str(r.situation).slice(0, 240) } : {}), why: tx(r.why), explanation: tx(r.explanation), ...(Array.isArray(r.terms) && r.terms.length ? { terms: r.terms.filter((t: any) => str(t?.term) && str(t?.plain)).slice(0, 20).map((t: any) => ({ term: str(t.term).slice(0, 300), plain: tx(t.plain) })) } : {}), example: tx(r.example), ...rungFigures(r), ...(r.thin === true || items.length === 0 ? { thin: true } : {}), items, ...(no >= 3 ? { practical: cleanPractical(r.practical) } : {}), ...cleanWorkedList(r.worked) })
   }
   // Only the steps after Explain may all be left out by the writer (a theory-only topic).

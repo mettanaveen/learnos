@@ -155,3 +155,15 @@ it('leaving while it is being marked: the result is there on return, and it cann
   cleanup(); go(); await waitFor(() => expect(saved.marks).toHaveLength(5))
   exam(); expect(screen.getByText('5 of 5 correct')).toBeTruthy(); expect(screen.queryByText('Submit all answers')).toBeNull()
 })
+it('coming back while it is still being marked: it cannot be handed in again, and the result appears by itself', async () => {
+  let go = () => {}
+  const held = new Promise<void>((ok) => { go = ok })
+  vi.mocked(gradeItem).mockImplementation(async () => { await held; return { ok: true, feedback: '', afterwards: '' } })
+  exam(); await begin('5'); radios('yes').forEach((r) => fireEvent.click(r))
+  fireEvent.click(screen.getByText('Submit all answers')); await waitFor(() => expect(gradeItem).toHaveBeenCalled())
+  cleanup(); exam()
+  expect((screen.getByText('Grading…') as HTMLButtonElement).disabled).toBe(true)
+  go()
+  await screen.findByText('5 of 5 correct')
+  expect(saved.marks).toHaveLength(5); expect(gradeItem).toHaveBeenCalledTimes(5)
+})

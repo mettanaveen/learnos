@@ -22,6 +22,7 @@ const readRun = (key:string):Run => {
   } catch { return NONE }
 }
 const storeRun = (key:string,run:Run) => { try { if(run.batch.length || run.result.length) sessionStorage.setItem(key,JSON.stringify(run)); else sessionStorage.removeItem(key) } catch { /* no storage: a reload loses this exam */ } }
+const marking = new Map<string,Promise<void>>() // exams being marked, also after the learner left the page
 const some = (n:number, one:string, many:string) => n===1 ? `1 question ${one}` : `${n} questions ${many}`
 export default function ExamCheck({course,evidence,onOpen}:{course:Course;evidence:Evidence[];onOpen?:(conceptId:string)=>void}) {
   const [openedAt] = useState(()=>Date.now())
@@ -44,8 +45,15 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
   const graded = useRef(new Map<string,Grade>()) // marks already given, should a later one fail
   const here = useRef(true)
   useEffect(()=>{ here.current=true; return ()=>{ here.current=false } },[])
-  const [busy,wait] = useState(false)
+  const [busy,wait] = useState(()=>marking.has(key))
   const [writing,setWriting] = useState(0)
+  useEffect(()=>{ // back while it is still being marked: wait for that result, never mark it twice
+    const m = marking.get(key)
+    if (!m) return
+    let on = true
+    void m.then(()=>{ if(!on) return; setRun(readRun(key)); wait(false); getExam(course.id).then(rows=>{ if(on) save(rows) }).catch(()=>{ /* as above */ }) })
+    return ()=>{ on=false }
+  },[key,course.id])
   const [error,warn] = useState('')
   const outcomes = course.syllabus?.outcomes ?? []
   const mapped = (id:string) => outcomes.filter(o => o.conceptIds.includes(id) || course.concepts.find(c => c.id===id)?.outcomes?.includes(o.id))
@@ -88,7 +96,12 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
     } catch(e) { warn(e instanceof Error ? e.message : 'Could not prepare this check.') }
     finally { wait(false) }
   }
-  async function submit() {
+  function submit() {
+    if (marking.has(key)) return
+    const m = mark().finally(()=>{ marking.delete(key) })
+    marking.set(key,m)
+  }
+  async function mark() {
     const unit = !over && batch.map(q => q.item.type==='number' && unitProblem(q.item,q.answer??'')).find(Boolean) // asked before anything is graded
     if (unit) { warn(unit); return }
     if (!over && batch.some(q => q.item.type==='number' && q.answer?.trim() && parseNumber(q.answer)===null)) { warn('One answer is not a number the app can read. Type a plain number, for example 1200 or 1.2e3.'); return }

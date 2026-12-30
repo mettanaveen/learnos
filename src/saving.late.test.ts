@@ -70,6 +70,14 @@ it('tried: the longer list of another tab keeps its steps', async () => {
   await waits(() => markTried('c.1', [1, 2]), { meta: { key: 'tried:c.1', value: [0, 5, 6], updatedAt: NOW + later } })
   expect(store.meta.get('tried:c.1').value).toEqual([0, 1, 2, 5, 6])
 })
+it('tried: steps that waited for an older lesson do not count for the newer one', async () => {
+  await waits(async () => { await markTried('c.1', [1, 2], 100); full = false; await markTried('c.1', [0], 200) }, {})
+  expect(store.meta.get('tried:c.1').value).toEqual([0])
+})
+it('tried: steps that waited for the same lesson are all kept', async () => {
+  await waits(async () => { await markTried('c.2', [1, 2], 100); full = false; await markTried('c.2', [0], 100) }, {})
+  expect(store.meta.get('tried:c.2').value).toEqual([0, 1, 2])
+})
 it('teach: the explanations of both tabs stay', async () => {
   const t = (text: string, at: number) => ({ versions: [{ rung: 0, method: '', text, at, why: '', from: 'lesson' as const }], beliefs: [text], breaks: '', updatedAt: at })
   await waits(() => putTeach('c.1', t('mine', NOW)), { meta: { key: 'teach:c.1', value: t('theirs', NOW + later), updatedAt: NOW + later } })

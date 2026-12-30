@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rungMastered, rungPassed, rungState, inProtection, showSlowDown, DEMO_CONFIG, DEFAULT_CONFIG } from './depth'
+import { conceptCleared, rungMastered, rungPassed, rungState, inProtection, showSlowDown, DEMO_CONFIG, DEFAULT_CONFIG } from './depth'
 import { leaks, sanitizeItem } from './leak'
 import { gradeNumber, gradeMcq } from './grade'
 import type { Evidence, Item } from '../types'
@@ -207,5 +207,14 @@ describe('a step needs more than a rate', () => {
     expect(rungPassed(e, 'c1', 0)).toBe(false)
     expect(rungPassed(e.map((x, i) => (i === 0 ? { ...x, kind: 'transfer' as const } : x)), 'c1', 0)).toBe(true)
     expect(rungPassed([ev({ rung: 0, kind: 'why' }), ev({ rung: 0 }), ev({ rung: 0, correct: false })], 'c1', 0)).toBe(false)
+  })
+})
+
+describe('a look at the explanation, counted as one hint', () => {
+  const looked = [0, 1, 2].map((n) => ev({ rung: 0, itemId: `q${n}`, kind: n === 2 ? 'transfer' : 'core', hintsUsed: 1, at: n }))
+  it('still passes the step', () => expect(rungPassed(looked, 'c1', 0)).toBe(true))
+  it('needs one more answer without a look before the topic is cleared', () => {
+    expect(conceptCleared(looked, 'c1')).toBe(false)
+    expect(conceptCleared([...looked, ev({ rung: 0, itemId: 'q3', kind: 'transfer', at: 3 })], 'c1')).toBe(true)
   })
 })

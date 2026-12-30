@@ -38,12 +38,18 @@ export interface PackOptions { includeNotes: boolean; includePlace: boolean }
 
 // Only what is really a tag: a comment, a declaration, or a known element with well-formed attributes. Maths such as "0<x and x>2" stays.
 const ELEMENT = 'a|abbr|acronym|address|applet|area|article|aside|audio|b|base|bdi|bdo|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|foreignObject|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|i|iframe|image|img|input|ins|kbd|label|legend|li|link|main|map|mark|marquee|math|menu|meta|meter|nav|nobr|noembed|noframes|noscript|object|ol|optgroup|option|output|p|param|picture|plaintext|portal|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|use|var|video|wbr|xmp|animate|set'
-const ATTRIBUTE = String.raw`(?:[^\s<>"'=\/$]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"'$]+)|async|autofocus|autoplay|checked|controls|defer|disabled|hidden|loop|multiple|muted|open|readonly|required|selected)`
-const TAGS = new RegExp(String.raw`<!--[\s\S]*?-->|<[!?][a-zA-Z\[][^>]*>|<\/?(?:${ELEMENT})(?:[\s\/]+${ATTRIBUTE})*[\s\/]*>`, 'gi')
+const ATTRIBUTE = String.raw`(?:[^\s<>"'=\/$]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"'$]+(?![^\s<>"'$]))|async|autofocus|autoplay|checked|controls|defer|disabled|hidden|loop|multiple|muted|open|readonly|required|selected)`
+// Every branch runs in linear time: a file from a stranger must not stall the page.
+const TAGS = new RegExp(String.raw`<!--[\s\S]*?(?:-->|$)|<[!?][a-zA-Z\[][^<>]*>|<\/?(?:${ELEMENT})(?:[\s\/]+${ATTRIBUTE})*[\s\/]*>`, 'gi')
+// Maths between dollar signs, by the rule of splitMath. A quoted attribute value rules it out, so no tag can hide its end in there.
+const MATHS = String.raw`\$\$(?:(?!=\s*["'])[^$])*\$\$|\$(?!\s)(?:(?!=\s*["'])[^$\n])*(?<![\s\\])\$`
+const MATHS_OR_TAG = new RegExp(`(${MATHS})|${TAGS.source}`, 'gi')
+// In maths "<q>" stays, with a space after "<": it is drawn the same and no parser reads it as a tag.
+const noTags = (t: string) => t.replace(MATHS_OR_TAG, (_m, maths?: string) => maths?.replace(TAGS, (tag) => `< ${tag.slice(1)}`) ?? '')
 // Text from outside is data: no tags, no control characters, bounded.
 export function cleanText(v: unknown, max: number): string {
   if (typeof v !== 'string') return ''
-  return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '').replace(TAGS, '').trim().slice(0, max)
+  return noTags(v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, '')).trim().slice(0, max)
 }
 export function cleanUrl(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 500) return null

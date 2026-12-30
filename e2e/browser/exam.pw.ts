@@ -5,6 +5,7 @@ import { answer, newCourse, openFirstLesson, shot } from './flow.ts'
 
 const fits = (page: Page) => page.evaluate(() => { const m = document.querySelector('#main') ?? document.documentElement; return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth })
 test.use({ viewport: { width: 390, height: 844 } })
+test.afterEach(() => { fake.tweak = undefined }) // the next file shares this fake AI
 test('five questions with a clock: a reload keeps answers and time, a failed question is left out, hints come afterwards', async ({ page }) => {
   test.slow()
   await setup(page)

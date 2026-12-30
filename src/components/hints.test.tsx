@@ -6,6 +6,7 @@ import type { CardState, ConceptPack, Evidence, Practical } from '../types.ts'
 import { gradeItem } from '../api.ts'
 import ConceptCard from './ConceptCard.tsx'
 import FormulaCard from './FormulaCard.tsx'
+import SpotMistake from './SpotMistake.tsx'
 
 vi.mock('../db.ts', async (o) => ({ ...(await o<any>()), getAim: async () => '', getTeach: async () => ({ versions: [], beliefs: [], breaks: '', updatedAt: 0 }), putTeach: async () => {} }))
 vi.mock('../api.ts', async (o) => ({ ...(await o<any>()), gradeItem: vi.fn(), getImages: async () => [], readUrl: async () => ({}) }))
@@ -61,4 +62,11 @@ it('a formula card without a check: somebody who cannot recall it gets hints, no
   fireEvent.click(screen.getByText('I can’t recall it'))
   expect(page()).toMatch(/voltage/); expect(page()).not.toMatch(/V \* I/); expect(ev.mock.calls[0][0]).toMatchObject({ correct: false })
   expect(screen.getByText('Go on')).toBeTruthy()
+})
+it('"Is this answer right?": a miss brings a hint, never which line or what is right', () => {
+  const step = (expr: string, result: number) => ({ text: 'Step', expr, result, unit: 'N', verified: true })
+  const numerical = { problem: 'Find the force.', steps: [step('6*7', 42), step('s1+1', 43)], answer: 43, unit: 'N', sensitivity: [] }
+  const line = (expr: string, result: number) => ({ expr, result, unit: 'N' })
+  render(<SpotMistake numerical={numerical} planted={{ wrong: 0, lines: [line('6*7', 420), line('(420)+1', 421)], right: [line('6*7', 42), line('(42)+1', 43)] }} />)
+  for (let n = 0; n < 4; n++) { fireEvent.click(screen.getByLabelText('No mistake')); fireEvent.click(screen.getByText('Check')); expect(page()).toMatch(/Not quite yet/); expect(page()).not.toMatch(/\b42\b|\b43\b|is wrong\./) }
 })

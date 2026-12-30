@@ -8,9 +8,20 @@ import AfterMiss from './AfterMiss.tsx'
 import Contest, { type SetAside } from './Contest.tsx'
 import { sameAnswer } from '../engine/aside.ts'
 import { parseNumber, unitProblem } from '../engine/grade.ts'
-import { dueQueue, mixedReview, stageMixDue, type MixedItem } from '../engine/review.ts'
+import { dueQueue, mixedReview, stageMixDue, withPartners, type MixedItem } from '../engine/review.ts'
+import { rungPassed } from '../engine/depth.ts'
+import { plant } from '../engine/plant.ts'
+import SpotMistake from './SpotMistake.tsx'
 import { sessionId } from '../store.ts'
 import { listPacks } from '../db.ts'
+
+// The optional extra after the last question: a checked calculation from a passed step of a topic in this round.
+function extraFrom(items: MixedItem[], packs: ConceptPack[], evidence: Evidence[]) {
+  const all = items.flatMap((m) => (packs.find((p) => p.id === m.conceptId)?.rungs ?? []).flatMap((r) => (r.practical?.numerical && rungPassed(evidence.filter((e) => e.conceptId === m.conceptId), m.conceptId, r.rung) ? [r.practical.numerical] : [])))
+  const numerical = all[Math.floor(Math.random() * all.length)]
+  const planted = numerical && plant(numerical)
+  return planted ? { numerical, planted } : null
+}
 
 // One question from each of a few due ideas, interleaved. No hints, the first answer counts, and each answer is evidence on its own idea.
 export default function MixedReview({ aside = [], onAside, courses, evidence, demo, onEvidence, onHome, onlyIds, backLabel = 'Back to Home' }: { aside?: Evidence[]; onAside?: SetAside; courses: Course[]; evidence: Evidence[]; demo: boolean; onEvidence: (e: Evidence) => void; onHome: () => void; onlyIds?: string[]; backLabel?: string }) {
@@ -29,10 +40,18 @@ export default function MixedReview({ aside = [], onAside, courses, evidence, de
   const head = useRef<HTMLHeadingElement>(null)
   const said = useRef<HTMLDivElement>(null)
   const shownAt = useRef(Date.now())
+  const loaded = useRef<ConceptPack[]>([])
+  const [extra, setExtra] = useState<ReturnType<typeof extraFrom>>(null)
 
   useEffect(() => {
     let on = true
-    listPacks().then((packs: ConceptPack[]) => { if (on) setItems(mixedReview(onlyIds ? stageMixDue(courses[0], onlyIds, evidence) : dueQueue(courses, evidence, packs, Date.now(), demo).filter((d) => !('formula' in d && d.formula)), packs, evidence, undefined, aside)) }).catch(() => { if (on) setItems([]) })
+    listPacks().then((packs: ConceptPack[]) => {
+      if (!on) return
+      const due = onlyIds ? stageMixDue(courses[0], onlyIds, evidence) : dueQueue(courses, evidence, packs, Date.now(), demo).filter((d) => !('formula' in d && d.formula))
+      const paired = withPartners(due, courses, evidence).filter((d) => !onlyIds || onlyIds.includes(d.conceptId)) // a stage round stays in its stage
+      loaded.current = packs
+      setItems(mixedReview(paired, packs, evidence, undefined, aside))
+    }).catch(() => { if (on) setItems([]) })
     return () => { on = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -57,7 +76,7 @@ export default function MixedReview({ aside = [], onAside, courses, evidence, de
     if (ok) setRight((r) => r + 1); else setMissedRows((l) => [...l, row])
     setResult({ g, given, row })
   }
-  function next() { setResult(null); setAnswer(''); setChoice(null); setErr(''); setGone(false); setI(i + 1) }
+  function next() { if (i + 1 >= items!.length) setExtra(extraFrom(items!, loaded.current, evidence)); setResult(null); setAnswer(''); setChoice(null); setErr(''); setGone(false); setI(i + 1) }
 
   if (!items) return <p className="muted" role="status">Picking questions…</p>
   if (items.length === 0) return (
@@ -65,8 +84,9 @@ export default function MixedReview({ aside = [], onAside, courses, evidence, de
   )
   const set = missedRows.filter((r) => aside.some((x) => sameAnswer(x, r))).length
   if (i >= items.length) return (
-    <div role="status">
-      <h2 ref={head} tabIndex={-1}>Done — {right} of {items.length - skipped - set} right{set > 0 && `, ${set} set aside`}</h2>
+    <div>
+      <h2 ref={head} tabIndex={-1} role="status">Done — {right} of {items.length - skipped - set} right{set > 0 && `, ${set} set aside`}</h2>
+      {extra && <SpotMistake numerical={extra.numerical} planted={extra.planted} />}
       <button className="primary" onClick={onHome}>{backLabel}</button>
     </div>
   )
@@ -95,6 +115,7 @@ export default function MixedReview({ aside = [], onAside, courses, evidence, de
             <b>{missed ? 'Not quite yet.' : 'Yes, that works.'}</b> {hint && <MathText text={hint} />}
             {after && <div className="after"><MathText text={after} /></div>}
           </div>
+          {m.pairWith && <p>These two are easy to mix up: {m.pairWith} and {m.title}. What told you which one to use?</p>}
           {missed ? <AfterMiss key={item.id} item={item} first={result.g} given={result.given} next={go} contest={onAside && <Contest answer={result.row} question={item.prompt} evidence={evidence} aside={aside} onAside={onAside} />} /> : go(true)}
         </>
       ) : gone ? go(true) : <button className="primary" onClick={submit} disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>}

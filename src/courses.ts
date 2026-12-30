@@ -19,7 +19,7 @@ export function stampEdit(fields: string[], old: Rec, now: number): { updatedAt:
   return own.length ? { updatedAt: now, at: { ...timesOf(old), ...Object.fromEntries(own.map((f) => [f, now])) } } : undefined
 }
 
-// Puts topics of `from` that `into` lacks behind the topic they followed there, always with an earlier topic to start from.
+// Puts topics of `from` that `into` lacks behind the topic they followed there.
 function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean): Topic[] {
   const out = [...into]
   from.forEach((t, i) => {
@@ -27,9 +27,20 @@ function addTopics(into: Topic[], from: Topic[], wanted: (t: Topic) => boolean):
     const before = from.slice(0, i).reverse().find((x) => out.some((y) => y.id === x.id))
     let pos = before ? out.findIndex((x) => x.id === before.id) + 1 : out.length
     while (out[pos] && out[pos].id < t.id && !from.some((x) => x.id === out[pos].id)) pos++ // added at the same place in both: the same order on every device
-    const prereqs = list(t.prereqs).filter((p) => out.slice(0, pos).some((x) => x.id === p))
-    out.splice(pos, 0, { ...t, prereqs: prereqs.length || !pos ? prereqs : [out[pos - 1].id] })
+    out.splice(pos, 0, t) // with the topics it named, also those missing here: what stands in for them is worked out when reading (withNeeds), so the order of syncing does not matter
   })
+  return out
+}
+// After a new plan the topics it follows on from can be gone, so neighbouring topics the learner added stand in the order they were added: the same on every device.
+// Their ids hold it: t or m, eight signs for the time, and the place in a pasted list (10 comes after 2).
+const ADDED = /\.[tm]([a-z0-9]{8})(\d*)[a-z0-9]*$/
+const addedBefore = (a: Topic, b: Topic) => {
+  const x = ADDED.exec(a.id), y = ADDED.exec(b.id)
+  return !!x && !!y && (x[1] !== y[1] ? x[1] < y[1] : Number(x[2]) !== Number(y[2]) ? Number(x[2]) < Number(y[2]) : a.id < b.id)
+}
+function addedInOrder(l: Topic[]): Topic[] {
+  const out = [...l]
+  for (let i = 0; i < out.length; i++) for (let j = i; j > 0 && addedBefore(out[j], out[j - 1]); j--) [out[j - 1], out[j]] = [out[j], out[j - 1]]
   return out
 }
 const askKey = (a: Rec) => `${a.askId ?? a.id}\u0001${a.conceptId ?? ''}`
@@ -46,7 +57,8 @@ export function mergeCourse(a: Rec, b: Rec, win: Rec, cap: (t: number) => number
   if (Array.isArray(plan.concepts) && Array.isArray(other.concepts)) {
     const dropped = new Set(list(plan.previous?.concepts).map((t) => t.id)), samePlan = plan.rebuiltAt === other.rebuiltAt
     const byLearner = (t: Topic) => !!other.addedFromClass?.[t.id] || /\.[tm][a-z0-9]{8,}$/.test(t.id)
-    out.concepts = addTopics(plan.concepts, other.concepts, (t) => !dropped.has(t.id) && (samePlan ? t.oneLine !== 'From your list' : byLearner(t))) // a line of a pasted list goes only when a refresh takes it out
+    const all = addTopics(plan.concepts, other.concepts, (t) => !dropped.has(t.id) && (samePlan ? t.oneLine !== 'From your list' : byLearner(t)))
+    out.concepts = samePlan ? all : addedInOrder(all) // a line of a pasted list goes only when a refresh takes it out
   }
   if (isRec(a.addedFromClass) && isRec(b.addedFromClass)) out.addedFromClass = { ...lose.addedFromClass, ...win.addedFromClass }
   if (a.clarifications && b.clarifications) {

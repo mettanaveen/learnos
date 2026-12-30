@@ -118,6 +118,26 @@ export interface Due {
   title: string
   overdueDays: number
   r?: number // recall probability now (FSRS retrievability); the due list is sorted by it, lowest first
+  pairWith?: { id: string; title: string } // set on a topic placed behind one that is easy to mix up with it
+}
+
+// Topics that look alike are mixed on purpose (a contrast link, on either of the two): the first due one that has a partner gets it directly behind.
+// Only where both have a passed step, one pair a round, and never in a language course, where mixing words did harm.
+const LANGUAGE = /\b(languages?|vocabulary|linguistics|german|english|french|spanish)\b/i
+export function withPartners(due: Due[], courses: Course[], evidence: Evidence[]): Due[] {
+  const passed = (id: string) => { const mine = evidence.filter((e) => e.conceptId === id); return [...new Set(mine.map((e) => e.rung))].some((r) => rungPassed(mine, id, r)) }
+  for (const d of due.slice(0, 4)) { // a round has five questions: both must fit
+    const c = courses.find((x) => x.id === d.courseId)
+    if (!c || LANGUAGE.test(`${c.subject} ${c.field ?? ''}`)) continue
+    const me = c.concepts.find((k) => k.id === d.conceptId)
+    const partner = c.concepts.find((k) => k.id !== d.conceptId && [...(me?.links ?? []).map((l) => (l.kind === 'contrast' ? l.to : '')), ...(k.links ?? []).map((l) => (l.kind === 'contrast' && l.to === d.conceptId ? k.id : ''))].includes(k.id))
+    if (!partner || !passed(d.conceptId) || !passed(partner.id)) continue
+    const rest = due.filter((x) => x.conceptId !== partner.id)
+    const at = rest.indexOf(d)
+    const next = due.find((x) => x.conceptId === partner.id && !x.hasOwnProperty('formula')) ?? { courseId: c.id, conceptId: partner.id, title: partner.title, overdueDays: 0 }
+    return [...rest.slice(0, at + 1), { ...next, pairWith: { id: d.conceptId, title: d.title } }, ...rest.slice(at + 1)]
+  }
+  return due
 }
 
 // Most likely forgotten first: lowest recall probability, then the longest overdue.
@@ -180,7 +200,7 @@ export function agoText(t: number, now = Date.now()): string {
 // Mixed review: one fresh question from a step already passed, from each of up to `max` due concepts, in due order (most likely forgotten
 // first). Each item belongs to a different concept, so no two neighbours share one. Each answer is evidence on its own concept, so each
 // concept still gets its own FSRS review. A question whose answer was set aside is not asked again. When every question on the passed steps was already answered, the one answered longest ago comes back.
-export interface MixedItem { courseId: string; conceptId: string; title: string; rung: number; item: Item }
+export interface MixedItem { courseId: string; conceptId: string; title: string; rung: number; item: Item; pairWith?: string }
 export function mixedReview(due: Due[], packs: ConceptPack[], evidence: Evidence[], max = 5, aside: Evidence[] = []): MixedItem[] {
   const out: MixedItem[] = []
   const used = new Set<string>()
@@ -209,7 +229,7 @@ export function mixedReview(due: Due[], packs: ConceptPack[], evidence: Evidence
         .sort((a, b) => lastAt(a.item.id) - lastAt(b.item.id))[0]
       if (old) pick = { courseId: d.courseId, conceptId: d.conceptId, title: d.title, ...old }
     }
-    if (pick) { used.add(d.conceptId); out.push(pick) }
+    if (pick) { used.add(d.conceptId); out.push(d.pairWith && out.at(-1)?.conceptId === d.pairWith.id ? { ...pick, pairWith: d.pairWith.title } : pick) }
   }
   return out
 }

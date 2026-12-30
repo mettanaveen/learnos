@@ -421,8 +421,13 @@ export const loadEngineState = async (): Promise<void> => {
 }
 let engineLoaded: Promise<void> | undefined // read when the app starts, not when this file is loaded: before the age question nothing is stored, not even an empty database
 export const engineReady = () => (engineLoaded ??= loadEngineState())
-export const markTried = (conceptId: string, rungs: number[], lesson?: number) => // `lesson`: when the lesson was written that these steps belong to
-  { rememberTried(conceptId, rungs); return putMeta(`tried:${conceptId}`, [...new Set([...(unsaved<number[]>(`tried:${conceptId}`) ?? []), ...rungs])].sort((a, b) => a - b), syncNow(), lesson) } // only the new ones: the lesson may have been rewritten in another tab
+const waitsFor = new Map<string, number | undefined>() // the lesson that the waiting list of steps belongs to
+export const markTried = (conceptId: string, rungs: number[], lesson?: number) => { // `lesson`: when the lesson was written that these steps belong to
+  const key = `tried:${conceptId}`, waiting = waitsFor.get(conceptId) === lesson ? unsaved<number[]>(key) ?? [] : []
+  waitsFor.set(conceptId, lesson)
+  rememberTried(conceptId, rungs)
+  return putMeta(key, [...new Set([...waiting, ...rungs])].sort((a, b) => a - b), syncNow(), lesson) // only the new ones: the lesson may have been rewritten in another tab
+}
 // From now on this topic's steps still to come count (see complete.ts).
 export const countSteps = async (conceptId: string) => { if (isCounted(conceptId)) return; rememberCounted(conceptId); await putMeta(`steps:${conceptId}`, true) }
 export const getTeach = async (conceptId: string): Promise<Teach> => parseTeach(unsaved(`teach:${conceptId}`) ?? (await db.meta.get(`teach:${conceptId}`).catch(() => undefined))?.value)

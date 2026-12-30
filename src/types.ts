@@ -261,7 +261,7 @@ export interface CardState {
   idx: number
   batchStart: number
   hints: number
-  looked?: boolean // the explanation was opened during this question, before the first answer: the answer counts as one hint
+  lookedIds?: string[] // questions whose explanation was opened before the first answer: each such answer counts as one more hint
   answerDraft: string
   choice: number | null
   result: { ok: boolean; feedback?: string } | null

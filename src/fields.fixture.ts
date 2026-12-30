@@ -19,7 +19,7 @@ export const PROJECT: All<Project> = {
   createdAt: 2, updatedAt: 9, at: { '': 2 }, v: { notes: { w: 5 } }, parts: undefined,
 }
 export const STATE: All<CardState> = {
-  rung: 1, phase: 'practice', guess: 'g', explainShown: { style: 's', text: 't' }, tried: ['x'], idx: 1, batchStart: 1, hints: 1, looked: true, answerDraft: 'd', choice: 1, result: { ok: true }, wrongs: 1, dismissed: [1], note: 'n', noteV: { w: 5 }, noteParts: undefined, ink: { q: [{ w: 1, pts: [[0, 0]] }] }, inkV: { w: 5 },
+  rung: 1, phase: 'practice', guess: 'g', explainShown: { style: 's', text: 't' }, tried: ['x'], idx: 1, batchStart: 1, hints: 1, lookedIds: ['i1'], answerDraft: 'd', choice: 1, result: { ok: true }, wrongs: 1, dismissed: [1], note: 'n', noteV: { w: 5 }, noteParts: undefined, ink: { q: [{ w: 1, pts: [[0, 0]] }] }, inkV: { w: 5 },
   diag: { pattern: 'p', reteach: '', focus: [] }, bridge: { text: 'b', from: 'pack' },
 }
 export const EVIDENCE: All<Evidence> & { courseId: unknown } = { format: 'mcq', itemId: 'i', conceptId: 'c.1', rung: 0, kind: 'core', correct: true, hintsUsed: 0, session: 's', at: 4, ms: 5, answer: 'a', source: 'stick', demo: true, aside: { on: true, n: 1, at: 6, q: 'q', why: 'w' }, courseId: 'c' }

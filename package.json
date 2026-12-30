@@ -40,6 +40,7 @@
     "tablet": "node scripts/start.mjs --tablet",
     "doctor": "node scripts/doctor.mjs",
     "setup": "npm install && npm run build",
+    "bench": "node scripts/bench.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

@@ -289,7 +289,7 @@ export async function getConcept(intent: Intent, title: string, concept: Outline
     title,
     concept: { id: concept.id, title: concept.title, oneLine: concept.oneLine, term: concept.term, ...(concept.motive?.limit ? { motive: { from: earlier.find((c) => c.id === concept.motive!.from)?.title ?? concept.motive.from, limit: concept.motive.limit } } : {}), ...(concept.visual ? { visual: concept.visual } : {}), ...(ctx?.outcomes?.length ? { outcomes: ctx.outcomes.slice(0, 6).map((x) => x.slice(0, 240)) } : {}) },
     ...(ctx?.answers && Object.keys(ctx.answers).length ? { answers: ctx.answers } : {}),
-    ...await (async () => { const le = ctx?.localExtracts ?? (alreadyAsked.length ? [] : await localExtractsFor(courseIdOf(concept.id), concept.title).catch(() => [])); return le.length ? { localExtracts: le.slice(0, 2).map((e) => ({ file: e.file.slice(0, 120), ...(e.page ? { page: e.page } : {}), text: e.text.slice(0, 700) })) } : {} })(), // the learner's own file excerpts; the server fences them
+    ...await (async () => { const le = taught ? [] : ctx?.localExtracts ?? (alreadyAsked.length ? [] : await localExtractsFor(courseIdOf(concept.id), concept.title).catch(() => [])); return le.length ? { localExtracts: le.slice(0, 2).map((e) => ({ file: e.file.slice(0, 120), ...(e.page ? { page: e.page } : {}), text: e.text.slice(0, 700) })) } : {} })(), // the learner's own file excerpts; the server fences them
     earlier: earlier.map((c) => c.title),
     ...(ctx?.later?.length ? { later: ctx.later.slice(0, 40) } : {}), // server-only (never sent on to the model): the teach-before-ask check
     ...(ctx?.earlierTerms?.length ? { earlierTerms: ctx.earlierTerms.slice(0, WORDS_MAX) } : {}),

@@ -20,7 +20,7 @@ import Projects from './Projects.tsx'
 import SharePack from './SharePack.tsx'
 import RebuildCourse from './RebuildCourse.tsx'
 import RebuildPlan from './RebuildPlan.tsx'
-import { dueConcepts, examDays } from '../engine/review.ts'
+import { dueConcepts, todayLine, todayPlan } from '../engine/review.ts'
 import TestOut from './TestOut.tsx'
 import { ShareToggle } from './Network.tsx'
 import { placementList } from '../engine/depth.ts'
@@ -71,8 +71,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
   const [growing, setGrowing] = useState(false)
   const [growMsg, setGrowMsg] = useState('')
   const due = new Set(dueConcepts([course], evidence, Date.now(), demo, 10).map((d) => d.conceptId))
-  const left = examDays(course)
-  const toReview = left === null ? 0 : dueConcepts([course], evidence, Date.now(), demo, 999).length
+  const today = todayPlan(course, evidence, Date.now(), demo)
   const cfg = demo ? DEMO_CONFIG : DEFAULT_CONFIG
   const [showLevels, setShowLevels] = useState(false)
   const depth = depthOf(course)
@@ -131,7 +130,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
           <label htmlFor="exam">Exam date </label>
           <input id="exam" type="date" value={course.examDate ?? ''} onChange={(e) => onExam(e.target.value || null)} />{' '}
           {course.examDate && <button className="link" onClick={() => onExam(null)}>Clear</button>}
-          {left !== null && <span className="muted"> Exam in {left} day{left === 1 ? '' : 's'} · {toReview} to review</span>}
+          {today && <span className="muted"> {todayLine(today)}</span>}
         </p>
         {course.syllabus && <p className="small muted">From your course description{[course.syllabus.institution, course.syllabus.code].filter(Boolean).length ? `: ${[course.syllabus.institution, course.syllabus.code].filter(Boolean).join(', ')}` : ''}.{course.syllabus.assessment?.format ? ` Exam: ${course.syllabus.assessment.format}.` : ''}</p>}
         <Assumptions items={(course.clarifications ?? []).filter((c) => c.assumed && c.step !== 'lesson')} onChange={onChangeAssumption} />
@@ -307,7 +306,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
               </div>
             )}
             <p className="muted small">{known} of {mainC.length} concepts at your target so far. Every lesson is listed under Contents.</p>
-            {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} />}
+            {!demo && <ExamCheck key={course.id} course={course} evidence={evidence} onOpen={onOpen} />}
             <details className="panel fold" open={cmp ? true : undefined}>
               <summary>Compare with another course</summary>
               <CompareCourse key={cmp?.n ?? 0} course={course} onAdd={onAddMissing} initialText={cmp?.text} />

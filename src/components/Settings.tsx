@@ -154,6 +154,8 @@ export default function Settings({ open, onClose, demo, onDemo, name, onName, ai
       <label className="small"><input type="checkbox" checked={tp.saver} onChange={(e) => setPrefs({ ...tp, saver: e.target.checked })} /> Saver mode. Saves AI use: shorter answers and a lighter model.</label>
       <label className="small"><input type="checkbox" checked={tp.bestLessons} onChange={(e) => setPrefs({ ...tp, bestLessons: e.target.checked })} /> Use the best model for lessons</label>
       <p className="muted small">Uses more of your quota and is a little slower, but lessons are written by the stronger model.</p>
+      <label className="small"><input type="checkbox" checked={tp.blind} onChange={(e) => setPrefs({ ...tp, blind: e.target.checked })} /> Check new questions a second time</label>
+      <p className="muted small">One more AI call for each new lesson. It finds some wrong questions, not all. Not used in saver mode.</p>
       <label className="small"><input type="checkbox" checked={link} onChange={(e) => { setLink(e.target.checked); try { localStorage.setItem('learnos.link', e.target.checked ? '1' : '0') } catch { /* storage unavailable */ } }} /> Link new lessons to what I already learned</label>
       <p className="muted small">When on, short notes from your earlier courses (their names and key results) are sent with a new lesson request to your chosen AI provider, so it does not repeat what you know. Off leaves these notes out.</p>
       {keys && (keys.gemini.length > 0 || keys.openrouter || keys.nvidia || keys.groq || keys.custom) && !keys.geminiStrong && !keys.openrouter?.strong && !keys.nvidia?.strong && !keys.groq?.strong && !keys.custom?.strong && <p className="muted small">You set one model; it does both jobs.</p>}

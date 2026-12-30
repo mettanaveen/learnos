@@ -3,7 +3,7 @@
 // Anything a provider rejects falls back to plain JSON mode (see api.ts), so a schema can only help.
 import { STAGE_NAME } from '../src/engine/levels.ts'
 
-export type SchemaKey = 'outline' | 'check' | 'more' | 'compare' | 'repair'
+export type SchemaKey = 'outline' | 'check' | 'more' | 'compare' | 'repair' | 'blind'
 export interface SchemaDef { name: string; strict: boolean; schema: Record<string, unknown> }
 
 const str = { type: 'string' }
@@ -43,6 +43,10 @@ export const SCHEMAS: Record<SchemaKey, SchemaDef> = {
       covered: arr(obj({ theirs: str, ours: str }, ['theirs', 'ours']), CAPS.covered),
       missing: arr(obj({ title: str, oneLine: str, term: str, prereqs: strs, after: str }, ['title', 'term'], true), CAPS.missing),
     }, ['covered', 'missing'], true),
+  },
+  blind: {
+    name: 'blind_answers', strict: true,
+    schema: obj({ answers: arr(obj({ q: num, pick: { type: ['integer', 'null'] } }, ['q', 'pick']), 12) }, ['answers']),
   },
   repair: {
     name: 'repair', strict: false,

@@ -77,13 +77,14 @@ export const resetTokens = () => mem.clear() // tests
 
 // The learner's two settings travel as headers (local and hosted alike): "x-learnos-token-limit" (0 = none) and "x-learnos-saver" ('0' = off).
 // A third header, "x-learnos-best-lessons" ('0' = off, default on), makes the strong model write every first lesson, outline and re-explanation.
+// "x-learnos-blind" ('1' = on, default off): check new questions a second time (server/blindcheck.ts).
 // Header "x-learnos-cost-cap": daily spending cap in USD, 0 or missing = off.
 const costCapOf = (raw: string) => { const n = Number(raw); return raw !== '' && Number.isFinite(n) && n > 0 ? Math.min(n, 1_000_000) : 0 }
-export function prefsOf(h: Record<string, string | string[] | undefined>): { limit: number; saver: boolean; bestLessons: boolean; costCap: number } {
+export function prefsOf(h: Record<string, string | string[] | undefined>): { limit: number; saver: boolean; bestLessons: boolean; blind: boolean; costCap: number } {
   const one = (v: string | string[] | undefined) => String(Array.isArray(v) ? v[0] : v ?? '').trim()
   const raw = one(h['x-learnos-token-limit'])
   const n = Number(raw)
-  return { limit: raw !== '' && Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 1_000_000_000) : DEFAULT_LIMIT, saver: one(h['x-learnos-saver']) !== '0', bestLessons: one(h['x-learnos-best-lessons']) !== '0', costCap: costCapOf(one(h['x-learnos-cost-cap'])) }
+  return { limit: raw !== '' && Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 1_000_000_000) : DEFAULT_LIMIT, saver: one(h['x-learnos-saver']) !== '0', bestLessons: one(h['x-learnos-best-lessons']) !== '0', blind: one(h['x-learnos-blind']) === '1', costCap: costCapOf(one(h['x-learnos-cost-cap'])) }
 }
 
 // Routing. bestLessons on: the first write of any rung (R0 too) is strong and never demoted by saver; more questions are worker calls (fast).

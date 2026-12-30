@@ -261,6 +261,7 @@ export interface CardState {
   idx: number
   batchStart: number
   hints: number
+  hintsKept?: Record<string, number> // by question: hints opened before the learner went to another step
   lookedIds?: string[] // questions whose explanation was opened before the first answer: each such answer counts as one more hint
   answerDraft: string
   choice: number | null

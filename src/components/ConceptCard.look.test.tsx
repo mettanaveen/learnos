@@ -57,6 +57,33 @@ it('the look is kept after going to another step and back', async () => {
   await answer('yes', 4, got)
   expect(got[3].hintsUsed).toBe(1)
 })
+it('a hint is kept after going to another step and back', async () => {
+  const passed: Evidence[] = [0, 1, 2].map((n) => ({ itemId: `old${n}`, conceptId: 'c1', rung: 0, kind: n === 2 ? 'transfer' : 'core', correct: true, hintsUsed: 0, answer: '', session: 's', at: n, ms: 1 }))
+  const { got, saved } = mount({ ...start, rung: 1 }, passed)
+  press('Give me a hint')
+  look()
+  fireEvent.click(screen.getByRole('button', { name: /Basics/ })); press('More')
+  if (screen.queryByRole('button', { name: 'I don’t know yet' })) press('I don’t know yet')
+  press('Got it, try questions')
+  expect(screen.getByText('Think.')).toBeTruthy() // the hint that was opened is there again
+  expect(saved.at(-1)!.hints).toBe(1)
+  await answer('yes', 4, got)
+  expect(got[3].hintsUsed).toBe(2)
+})
+it('a hint is still counted after a reload on the other step', async () => {
+  const passed: Evidence[] = [0, 1, 2].map((n) => ({ itemId: `old${n}`, conceptId: 'c1', rung: 0, kind: n === 2 ? 'transfer' : 'core', correct: true, hintsUsed: 0, answer: '', session: 's', at: n, ms: 1 }))
+  const first = mount({ ...start, rung: 1 }, passed)
+  press('Give me a hint')
+  fireEvent.click(screen.getByRole('button', { name: /Basics/ }))
+  const place = first.saved.at(-1)!
+  cleanup()
+  const { got } = mount(place, passed)
+  press('More')
+  if (screen.queryByRole('button', { name: 'I don’t know yet' })) press('I don’t know yet')
+  press('Got it, try questions')
+  await answer('yes', 4, got)
+  expect(got[3].hintsUsed).toBe(1)
+})
 it('a look after the first answer counts nothing', async () => {
   const { got } = mount()
   await answer('no', 1, got)

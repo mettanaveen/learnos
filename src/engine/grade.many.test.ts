@@ -6,7 +6,7 @@ import type { Item } from '../types.ts'
 let seed = 95
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed / 2 ** 31 }
 const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1))
-const item = (answerNumber: number, answerUnit?: string): Item => ({ id: 'n', kind: 'core', type: 'number', skill: 'calc', prompt: 'p', hints: [], answerNumber, ...(answerUnit ? { answerUnit } : {}) } as Item)
+const item = (answerNumber: number, answerUnit?: string): Item => ({ id: 'n', kind: 'core', type: 'number', skill: 'calc', prompt: 'p', hints: [], answerNumber, ...(answerUnit ? { answerUnit } : {}) } as unknown as Item)
 /** A value with up to 4 significant digits, from a millionth to ten million, either sign. */
 const value = () => Number((int(1, 9999) * 10 ** int(-6, 3)).toPrecision(4)) * (rnd() < 0.3 ? -1 : 1)
 const plain = (n: number) => String(n).includes('e') ? n.toFixed(12).replace(/0+$/, '').replace(/\.$/, '') : String(n)

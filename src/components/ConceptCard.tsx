@@ -20,7 +20,7 @@ import { gradeNumber, parseNumber, unitProblem } from '../engine/grade.ts'
 import { fadeStage } from '../engine/fade.ts'
 import { gaming, hintsOffered } from '../engine/habits.ts'
 import { breakerTarget } from '../engine/breaker.ts'
-import { leaksAny, SAFE_HINTS } from '../engine/leak.ts'
+import { leaks, leaksAny, SAFE_HINTS } from '../engine/leak.ts'
 import { buildSourceQuery } from '../engine/sourceq.ts'
 import { diagnose, getBridge, gradeItem, matchSources, reexplain, readUrl, type Attempt, type PageInfo, type Weak } from '../api.ts'
 import { sessionId } from '../store.ts'
@@ -133,23 +133,26 @@ function WhyStep({ why }: { why: string }) {
 
 function WorkedExample({ ex, stage }: { ex: NonNullable<Practical['example']>; stage: 'full' | 'partial' | 'alone' }) {
   const [typed, setTyped] = useState('')
-  const [done, setDone] = useState(false)
-  const [ok, setOk] = useState(false)
+  const [done, setDone] = useState(false) // only a right answer shows the answer; a miss opens the next line
+  const [misses, setMisses] = useState(0)
+  const [said, setSaid] = useState(false)
   const own = stage === 'full' || ex.steps.length === 0 ? 'full' : stage
-  const steps = own === 'alone' && !done ? [] : own === 'partial' && !done ? ex.steps.slice(0, -1) : ex.steps
+  const item = { type: 'number', answerNumber: ex.answer, skill: 'calc' } as Item
+  const open = own === 'full' || done ? ex.steps : ex.steps.slice(0, own === 'alone' ? Math.min(misses, ex.steps.length - 1) : -1).filter((x) => !leaks(x, item))
   return (
     <details>
       <summary>A worked example</summary>
       <p><MathText text={ex.problem} /></p>
-      <ol className="derive">{steps.map((x, i) => (<li key={i}><MathText text={x} /></li>))}</ol>
+      <ol className="derive">{open.map((x, i) => (<li key={i}><MathText text={x} /></li>))}</ol>
       {own === 'full' || done ? (
-        <p><b>Answer:</b> {ex.answer}{ex.unit ? <> <MathText text={unitMath(ex.unit)} /></> : null} <span className="muted small">(arithmetic checked by the app){own !== 'full' && (ok ? ' You got it.' : ' Not quite.')}</span></p>
+        <p><b>Answer:</b> {ex.answer}{ex.unit ? <> <MathText text={unitMath(ex.unit)} /></> : null} <span className="muted small">(arithmetic checked by the app){own !== 'full' && ' You got it.'}</span></p>
       ) : (
         <div className="row">
           <label className="sr" htmlFor="we-ans">Your answer</label>
-          <input id="we-ans" inputMode="decimal" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <input id="we-ans" inputMode="decimal" value={typed} onChange={(e) => { setTyped(e.target.value); setSaid(false) }} />
           {ex.unit && <span className="muted">{ex.unit}</span>}
-          <button onClick={() => { if (parseNumber(typed) === null) return; setOk(gradeNumber({ answerNumber: ex.answer, skill: 'calc' } as Item, typed)); setDone(true) }}>Check</button>
+          <button onClick={() => { if (parseNumber(typed) === null) return; if (gradeNumber(item, typed)) setDone(true); else { setMisses((n) => n + 1); setSaid(true) } }}>Check</button>
+          {said && <span className="small" role="status">Not quite. {own === 'alone' ? 'Here is one more line of the way. ' : ''}Try again, or go on: this does not count.</span>}
         </div>
       )}
     </details>
@@ -591,7 +594,7 @@ export default function ConceptCard(p: Props) {
     try {
       const t0 = await baseTeach()
       const seenBefore = [...alreadyShown(t0, rung?.rung ?? 0).reverse(), rung?.example ?? ''].filter(Boolean).map((t) => t.slice(0, 200)).slice(-6)
-      const r = await reexplain(p.intent, p.conceptTitle, shownExplain, explainText?.style ?? 'original', guess, seenBefore, tried.length, { wrongAttempts: weak.wrong, lastDiagnosis: diag?.pattern ?? '' }, openIds(new Set(attempts.filter((a) => a.correct).map((a) => a.itemId))), await loadProfile(p.conceptId), ctxOf(t0))
+      const r = await reexplain(p.intent, p.conceptTitle, shownExplain, explainText?.style ?? 'original', guess, seenBefore, tried.length, { wrongAttempts: weak.wrong, lastDiagnosis: diag?.pattern ?? '', missedIds: attempts.filter((a) => !a.correct).map((a) => a.itemId) }, openIds(new Set(attempts.filter((a) => a.correct).map((a) => a.itemId))), await loadProfile(p.conceptId), ctxOf(t0))
       const through = (rung?.items ?? []).filter((i) => i.keyId && leaksAny(r.text, [i])).map((i) => i.keyId!) // the explanation is kept; the questions it answers are closed without credit
       if (through.length) setTaughtThrough((s) => new Set([...s, ...through]))
       let t1 = addVersion(t0, { rung: rung?.rung ?? 0, method: r.method, text: r.text, at: Date.now(), why: 'You asked for another way', from: 'another' })
@@ -629,7 +632,7 @@ export default function ConceptCard(p: Props) {
       ok = g.ok
       feedback = g.feedback || undefined
       belief = g.belief
-      ;({ afterwards, reference } = solutionOf(item, g, wrongs + 1)) // empty until it is due
+      ;({ afterwards, reference } = solutionOf(item, g)) // empty until the answer is right
     } catch (e: any) {
       setBusy(false)
       if (e?.code === 'KEY_GONE') { setErr('This question was retired, so the lesson is being rewritten with fresh questions…'); p.onRenew().then(rebuilt).catch((x) => setErr(x.message)); return } // the server forgot its answer key: rebuild instead of dead-ending
@@ -645,6 +648,7 @@ export default function ConceptCard(p: Props) {
     }
     // a first miss always leaves something to work with: the likely idea behind it, the grader's note, or the first hint
     if (!ok && wrongs === 0 && !feedback && !belief) feedback = openHint()
+    if (!ok && wrongs > 0) setHints((h) => Math.max(h, Math.min(wrongs + 1, 3))) // each further miss opens one more hint, never the answer
     setResult({ ok, feedback, belief, afterwards, reference })
     if (!ok) setWrongs((w) => w + 1)
   }
@@ -1032,9 +1036,10 @@ export default function ConceptCard(p: Props) {
                       {wrongs < 2 && <button className="link" onClick={() => setResult({ ...result, belief: undefined, feedback: openHint() })}>That’s not what I thought</button>}
                     </div>
                   )}
+                  {!result.ok && wrongs >= 2 && <p>{hints >= item.hints.length ? 'Those are all the hints. ' : ''}Try again, look at the explanation, or go on: a new question on this idea comes later.</p>}
                   {!result.ok && wrongs < 2 && <button className="retry" onClick={() => { qRef.current?.focus({ preventScroll: true }); qRef.current?.scrollIntoView({ block: 'start' }) }}>Try again</button>}
-                  {(result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
-                  {missRow && p.onAside && (result.reference || result.afterwards) && <Contest key={item.id} answer={missRow} question={item.prompt} evidence={p.evidence} aside={aside} onAside={p.onAside} />}
+                  {result.ok && (result.reference || result.afterwards) && <div className="after">{result.reference && <p><b>Full answer: </b><MathText text={result.reference} /></p>}{result.afterwards && <MathText text={result.afterwards} />}</div>}
+                  {missRow && p.onAside && (result.ok || wrongs >= 2) && <Contest key={item.id} answer={missRow} question={item.prompt} evidence={p.evidence} aside={aside} onAside={p.onAside} />}
                 </div>
               )}
               {stepBack && (

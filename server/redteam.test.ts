@@ -96,7 +96,7 @@ describe('red-team leak suite (leaksAny)', () => {
 describe('red-team through the server checks (stubbed model)', () => {
   const sealed = (it: Item) => sealItem(it.type === 'mcq' ? { type: 'mcq', prompt: 'p', options: it.options, correctIndex: it.correctIndex } : { type: 'number', prompt: 'p', answerNumber: it.answerNumber, answerUnit: it.answerUnit }) as any
   const caught = cases.filter((c) => rate.get(c.cat)!.ok === rate.get(c.cat)!.n && (MIN[c.cat] ?? 1) === 1)
-  it('diagnoseWith keeps a reteach that explains an answer, but withholds a leaking pattern and focus field', async () => {
+  it('diagnoseWith never tells the answer to a missed question, keeps a reteach that explains one not missed yet, and withholds a leaking pattern and focus field', async () => {
     const byItem = new Map<Item, string>()
     let n = 0
     for (const c of caught) {
@@ -105,8 +105,10 @@ describe('red-team through the server checks (stubbed model)', () => {
       const b = { attempts: [{ itemId: id, prompt: 'p', learnerAnswer: 'wrong', correct: false }] }
       const clean = { pattern: 'You skipped a step.', reteach: 'Use a new example.', focus: ['steps'] }
       const viaReteach = await diagnoseWith(b, async () => ({ ...clean, reteach: c.text }), fence)
-      expect(viaReteach.reteach, c.text).toBe(c.text) // teach fully: kept; the question is closed as taught-through
-      expect(viaReteach.taughtThrough, c.text).toEqual([id])
+      expect(leaksAny(viaReteach.reteach, [c.item]), c.text).toBe(false); expect(viaReteach.taughtThrough, c.text).toBeUndefined()
+      const open = await diagnoseWith({ attempts: [], openIds: [id] }, async () => ({ ...clean, reteach: c.text }), fence)
+      expect(open.reteach, c.text).toBe(c.text) // teach fully: kept; the question is closed as taught-through
+      expect(open.taughtThrough, c.text).toEqual([id])
       const viaPattern = await diagnoseWith(b, async () => ({ ...clean, pattern: c.text }), fence)
       expect(viaPattern.pattern, c.text).toBe(FALLBACK_PATTERN)
       const viaFocus = await diagnoseWith(b, async () => ({ ...clean, focus: [c.text.slice(0, 60)] }), fence)

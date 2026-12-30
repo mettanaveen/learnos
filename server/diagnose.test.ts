@@ -18,14 +18,18 @@ describe('diagnose', () => {
     expect(calls[0]).toContain('"correct":false') // the client said true; the sealed key says the answer was wrong
     expect(calls[0]).not.toContain('correctAnswer')
   })
-  it('retries once on a leak of an open item, then keeps the reteach and reports the question as taught-through', async () => {
+  it('retries once on a leak of an open item, then leaves the answer to a missed question out; an open one not missed yet is kept as taught-through', async () => {
     const a = mk('Pick the heaviest planet here', ['Jupiterlike', 'Mercurylike'], 0)
     let n = 0
     const leaky = { pattern: 'You compared by size.', reteach: 'The answer is Jupiterlike.', focus: ['size'] }
     const r = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Mercurylike', correct: false }] }, async () => { n++; return leaky }, fence)
     expect(n).toBe(2)
-    expect(r.reteach).toBe('The answer is Jupiterlike.')
-    expect(r.taughtThrough).toEqual([a.keyId])
+    expect(r.reteach).toBe(''); expect(r.taughtThrough).toBeUndefined() // the lesson's own explanation is shown again
+    const b = mk('Pick the lightest planet here', ['Saturnlike', 'Marslike'], 0)
+    const other = await diagnoseWith({ attempts: [], openIds: [b.keyId] }, async () => ({ ...leaky, reteach: 'The answer is Saturnlike.' }), fence)
+    expect(other.reteach).toBe('The answer is Saturnlike.'); expect(other.taughtThrough).toEqual([b.keyId])
+    const long = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Mercurylike', correct: false }] }, async () => ({ ...leaky, reteach: 'Mass tells how much matter there is, and size does not tell that by itself. It is Jupiterlike. Compare two balls of the same size first.' }), fence)
+    expect(long.reteach).toBe('Mass tells how much matter there is, and size does not tell that by itself. Compare two balls of the same size first.')
     expect(r.pattern).toBe('You compared by size.')
     const r2 = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Mercurylike', correct: false }] }, async () => ({ ...leaky, pattern: 'It is Jupiterlike.' }), fence)
     expect(r2.pattern).toBe(FALLBACK_PATTERN)
@@ -35,7 +39,10 @@ describe('diagnose', () => {
     let n = 0
     const r = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Stoneish', correct: false }] }, async () => (++n === 1 ? { ...good, reteach: 'Corkish floats.' } : good), fence)
     expect(r.reteach).toBe(good.reteach)
-    await gradeSealed(a.keyId, 1, '', noCheck); await gradeSealed(a.keyId, 1, '', noCheck) // two misses: released
+    for (let k = 0; k < 4; k++) await gradeSealed(a.keyId, 1, '', noCheck) // misses release nothing
+    const r2 = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Stoneish', correct: false }] }, async () => ({ ...good, reteach: 'Corkish floats.' }), fence)
+    expect(r2.reteach).toBe('')
+    await gradeSealed(a.keyId, 0, '', noCheck) // a right answer does
     const r3 = await diagnoseWith({ attempts: [{ itemId: a.keyId, prompt: 'p', learnerAnswer: 'Stoneish', correct: false }] }, async () => ({ ...good, reteach: 'Corkish floats.' }), fence)
     expect(r3.reteach).toBe('Corkish floats.')
   })

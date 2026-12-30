@@ -134,7 +134,7 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
   const byTopic = [...new Set(result.map(m=>m.conceptId))].map(id => { const all = result.filter(m=>m.conceptId===id); return { id, all:all.length, ok:all.filter(m=>m.ok).length } })
   return <details className="about" open={unfolded || undefined}>
     <summary>Independent practice exam</summary>
-    <p className="small">Test yourself on the topics you have started: 5 to 15 new questions, no hints, a clock if you want one, and the solutions afterwards. Your lesson progress does not change. Your AI provider sees the topic and earlier questions. Results are saved with your courses.</p>
+    <p className="small">Test yourself on the topics you have started: 5 to 15 new questions, no hints, a clock if you want one, and hints for what you missed afterwards. Your lesson progress does not change. Your AI provider sees the topic and earlier questions. Results are saved with your courses.</p>
     {!!outcomes.length && <details><summary>Syllabus coverage</summary>{outcomes.map(o=><p key={o.id}>{o.text} — {course.concepts.filter(c=>mapped(c.id).includes(o)).map(c=>c.title).join(', ') || 'Unmapped'} · {past.filter(m=>m.outcomes.includes(o.id)).length} checks on linked topics</p>)}</details>}
     {!batch.length && !result.length && !started.length && <p>Finish a step in a topic first. Then you can test yourself on it here.</p>}
     {!batch.length && !result.length && !!started.length && <fieldset disabled={busy}><legend>Topics</legend>
@@ -165,10 +165,10 @@ export default function ExamCheck({course,evidence,onOpen}:{course:Course;eviden
     {!!result.length && <div role="status"><b>{result.filter(m=>m.ok).length} of {result.length} correct</b>
       {byTopic.map(t => <p key={t.id}>{title(t.id)} · {t.ok} of {t.all}</p>)}</div>}
     {onOpen && byTopic.filter(t=>t.ok<t.all && title(t.id)).map(t => <p key={t.id}><button className="link" onClick={()=>onOpen(t.id)}>Go over {title(t.id)}</button></p>)}
-    {!!result.length && missed.map(({n,q,g}) => <details key={q.item.id}><summary>{missed.length>1 ? `See the right answer: ${n}. ${title(q.conceptId)}` : 'See the right answer'}</summary>
+    {!!result.length && missed.map(({n,q,g}) => <details key={q.item.id}><summary>{missed.length>1 ? `Try it again with hints: ${n}. ${title(q.conceptId)}` : 'Try it again with hints'}</summary>
       {q.item.figure && <Figure figure={q.item.figure} stems={[q.item.prompt]}/>}
       <p><MathText text={q.item.prompt}/></p>
-      <AfterMiss item={q.item} first={g} given={q.item.type==='mcq' ? q.item.options?.[q.choice??-1] : q.answer}/>
+      <AfterMiss item={q.item} first={g} given={q.item.type==='mcq' ? q.item.options?.[q.choice??-1] : q.answer} later="Another practice exam asks something new on this topic."/>
     </details>)}
     {!!result.length && <button onClick={()=>setRun(NONE)}>Another check</button>}
     {!!past.length && <details><summary>Past results · last {past.length} questions</summary>

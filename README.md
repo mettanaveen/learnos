@@ -24,7 +24,7 @@ Type any topic. learnos builds a course for it, live, and teaches it one small s
 - Builds a course from the topic, level and country you type in one text box. An AI writes it, so it can make mistakes. Check anything important.
 - Teaches in steps: notice, name, explain, quantify, model, formalise, design, frontier.
 - Aims for examples from your own country, and links to real sources.
-- Asks you to try before it tells you. Answers are checked on the server, so the tutor can't just reveal them.
+- Asks you to try before it tells you. Answers are checked on the server, so the tutor can't just reveal them. When you miss, you get hints, never the answer.
 - No streaks, points or posts. You move on when about 75% of your answers are right.
 
 ## Run it

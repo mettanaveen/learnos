@@ -4,7 +4,7 @@ import type { Evidence } from '../types.ts'
 
 export type SetAside = (e: Evidence, on: boolean, note?: { q?: string; why?: string }) => Promise<void> // rejects with a sentence for the learner
 
-// Under a miss whose full answer is shown: "I think this is marked wrong". The answer is set aside at once and counts neither way. No argument with the AI.
+// Under a miss, from the second one on: "I think this is marked wrong". The answer is set aside at once and counts neither way. No argument with the AI.
 export default function Contest({ answer, question, evidence, aside, onAside }: { answer: Evidence; question: string; evidence: Evidence[]; aside: Evidence[]; onAside: SetAside }) {
   const row = aside.find((x) => sameAnswer(x, answer)), on = !!row && isAside(row)
   const [why, setWhy] = useState('')

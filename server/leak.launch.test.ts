@@ -104,25 +104,23 @@ describe('the concept response never carries an answer key', () => {
 describe('gradeSealed timing', () => {
   const sealed = () => { const out = sealConcept(lesson()); return out.rungs[0].items as any[] }
   const never = async () => { throw new Error('no model') }
-  it('a wrong MCQ answer returns no afterwards and no reference; the second miss releases both', async () => {
+  it('a wrong MCQ answer returns no afterwards and no reference; nor does any later miss', async () => {
     const m = sealed().find((i) => i.type === 'mcq')
     const a = await gradeSealed(m.keyId, 1, undefined, never)
     expect(a).toMatchObject({ ok: false, afterwards: '', reference: '' })
-    const b = await gradeSealed(m.keyId, 2, undefined, never)
-    expect(b.ok).toBe(false)
-    expect(b.afterwards).not.toBe(''); expect(b.reference).toBe('A catalyst')
+    for (let k = 0; k < 6; k++) { const b = await gradeSealed(m.keyId, 1 + (k % 3), undefined, never); expect(b).toMatchObject({ ok: false, afterwards: '', reference: '' }); expect(JSON.stringify(b)).not.toMatch(/catalyst/i) }
   })
   it('a right answer releases both at once', async () => {
     const m = sealed().find((i) => i.type === 'mcq')
     const a = await gradeSealed(m.keyId, 0, undefined, never)
     expect(a.ok).toBe(true); expect(a.afterwards).not.toBe(''); expect(a.reference).toBe('A catalyst')
   })
-  it('a number question: wrong first, nothing leaked; exact value in the reference after 2 misses', async () => {
+  it('a number question: wrong first, nothing leaked, however often; the exact value with the right answer', async () => {
     const n = sealed().find((i) => i.type === 'number')
     const a = await gradeSealed(n.keyId, undefined, '5', never)
     expect(JSON.stringify(a)).not.toMatch(/\b4\b/)
-    const b = await gradeSealed(n.keyId, undefined, 'nope', never)
-    expect(b.reference).toMatch(/^4\b/)
+    for (const w of ['nope', '6', '7']) expect(JSON.stringify(await gradeSealed(n.keyId, undefined, w, never))).not.toMatch(/\b4\b/)
+    expect((await gradeSealed(n.keyId, undefined, '4', never)).reference).toMatch(/^4\b/)
   })
   it('number answers: "4", "4.0", "4 times", scientific forms are right; empty and junk are wrong and never throw', async () => {
     for (const [a, ok] of [['4', true], ['4.0', true], ['4 times', true], ['0.4e1', true], ['', false], ['abc', false], ['NaN', false], ['Infinity', false], ['−4', false]] as const) {
@@ -166,7 +164,7 @@ describe('HTTP /grade', () => {
       expect(r.json.code).toBe('KEY_GONE')
     }
   })
-  it('real round trip: concept, then wrong, wrong, right; payload carries no key before it is due', async () => {
+  it('real round trip: concept, then wrong, wrong, right; payload carries no key before the right answer', async () => {
     gemini(() => lesson())
     const c = await post('/concept', body)
     const m = c.json.rungs[0].items.find((i: any) => i.type === 'mcq')
@@ -177,9 +175,10 @@ describe('HTTP /grade', () => {
     expect(w1.raw).not.toMatch(/A catalyst|unchanged at the end/)
     expect(w1.json.afterwards).toBe(''); expect(w1.json.reference).toBe('')
     const w2 = await post('/grade', { keyId: m.keyId, choice: 2 })
-    expect(w2.json.reference).toBe('A catalyst')
+    expect(w2.raw).not.toMatch(/A catalyst|unchanged at the end/)
+    expect(w2.json.afterwards).toBe(''); expect(w2.json.reference).toBe('')
     const ok = await post('/grade', { keyId: m.keyId, choice: 0 })
-    expect(ok.json.ok).toBe(true)
+    expect(ok.json.ok).toBe(true); expect(ok.json.reference).toBe('A catalyst')
   })
   it('a text grade call returns only whitelisted fields', async () => {
     gemini((n) => (n === 1 ? lesson() : { verdict: 'correct', met: [], feedback: 'Good.', secret: 'x', referenceAnswer: 'LEAK' }))

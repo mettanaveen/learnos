@@ -27,7 +27,8 @@ function World({ start, show, fail }: { start: Evidence[]; show: (p: any) => Rea
   return <>{show({ evidence: counting(list), aside: list.filter(isAside), onEvidence: (e: Evidence) => setList((l) => [...l, e]),
     onAside: async (e: Evidence, on: boolean, note: object) => { if (fail) throw new Error(fail); setList((l) => l.map((x) => (sameAnswer(x, e) ? { ...x, aside: { ...x.aside, ...note, on, n: (x.aside?.n ?? 0) + 1, at: Date.now() } } : x))) } })}</>
 }
-const miss = async (n: number) => { await screen.findByText(`Question ${n}?`); fireEvent.click(screen.getByLabelText('B')); fireEvent.click(screen.getByText('Check')); await screen.findByText(/Full answer/) }
+const miss = async (n: number) => { await screen.findByText(`Question ${n}?`); fireEvent.click(screen.getByLabelText('B')); fireEvent.click(screen.getByText('Check')); await screen.findByText('Not quite yet.'); await twice() }
+const twice = async () => { fireEvent.click(screen.getByLabelText('B')); fireEvent.click(await screen.findByText(/^Check( again)?$/)); await screen.findByText(/or go on/) } // the link comes with the second miss
 
 it('mixed review: the miss is set aside at once, leaves the result, and can be counted again', async () => {
   render(<World start={[right(1), right(2), right(3)]} show={(p) => <MixedReview courses={[course]} demo onHome={() => {}} {...p} />} />)
@@ -43,17 +44,17 @@ it('mixed review: the miss is set aside at once, leaves the result, and can be c
   fireEvent.click(screen.getByText('Finish'))
   expect(screen.getByText('Done — 0 of 0 right, 1 set aside')).toBeTruthy()
 })
-it('no link before the full answer is shown, after a right answer, or when nothing was answered', async () => {
+it('no link after the first miss, after a right answer, or when nothing was answered', async () => {
   m.grade.mockResolvedValueOnce({ ok: false, feedback: '', afterwards: '', reference: '' })
   render(<World start={[right(1), right(2), right(3)]} show={(p) => <MixedReview courses={[course]} demo onHome={() => {}} {...p} />} />)
   await screen.findByText('Question 4?'); fireEvent.click(screen.getByLabelText('B')); fireEvent.click(screen.getByText('Check'))
-  await screen.findByText(/Try once more/); expect(screen.queryByText('I think this is marked wrong')).toBeNull()
+  await screen.findByText(/^Try again/); expect(screen.queryByText('I think this is marked wrong')).toBeNull()
   cleanup()
   m.grade.mockResolvedValue({ ok: true, feedback: '', afterwards: 'Because.', reference: 'A' })
   const list = [{ courseId: 'c', conceptId: 'c.a', title: 'Alpha', rung: 0, from: 0, at: 0, days: 8 }]
   render(<World start={[right(1), right(2), right(3)]} show={(p) => <Stick list={list} courses={[course]} onOpen={() => {}} onDone={() => {}} {...p} />} />)
   await screen.findByText('Question 4?'); fireEvent.click(screen.getByText('I don’t remember'))
-  await screen.findByText(/two tries/); fireEvent.click(screen.getByLabelText('A')); fireEvent.click(screen.getByText('Check again'))
+  await screen.findByText(/^Try again/); fireEvent.click(screen.getByLabelText('A')); fireEvent.click(screen.getByText('Check again'))
   await screen.findByText(/Full answer/); expect(screen.queryByText('I think this is marked wrong')).toBeNull()
 })
 it('a second one on the same topic is refused with the reason, and a refused save too', async () => {
@@ -67,7 +68,7 @@ it('a second one on the same topic is refused with the reason, and a refused sav
   await miss(4); fireEvent.click(screen.getByText('I think this is marked wrong'))
   expect((await screen.findByRole('alert')).textContent).toBe('No room.')
 })
-it('the lesson: set aside after the full answer, and reopening goes on with the next question', async () => {
+it('the lesson: set aside after the second miss, and reopening goes on with the next question', async () => {
   const st: CardState = { rung: 0, phase: 'practice', guess: '', explainShown: null, tried: [], idx: 0, batchStart: 0, hints: 0, answerDraft: '', choice: null, result: null, wrongs: 0, dismissed: [], note: '', ink: {}, diag: null, bridge: null }
   const card = (initial: CardState | null) => (p: any) => <ConceptCard intent={{ level: 'x', stage: 'high', subject: 's', region: 'r', topic: 't', goal: 'g' }} conceptTitle="Alpha" conceptId="c.a" pack={m.pack as ConceptPack} loading={false} loadError={null} demo={false} onMore={async () => 0} onRetry={() => {}} onRenew={async () => {}} initial={initial} onProgress={() => {}} onHome={() => {}} onCourse={() => {}} ceiling={3} depth="basic" prereqs={[]} onGoTo={() => {}} {...p} />
   render(<World start={[]} show={card(st)} />)
@@ -96,7 +97,7 @@ it('the new question is never the one set aside, and its answer is an ordinary o
   await screen.findByText('In another form?')
   expect(screen.queryByText(/It slipped/)).toBeNull()
   fireEvent.click(screen.getByLabelText('B')); fireEvent.click(screen.getByText('Check'))
-  await screen.findByText(/Full answer/)
+  await screen.findByText('Not quite yet.'); await twice()
   expect(all.at(-1)).toMatchObject({ itemId: 'i9', correct: false }); expect(all.at(-1)!.source).toBeUndefined()
   fireEvent.click(screen.getByText('I think this is marked wrong'))
   expect((await screen.findByRole('alert')).textContent).toMatch(/new question/)

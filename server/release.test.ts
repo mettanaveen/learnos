@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { gradeSealed, sealItem } from './seal.ts'
 
-// When the server lets go of an answer: after a right one, or after the second miss it graded itself. Reviews and tests count the first answer, so nothing of the key may leave before that.
+// When the server lets go of an answer: only after a right one. However often somebody misses, nothing of the key leaves (the owner's rule: hints, never the answer).
 const no = async () => ({ verdict: 'incorrect', feedback: 'The reason is Zebra force.' }) // a grader that quotes the key
 const base = { kind: 'core', hints: ['a', 'b', 'c'], afterwards: 'Afterword Quokka.' }
 const cases: [string, any, [unknown, string], [unknown, string]][] = [
@@ -13,15 +13,17 @@ const key = /zebra|quokka|7341/i
 const idx = (s: any, c: unknown) => (typeof c === 'string' ? s.options.indexOf(c) : c)
 
 for (const [name, raw, wrong, right] of cases) {
-  it(`${name}: no key with the question, none with the first miss, all of it with the second`, async () => {
+  it(`${name}: no key with the question, and none with any miss`, async () => {
     const s: any = sealItem(raw)
     expect(JSON.stringify({ ...s, options: undefined })).not.toMatch(key)
     expect(s.correctIndex).toBeUndefined(); expect(s.answerNumber).toBeUndefined()
     const first = await gradeSealed(s.keyId, idx(s, wrong[0]), wrong[1], no)
     expect(first).toMatchObject({ ok: false, reference: '', afterwards: '' })
     expect(JSON.stringify(first)).not.toMatch(key)
-    const second = await gradeSealed(s.keyId, idx(s, wrong[0]), wrong[1], no)
-    expect(second.ok).toBe(false); expect(second.reference).toMatch(key); expect(second.afterwards).toBe('Afterword Quokka.')
+    for (let k = 0; k < 8; k++) {
+      const more = await gradeSealed(s.keyId, idx(s, wrong[0]), wrong[1], no)
+      expect(more).toMatchObject({ ok: false, reference: '', afterwards: '' }); expect(JSON.stringify(more)).not.toMatch(key)
+    }
   })
   it(`${name}: a right answer brings the full answer`, async () => {
     const s: any = sealItem(raw)
@@ -29,6 +31,10 @@ for (const [name, raw, wrong, right] of cases) {
     expect(g.ok).toBe(true); expect(g.reference).toMatch(key); expect(g.afterwards).toBe('Afterword Quokka.')
   })
 }
+it('a hint of a written question that is its answer is replaced', () => {
+  const s: any = sealItem({ ...base, type: 'text', prompt: 'Why does ice float?', referenceAnswer: 'Ice is less dense than liquid water', hints: ['Compare the two weights.', 'Ice is less dense than liquid water.', 'Think of density: ice is less dense, water is liquid.'] })
+  expect(s.hints[0]).toBe('Compare the two weights.'); expect(s.hints.join(' ')).not.toMatch(/less dense/)
+})
 it('a grader that failed counts no miss: the next miss is still the first', async () => {
   const s: any = sealItem(cases[2][1])
   await expect(gradeSealed(s.keyId, null, 'No idea', async () => { throw new Error('offline') })).rejects.toThrow()

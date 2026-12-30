@@ -93,7 +93,7 @@ export default function Stick({ aside = [], onAside, back, list, courses, eviden
   const before = firstWrong(met, t.conceptId)
   const ok = !!result?.g?.ok, missed = !!result && !ok
   const note = !missed ? '' : result.g?.belief ? `A common reason for this answer: ${result.g.belief}` : result.g?.feedback ?? ''
-  const after = ok && item ? solutionOf(item, result!.g!, 0).afterwards : ''
+  const after = ok && item ? solutionOf(item, result!.g!).afterwards : ''
   const buttons = (done: boolean) => <>
     {missed && <button className={done ? 'primary' : ''} onClick={() => onOpen(t.courseId, t.conceptId)}>Go over it</button>}
     <button className={ok ? 'primary' : ''} onClick={i + 1 < round.length ? next : onDone}>{i + 1 < round.length ? 'Next topic' : 'See your page'}</button>

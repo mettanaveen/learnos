@@ -1,7 +1,7 @@
 import type { Item } from '../src/types.ts'
-import { leaksAny } from '../src/engine/leak.ts'
+import { leaksAny, statesAnswer, withoutAnswers } from '../src/engine/leak.ts'
 import { fmtNumber, gradeNumber, parseNumber } from '../src/engine/grade.ts'
-import { isClosed, isSolved, peekKey } from './seal.ts'
+import { isClosed, isSolved, peekKey, wasMissed } from './seal.ts'
 import { FALLBACK_PATTERN, validTag } from '../src/engine/errortags.ts'
 import { validMethod } from '../src/engine/methods.ts'
 import { DIAGNOSE_SYSTEM } from './prompts.ts'
@@ -68,9 +68,13 @@ export const SAFE_REEXPLAIN = 'Try it from the other direction: say the idea in 
 export async function reexplainChecked(b: any, run: (note?: string) => Promise<any>): Promise<any> {
   const open = (Array.isArray(b?.openIds) ? b.openIds.slice(0, 40) : []).map((x: unknown) => clip(x, 60)).filter((id: string) => !isClosed(id)).map((id: string) => peekKey(id)).filter((x: Item | undefined): x is Item => !!x)
   const r = await run()
-  if (!open.length || !leaksAny(String(r?.text ?? ''), open)) return r
+  if (!open.length || !statesAnswer(String(r?.text ?? ''), open)) return r
   const r2 = await run('NOTE: your last text stated the answer to a question that is still open. Explain with other numbers and examples and never state any open question\'s answer.')
-  const through = open.filter((i: Item) => leaksAny(String(r2?.text ?? ''), [i])).map((i: Item) => i.id)
+  // A question the learner missed gets hints, never its answer: what states it is left out of the new explanation.
+  const missedIds = new Set((Array.isArray(b?.missedIds) ? b.missedIds.slice(0, 40) : []).map((x: unknown) => clip(x, 60)))
+  const missed = open.filter((i: Item) => missedIds.has(i.id) || wasMissed(i.id))
+  if (r2 && missed.length) r2.text = withoutAnswers(String(r2.text ?? ''), missed) || SAFE_REEXPLAIN
+  const through = open.filter((i: Item) => !missed.includes(i) && leaksAny(String(r2?.text ?? ''), [i])).map((i: Item) => i.id)
   return through.length ? { ...r2, taughtThrough: through } : r2 // kept: the explanation is never thrown away; the questions it answered are closed by the client
 }
 
@@ -147,16 +151,19 @@ export async function diagnoseWith(b: any, ask: Ask, fence: Fence, withPlace: (i
   const reasoning = att.some((a) => !a.correct) && typeof b?.reasoning === 'string' ? b.reasoning.replace(/\p{Cc}/gu, ' ').trim().slice(0, 300) : ''
   const user = JSON.stringify(head) + block('LEARNER', JSON.stringify({ attempts: att.map(({ it: _i, ...a }) => a), ...(clip(b?.guess, 300).trim() ? { guess: clip(b.guess, 300).trim() } : {}), ...(reasoning ? { reasoning } : {}), methodHistory: list(b?.methodHistory, 4, 80), usedMethods: used, beliefs: list(b?.beliefs, 3, 140), ...profileOf(b, lean) })) + block('SHOWN', JSON.stringify(shown))
   const parse = (r: any) => ({ pattern: clip(r?.pattern, 300).trim(), reteach: clip(r?.reteach, 1100).trim(), focus: (Array.isArray(r?.focus) ? r.focus : []).slice(0, 3).map((x: unknown) => clip(x, 60).trim()).filter(Boolean), ...(validTag(r?.tag) ? { tag: validTag(r?.tag) } : {}), ...(list(r?.beliefs, 3, 140).length ? { beliefs: list(r?.beliefs, 3, 140) } : {}), ...(clip(r?.breaks, 160).trim() ? { breaks: clip(r?.breaks, 160).trim() } : {}), ...(validMethod(r?.method) ? { method: validMethod(r?.method) } : {}) })
-  const bad = (d: ReturnType<typeof parse>) => leaksAny(`${d.pattern} ${d.reteach} ${d.focus.join(' ')} ${d.beliefs?.join(' ') ?? ''} ${d.breaks ?? ''}`, open)
+  const bad = (d: ReturnType<typeof parse>) => statesAnswer(`${d.pattern} ${d.reteach} ${d.focus.join(' ')} ${d.beliefs?.join(' ') ?? ''} ${d.breaks ?? ''}`, open)
   const { r: first, repeated } = await methodChecked(used, (note) => ask(DIAGNOSE_SYSTEM, note ? user + '\n' + note : user), (r) => validMethod(r?.method))
   let d = parse(first)
   if (!d.pattern && !d.reteach) d = parse(await ask(DIAGNOSE_SYSTEM, user))
   if (bad(d)) d = parse(await ask(DIAGNOSE_SYSTEM, user + '\nNOTE: your last text stated the answer to a question that is still open. Teach the idea with other numbers and other examples, and never state any open question\'s answer.'))
   const flag = repeated && d.method && used.includes(d.method) ? { methodRepeated: true } : {}
   // Teach fully: a reteach that explains an open question's answer is KEPT. Those questions are reported as taught-through (the client closes them, no credit, and asks for fresh instances).
-  const through = open.filter((i) => leaksAny(d.reteach, [i])).map((i) => i.id)
+  // Not for a question the learner missed: that one gets hints, never its answer. What states it is left out; when too little is left, the lesson's own text is shown again.
+  const missedIds = new Set(att.filter((a) => !a.correct).map((a) => a.itemId)), missed = open.filter((i) => missedIds.has(i.id) || wasMissed(i.id))
+  d = { ...d, reteach: withoutAnswers(d.reteach, missed) }
+  const through = open.filter((i) => !missed.includes(i) && leaksAny(d.reteach, [i])).map((i) => i.id)
   if (bad(d)) {
-    const clean = (t: string) => !leaksAny(t, open)
+    const clean = (t: string) => !statesAnswer(t, open)
     return { ...d, pattern: clean(d.pattern) && d.pattern ? d.pattern : FALLBACK_PATTERN, focus: d.focus.filter(clean), beliefs: d.beliefs?.filter(clean), breaks: d.breaks && clean(d.breaks) ? d.breaks : undefined, ...(through.length ? { taughtThrough: through } : {}), ...flag }
   }
   return { ...(d.pattern ? d : { ...d, pattern: FALLBACK_PATTERN }), ...flag }

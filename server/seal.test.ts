@@ -24,10 +24,11 @@ describe('sealed items', () => {
     expect((await gradeSealed(n.keyId, null, '12', noCheck)).ok).toBe(true)
     expect((await gradeSealed(n.keyId, null, 'twelve', noCheck)).ok).toBe(false)
   })
-  it('release the explanation only after a right answer or two misses', async () => {
+  it('release the explanation only after a right answer, never after misses', async () => {
     const m: any = sealItem(mcq)
     expect((await gradeSealed(m.keyId, 1, '', noCheck)).afterwards).toBe('')
-    expect((await gradeSealed(m.keyId, 2, '', noCheck)).afterwards).toBe('The Sun makes its own light.')
+    for (let k = 0; k < 4; k++) expect(await gradeSealed(m.keyId, 2, '', noCheck)).toMatchObject({ afterwards: '', reference: '' })
+    expect((await gradeSealed(m.keyId, 0, '', noCheck)).afterwards).toBe('The Sun makes its own light.')
     const m2: any = sealItem(mcq)
     expect((await gradeSealed(m2.keyId, 0, '', noCheck)).afterwards).toBe('The Sun makes its own light.')
   })

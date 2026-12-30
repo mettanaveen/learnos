@@ -334,6 +334,8 @@ Ranked by gain for learning against work. The open bugs come first. Nothing here
 
 ### 2. After a miss in a review, the learner sees the right answer
 
+**Changed on 30 December 2026.** The owner decided against this: after a miss learnos gives hints and never the answer. So checks 28 and 29 are met in another way than this page asks for. The cost is known: without the right answer, choice questions can leave a wrong option in memory [R11]. The hints, the free further tries and the new question later are meant to soften that. Nobody has measured whether they do.
+
 - **Reason:** without feedback, choice questions can teach the wrong option [R11]. Errors help when a correction follows [R16] (summary).
 - **Smallest version:** the first answer still counts. After a miss: the note, one more try, then the full answer. The rule for when answers are released stays the same.
 - **Screens and flow:** Mixed review and "Did it stick?": "Not quite yet. Try once more" → full answer → Next. Practice exam: after "Submit all", each missed question opens the same way.

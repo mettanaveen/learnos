@@ -74,7 +74,7 @@ export default function MixedReview({ aside = [], onAside, courses, evidence, de
   const item = m.item
   const missed = !!result && !result.g.ok
   const hint = result && missed ? (result.g.belief ? `A common reason for this choice: ${result.g.belief}` : result.g.feedback) : ''
-  const after = result && !missed ? solutionOf(item, result.g, 0).afterwards : ''
+  const after = result && !missed ? solutionOf(item, result.g).afterwards : ''
   const go = (main: boolean) => <button className={main ? 'primary' : ''} onClick={next}>{i + 1 >= items.length ? 'Finish' : 'Next'}</button>
   return (
     <div className="testout">

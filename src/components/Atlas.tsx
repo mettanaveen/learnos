@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Course } from '../types.ts'
+import { withNeeds } from '../engine/needs.ts'
 import type { Shown } from '../engine/shown.ts'
 
 // The concept map: prerequisites flow left to right. Filled = understood, half = started, empty = not yet.
@@ -14,9 +15,10 @@ interface Props {
 
 export default function Atlas({ course, said, tops, due, onOpen }: Props) {
   const [zoom, setZoom] = useState(1)
+  const concepts = useMemo(() => withNeeds(course.concepts), [course.concepts])
   const layout = useMemo(() => {
     const depth = new Map<string, number>()
-    const byId = new Map(course.concepts.map((c) => [c.id, c]))
+    const byId = new Map(concepts.map((c) => [c.id, c]))
     const d = (id: string, seen: Set<string> = new Set()): number => {
       if (depth.has(id)) return depth.get(id)!
       if (seen.has(id)) return 0
@@ -26,9 +28,9 @@ export default function Atlas({ course, said, tops, due, onOpen }: Props) {
       depth.set(id, v)
       return v
     }
-    course.concepts.forEach((c) => d(c.id))
+    concepts.forEach((c) => d(c.id))
     const layers = new Map<number, string[]>()
-    course.concepts.forEach((c) => layers.set(depth.get(c.id)!, [...(layers.get(depth.get(c.id)!) ?? []), c.id]))
+    concepts.forEach((c) => layers.set(depth.get(c.id)!, [...(layers.get(depth.get(c.id)!) ?? []), c.id]))
     const pos = new Map<string, { x: number; y: number }>()
     const colW = 190
     const rowH = 84
@@ -38,7 +40,7 @@ export default function Atlas({ course, said, tops, due, onOpen }: Props) {
       ids.forEach((id, i) => pos.set(id, { x: 60 + dep * colW, y: 50 + i * rowH }))
     }
     return { pos, w: 120 + (Math.max(...layers.keys()) + 1) * colW, h: 60 + maxRows * rowH }
-  }, [course])
+  }, [concepts])
 
   return (
     <div className="atlas">
@@ -49,7 +51,7 @@ export default function Atlas({ course, said, tops, due, onOpen }: Props) {
       </div>
       <div className="atlaswrap">
         <svg width={layout.w * zoom} height={layout.h * zoom} viewBox={`0 0 ${layout.w} ${layout.h}`} role="group" aria-label="Concept map">
-          {course.concepts.flatMap((c) =>
+          {concepts.flatMap((c) =>
             c.prereqs.filter((p) => layout.pos.has(p)).map((p) => {
               const a = layout.pos.get(p)!
               const b = layout.pos.get(c.id)!

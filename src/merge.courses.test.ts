@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, stampEdit } from './courses.ts'
+import { applyEdit, mergeCourse, stampEdit } from './courses.ts'
+import { withNeeds } from './engine/needs.ts'
+import { unmetPrereqs } from './engine/depth.ts'
 import { mergeBackups } from './merge.ts'
 
 const NOW = Date.now()
@@ -31,7 +33,7 @@ describe('one course on two devices', () => {
   it('topics added on both devices are all there, each behind a topic of the course', () => {
     for (const t of both(laptop, write(base, { concepts: [...base.concepts, added('t2', 'b')] }, NOW))) {
       expect(ids(t).sort()).toEqual(['a', 'b', 't1', 't2'])
-      t.courses[0].concepts.forEach((c: any, i: number, all: any[]) => { if (i) expect(all.slice(0, i).map((x) => x.id)).toContain(c.prereqs[0]) })
+      withNeeds(t.courses[0].concepts).forEach((c: any, i: number, all: any[]) => { if (i) expect(all.slice(0, i).map((x) => x.id)).toContain(c.prereqs[0]) })
     }
   })
   it('a re-planned course keeps its new plan; a topic added elsewhere meanwhile is put on it, dropped ones do not return', () => {
@@ -85,14 +87,43 @@ describe('two tabs: only what changed is written', () => {
     const plan: any = write(base, { concepts: [k('new'), k('a')], previous: { at: NOW - 40_000, query: '', concepts: base.concepts }, rebuiltAt: NOW - 40_000 }, NOW - 40_000)
     const next = { ...base, concepts: [...base.concepts, added('t2', 'b')], addedFromClass: { 'c.t2': 'x' } }
     const out: any = { ...applyEdit(plan, base, next), ...stampEdit(['concepts', 'addedFromClass'], plan, NOW) }
-    expect(ids({ courses: [out] })).toEqual(['new', 'a', 't2']); expect(out.concepts[2].prereqs).toEqual(['c.a'])
+    expect(ids({ courses: [out] })).toEqual(['new', 'a', 't2']); expect(withNeeds(out.concepts as any[])[2].prereqs).toEqual(['c.a'])
     const sync = (list: any[]) => list.reduce((x, y) => mergeBackups({ tables: { courses: [y] }, local: {} } as any, { tables: { courses: [x] }, local: {} } as any).tables.courses[0])
     expect(sync([plan, laptop, out]).concepts).toEqual(sync([out, plan, laptop]).concepts); expect(sync([laptop, out, plan]).concepts).toEqual(sync([plan, out, laptop]).concepts)
+  })
+  it('a topic added to one the new plan dropped keeps what it started from: the same on every device, and right again when the dropped topic comes back', () => {
+    const plan: any = write(base, { concepts: [k('new'), k('a')], previous: { at: NOW - 40_000, query: '', concepts: base.concepts }, rebuiltAt: NOW - 40_000 }, NOW - 40_000)
+    const one: any = write(plan, { concepts: [...plan.concepts, added('t1', 'a')], addedFromClass: { 'c.t1': 'x' } }, NOW - 30_000), two: any = write(base, { concepts: [...base.concepts, added('t2', 'b')], addedFromClass: { 'c.t2': 'x' } }, NOW - 20_000)
+    const back: any = { ...base, updatedAt: NOW, at: { '': NOW } } // an older backup restored later
+    const sync = (list: any[]) => list.reduce((x, y) => mergeBackups({ tables: { courses: [y] }, local: {} } as any, { tables: { courses: [x] }, local: {} } as any).tables.courses[0])
+    for (const order of [[plan, one, two], [plan, two, one], [two, one, plan]]) {
+      const got = sync(order).concepts
+      expect(got.map((c: any) => [c.id, ...c.prereqs])).toEqual([['c.new'], ['c.a'], ['c.t1', 'c.a'], ['c.t2', 'c.b']])
+      expect(withNeeds(got as any[])[3].prereqs).toEqual(['c.t1']); expect(unmetPrereqs([], { concepts: got }, 'c.t2')).toEqual(['c.t1']) // the lock says the same
+    }
+    for (const order of [[plan, two, back], [two, plan, back], [back, two, plan]]) expect(sync(order).concepts.map((c: any) => [c.id, ...c.prereqs])).toEqual([['c.a'], ['c.b', 'c.a'], ['c.t2', 'c.b']])
   })
   it('a topic it took out goes, a removed field goes', () => {
     const b2: any = { ...base, examDate: 'x' }, { examDate: _e, ...rest } = b2
     const out: any = applyEdit({ ...stored, examDate: 'x' }, b2, { ...rest, concepts: [base.concepts[0]] })
     expect(ids({ courses: [out] })).toEqual(['a', 't1']); expect('examDate' in out).toBe(false)
-    expect(out.concepts[1].prereqs).toEqual(['c.a'])
+    expect(withNeeds(out.concepts as any[])[1].prereqs).toEqual(['c.a'])
   })
+})
+
+it('topics added by the learner stand in the order they were added, whatever plan they come from (#115)', () => {
+  const k = (id: string) => ({ id, title: id, oneLine: '', prereqs: [] })
+  const first = 'c.tmywpnhll', second = 'c.tmywpnutm'
+  const old = { id: 'c', concepts: [k('c.k1'), k(second), k('c.r1'), k(first)], addedFromClass: { [first]: '1 Dec', [second]: '1 Dec' }, updatedAt: 10, at: { '': 1, concepts: 10 } }
+  const plan = { id: 'c', concepts: [k('c.k1')], previous: { at: 20, query: '', concepts: [k('c.k1'), k('c.r1')] }, rebuiltAt: 20, addedFromClass: {}, updatedAt: 20, at: { '': 1, concepts: 20, rebuiltAt: 20, previous: 20 } }
+  for (const [a, b] of [[old, plan], [plan, old]]) expect(mergeCourse(a, b, plan, (t) => t).concepts.map((x: { id: string }) => x.id)).toEqual(['c.k1', first, second])
+})
+it('a pasted list of twelve topics, and a topic put in on purpose, keep their order when devices sync (#115)', () => {
+  const k = (id: string, ...prereqs: string[]) => ({ id: `c.${id}`, title: id, oneLine: '', prereqs })
+  const list = Array.from({ length: 12 }, (_, i) => k(`tmywpnhll${i}`)), order = [k('k1'), k('mmywpzzzz0'), ...list, k('mmywpzzzz1')]
+  const mine = { id: 'c', concepts: order, updatedAt: 10, at: { '': 1, concepts: 10 } }, theirs = { id: 'c', concepts: [k('k1')], updatedAt: 5, at: { '': 1, concepts: 5 } }
+  const replanned = { ...theirs, previous: { at: 20, query: '', concepts: [k('k1')] }, rebuiltAt: 20, updatedAt: 20, at: { '': 1, concepts: 20, rebuiltAt: 20, previous: 20 } }
+  const ids = (a: any, b: any, win: any) => mergeCourse(a, b, win, (t) => t).concepts.map((x: { id: string }) => x.id)
+  for (const [a, b] of [[mine, theirs], [theirs, mine]]) expect(ids(a, b, mine)).toEqual(order.map((x) => x.id))
+  for (const [a, b] of [[mine, replanned], [replanned, mine]]) expect(ids(a, b, replanned)).toEqual([...['k1'], ...list.map((x) => x.id.slice(2)), 'mmywpzzzz0', 'mmywpzzzz1'].map((x) => `c.${x}`))
 })

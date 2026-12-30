@@ -20,14 +20,24 @@ const twoDays = (page: Page) => page.evaluate(async () => {
   await new Promise((ok) => { tx.oncomplete = ok }); d.close()
 })
 
-test('a skipped topic says "Skipped", also after a reload', async ({ page }) => {
+test('a topic that is still closed is said to be closed before the learner leaves; the skipped one says "Skipped", also after a reload', async ({ page }) => {
   await setup(page); await newCourse(page); await openFirstLesson(page); await batch(page, 'wrong')
-  await page.getByRole('button', { name: /^Skip to next topic/ }).first().click()
+  await expect(page.getByRole('button', { name: /^Skip to next topic/ })).toHaveCount(0)
+  await expect(page.getByText(/^“.*Core rules” is still closed\. It opens after “.*Foundations”\.$/)).toBeVisible()
+  const leave = page.getByRole('button', { name: 'Skip this topic for now and read what the next one is about →' })
+  await leave.scrollIntoViewIfNeeded(); await both(page, 'closed')
+  await leave.click()
+  await expect(page.getByText('This one opens after the fundamentals.')).toBeVisible()
   const first = page.locator('.contents .crow').first()
   await expect(first).toContainText('Skipped'); await expect(page.locator('.ccount')).toHaveText('0 of 6 topics understood')
   await both(page, 'skipped')
   await page.waitForTimeout(600); await page.reload(); await expect(first).toContainText('Skipped')
   await home(page); await expect(page.locator('.dots i').first()).toHaveAttribute('title', 'Skipped')
+})
+test('once the first step is understood, "Skip to next topic" opens the next one', async ({ page }) => {
+  await setup(page); await newCourse(page); await openFirstLesson(page); await batch(page, 'right')
+  await page.getByRole('button', { name: /^Skip to next topic: .*Core rules/ }).click()
+  await expect(page.getByRole('button', { name: 'Start the lesson' })).toBeVisible(); await expect(page.getByText('This one opens after the fundamentals.')).toHaveCount(0)
 })
 test('one step of a topic: "in part" everywhere, and the copies say what they prove', async ({ page }) => {
   await setup(page); await newCourse(page); await openFirstLesson(page); await batch(page, 'right'); await page.waitForTimeout(800)

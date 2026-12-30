@@ -1,3 +1,4 @@
+import { withNeeds } from './needs.ts'
 import type { ConceptPack, Course, Evidence, Item } from '../types.ts'
 import { interleave } from './habits.ts'
 import { isTestOut, rungPassed, started, topMastered } from './depth.ts'
@@ -37,7 +38,7 @@ export function reviewsOf(ev: Evidence[]): Review[] {
 // Implicit credit: a right answer on a concept also exercises what it builds on. Direct prerequisites weigh 0.5, then 0.25, 0.125 (depth 3).
 // Pure: ancestors of a concept with their weights (the strongest path wins).
 export function ancestors(course: Pick<Course, 'concepts'>, conceptId: string, maxDepth = 3): Map<string, number> {
-  const byId = new Map(course.concepts.map((k) => [k.id, k]))
+  const byId = new Map(withNeeds(course.concepts).map((k) => [k.id, k]))
   const out = new Map<string, number>()
   let layer = [conceptId]
   for (let depth = 1; depth <= maxDepth && layer.length; depth++) {

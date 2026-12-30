@@ -5,6 +5,7 @@ import { fieldOf } from '../types.ts'
 import type { Ask, Clarification, Course, Depth, Evidence, Outline } from '../types.ts'
 import CheckThese, { Assumptions } from './CheckThese.tsx'
 import { outcomeRows } from '../engine/outcomes.ts'
+import { withNeeds } from '../engine/needs.ts'
 import { shownOf } from '../engine/shown.ts'
 import { DEFAULT_CONFIG, DEMO_CONFIG, topMastered } from '../engine/depth.ts'
 import { DEPTHS, LEVELS, STAGE_NAME, ceilingOf, depthOf, levelName } from '../engine/levels.ts'
@@ -248,7 +249,7 @@ export default function CourseView({ course, courses, evidence, demo, onOpen, on
                 <h3>{next.title}</h3>
                 <p>{next.oneLine}</p>
                 {(next.links ?? []).filter((l) => titleOf(l.to)).map((l) => <p key={l.to + l.kind} className="muted small">Related: {titleOf(l.to)} ({l.kind.replace(/-/g, ' ')})</p>)}
-                {next.prereqs.map(titleOf).filter(Boolean).length > 0 && <p className="muted small">Builds on {next.prereqs.map(titleOf).filter(Boolean).join(', ')}</p>}
+                {((from) => from.length > 0 && <p className="muted small">Builds on {from.join(', ')}</p>)((withNeeds(course.concepts).find((k) => k.id === next.id) ?? next).prereqs.map(titleOf).filter(Boolean))}
                 <div className="row"><button className="primary" onClick={() => onOpen(next.id)}>{(tops.get(next.id) ?? -2) === -1 ? 'Continue' : 'Start'}</button></div>
               </div>
             ) : (

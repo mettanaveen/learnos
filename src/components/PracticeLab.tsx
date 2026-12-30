@@ -17,7 +17,7 @@ export default function PracticeLab({subject}:{subject:string}) {
     <p className="small">Use * for multiplication and ^ for powers. Only arithmetic expressions run here.</p>
     <button disabled={!expr.trim()} onClick={()=>set(true)}>Run three tests</button>
     {run && <div role="status"><p>Unit check · {run.dimensions}</p>
-      {run.rows.map((r,i)=><p key={i}>{Object.entries(r.args).map(([k,n])=>k+' = '+n).join(', ')} → {r.actual??'Invalid expression'} · {r.pass?'Passed':'Expected '+r.expected}</p>)}</div>}
+      {run.rows.map((r,i)=><p key={i}>{Object.entries(r.args).map(([k,n])=>k+' = '+n).join(', ')} → {r.actual??'Invalid expression'} · {r.pass?'Passed':r.actual===null?'Not passed':r.actual>r.expected?'Too large':'Too small'}</p>)}</div>}
     {index===0 && <details><summary>Experiment with the ideal converter</summary>
       <label>Input voltage · {v} V<input type="range" min="1" max="60" value={v} onChange={e=>voltage(+e.target.value)}/></label>
       <label>Duty ratio · {d}%<input type="range" min="5" max="95" value={d} onChange={e=>duty(+e.target.value)}/></label>

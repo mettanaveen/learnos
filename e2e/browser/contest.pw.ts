@@ -17,7 +17,7 @@ test('a contested miss does not count, is listed, and comes back as a new questi
   const first = await page.getByText(/In Calculus.*\(set 0\)/).first().textContent()
   await answer(page, 'wrong'); await expect(link(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Check' }).click()
-  await expect(page.getByText(/Full answer/)).toBeVisible()
+  await expect(link(page)).toBeVisible(); await expect(page.getByText(/Full answer/)).toHaveCount(0)
   await link(page).click()
   await expect(page.getByText('Set aside. It does not count.')).toBeVisible()
   await page.getByLabel(/What is wrong with it/).fill('My answer means the same')

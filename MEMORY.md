@@ -23,7 +23,8 @@ Everything here comes from the code, the Git history or measured runs. Add the s
 - The learner tries before being told. Answers are checked on the server and are not sent with the question.
 - No streaks, points, posts or tracking. No emoji in the interface.
 - A learner moves on at about 75% right (`PASS_RATE` in `src/engine/suggestNext.ts`).
-- Teaching is never shortened to hide an answer. A question that gives itself away is dropped instead.
+- **After a miss: hints, never the answer** (owner, 30 December 2026). The answer and why appear only after a right one, in lessons, reviews, the practice exam and formula cards. Each miss opens one more hint, three at most, and going on is always possible, without credit. The server holds the rule (`gradeSealed`), and `src/components/hints.test.tsx` checks the screens. It goes against benchmark step 2, which showed the answer after two misses.
+- Teaching is never shortened to hide an answer. A question that gives itself away is dropped instead. One exception, from the rule above: a new explanation after a miss leaves out the sentences that state the answer to the missed question.
 - Keys and learning data stay on the learner's computer. Topics and written answers do go to the AI provider the learner chose, and the app says so.
 - Calculated answers have a 1% margin. Years and counts must be exact. A comma followed by three digits is a thousands separator.
 - English only. MIT licence.

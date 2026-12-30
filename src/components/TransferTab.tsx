@@ -63,7 +63,7 @@ export default function TransferTab({ course, courses, evidence, demo }: { cours
           </div>
           {ch.hints.slice(0, hints).map((h, i) => (<p key={i} className="muted">Nudge {i + 1}: {h}</p>))}
           {res && <p role="status">{res.ok ? 'Yes, that works.' : 'Not there yet.'} {res.feedback}</p>}
-          {res?.afterwards && <p className="small muted">{res.afterwards}</p>}
+          {res?.ok && res.afterwards && <p className="small muted">{res.afterwards}</p>}
         </div>
       )}
     </div>

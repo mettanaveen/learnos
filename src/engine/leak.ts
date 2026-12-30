@@ -110,6 +110,22 @@ export function overlapsReference(text: string, reference: string): boolean {
   return false
 }
 
+// Repeats a written answer nearly word for word: all of a short one, or eight words in a row. For teaching text, which may use the same words to explain the idea.
+const quotes = (text: string, reference: string): boolean => {
+  const rw = clean(reference).split(' ').map(stripEdge).filter(Boolean), tt = ` ${clean(text).split(' ').map(stripEdge).filter(Boolean).join(' ')} `, n = Math.min(8, rw.length)
+  if (n < 3) return false
+  for (let i = 0; i + n <= rw.length; i++) if (tt.includes(` ${rw.slice(i, i + n).join(' ')} `)) return true
+  return false
+}
+/** A new explanation states the answer to one of these questions. */
+export const statesAnswer = (text: string, items: Item[]): boolean => items.some((it) => leaks(text, it) || (it.type === 'text' && quotes(text, it.referenceAnswer)))
+/** An explanation for somebody who missed these questions: the sentences that state an answer are left out. '' when too little is left to help. */
+export function withoutAnswers(text: string, items: Item[]): string {
+  if (!statesAnswer(text, items)) return text
+  const left = text.split(/(\n+)/).map((p) => (/^\n+$/.test(p) ? p : p.split(/(?<=[.!?])\s+/).filter((s) => !statesAnswer(s, items)).join(' '))).join('').replace(/\n{3,}/g, '\n\n').trim()
+  return left.length < 60 || statesAnswer(left, items) ? '' : left
+}
+
 export function leaks(hint: string, item: Item, depth = 0): boolean {
   if (depth === 0 && decodedTokens(hint).some((d) => leaks(d, item, 1))) return true
   const h = clean(hint)
@@ -148,7 +164,7 @@ export function sanitizeItem(item: Item): { item: Item; replaced: number } {
   const genericHints: boolean[] = []
   const hints = [0, 1, 2].map((i) => {
     const h = item.hints?.[i]
-    genericHints[i] = !h || leaks(h, item)
+    genericHints[i] = !h || leaks(h, item) || (item.type === 'text' && overlapsReference(h, item.referenceAnswer))
     if (genericHints[i]) {
       replaced++
       return SAFE_HINTS[i]

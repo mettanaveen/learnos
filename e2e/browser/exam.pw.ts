@@ -5,7 +5,8 @@ import { answer, newCourse, openFirstLesson, shot } from './flow.ts'
 
 const fits = (page: Page) => page.evaluate(() => { const m = document.querySelector('#main') ?? document.documentElement; return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= innerWidth })
 test.use({ viewport: { width: 390, height: 844 } })
-test('five questions with a clock: a reload keeps answers and time, a failed question is left out, solutions come afterwards', async ({ page }) => {
+test.afterEach(() => { fake.tweak = undefined }) // the next file shares this fake AI
+test('five questions with a clock: a reload keeps answers and time, a failed question is left out, hints come afterwards', async ({ page }) => {
   test.slow()
   await setup(page)
   await newCourse(page)
@@ -41,7 +42,7 @@ test('five questions with a clock: a reload keeps answers and time, a failed que
   await shot(page, 'exam-submit')
   await page.getByRole('button', { name: 'Submit all answers' }).click()
   await expect(page.getByText('2 of 4 correct')).toBeVisible()
-  await expect(page.getByText(/^See the right answer/)).toHaveCount(2)
+  await expect(page.getByText(/^Try it again with hints/)).toHaveCount(2)
   await page.getByText('2 of 4 correct').scrollIntoViewIfNeeded()
   await shot(page, 'exam-result'); expect(await fits(page)).toBe(true)
   await expect(page.getByText(/concepts at your target so far/)).toHaveText(progress!) // marks change no progress

@@ -370,7 +370,7 @@ export async function gradeItem(item: Item, a: { choice?: number | null; answer?
   return { ok: r.verdict === 'correct', feedback: r.feedback, afterwards: '' }
 }
 
-export const reexplain = async (intent: Intent, concept: string, failed: string, failedStyle: string, learnerSaid: string, alreadyShown: string[] = [], requests = 0, wrong?: { wrongAttempts: Weak['wrong']; lastDiagnosis: string }, openIds: string[] = [], profile?: Profile, teach?: TeachCtx) => {
+export const reexplain = async (intent: Intent, concept: string, failed: string, failedStyle: string, learnerSaid: string, alreadyShown: string[] = [], requests = 0, wrong?: { wrongAttempts: Weak['wrong']; lastDiagnosis: string; missedIds?: string[] }, openIds: string[] = [], profile?: Profile, teach?: TeachCtx) => {
   const r = await post<any>('reexplain', { intent, concept, failed, failedStyle, learnerSaid, alreadyShown: alreadyShown.slice(-6), requests, ...(wrong ?? {}), openIds: openIds.slice(0, 40), ...(profile ?? {}), ...ctxBody(teach) })
   const text = str(r?.text)
   if (!text) throw new ApiError('BAD_SHAPE', 'No new explanation came back. Try again.')

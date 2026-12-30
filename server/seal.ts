@@ -57,7 +57,8 @@ function load(): Map<string, Item> {
 // Read-only look-ups for the diagnosis: the key never leaves the server, but the server may reason with it.
 export const peekKey = (id: string): Item | undefined => load().get(id)
 export const isSolved = (id: string) => solved.has(id) // the server graded it right at least once
-export const isClosed = (id: string) => solved.has(id) || (misses.get(id) ?? 0) >= 2 // answer already shown to the learner
+export const isClosed = isSolved // only a right answer shows the answer: a miss never does, however many there are
+export const wasMissed = (id: string) => misses.has(id) && !solved.has(id)
 export function saveKeys() { save() }
 function save(retry = true) {
   const s = load()
@@ -315,8 +316,8 @@ function beliefOf(item: Item, choice: unknown): string {
   return b && !tells.test(b) && !leaksAny(b, [item]) && !overlapsReference(b, item.referenceAnswer) && !overlapsReference(b, str(item.options?.[item.correctIndex ?? -1])) ? b : ''
 }
 
-// `check` grades free text (the model); everything else is decided here. The explanation after the answer is released only on a right
-// answer or after two misses counted here, so a learner cannot ask for it early.
+// `check` grades free text (the model); everything else is decided here. The answer and the explanation are released only on a right
+// answer. After a miss, however many there were, the learner gets hints and never the answer.
 export async function gradeSealed(keyId: string, choice: unknown, answer: unknown, check: (q: string, ref: string, ans: string) => Promise<any>): Promise<Graded> {
   const item = load().get(keyId)
   if (!item) throw new KeyGone('This question has expired. Reload the lesson to get a fresh one.')
@@ -347,9 +348,8 @@ export async function gradeSealed(keyId: string, choice: unknown, answer: unknow
   if (!ok) misses.set(keyId, n)
   else { solved.add(keyId); if (solved.size > 5000) solved.delete(solved.values().next().value!) }
   if (misses.size > 5000) misses.delete(misses.keys().next().value!)
-  if (item.type === 'text' && !ok && n < 2 && feedback && overlapsReference(feedback, item.referenceAnswer)) feedback = SAFE_HINTS[1] // the grader quoted the reference before it is due
-  const due = ok || n >= 2 // after a right answer or 2 misses the learner gets the full solution: the reference answer and the explanation
-  const reference = !due ? '' : item.type === 'mcq' ? str(item.options?.[item.correctIndex ?? -1]) : item.type === 'number' ? `${fmtNumber(item.answerNumber as number)}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer
+  if (item.type === 'text' && !ok && feedback && overlapsReference(feedback, item.referenceAnswer)) feedback = SAFE_HINTS[1] // the grader quoted the reference
+  const reference = !ok ? '' : item.type === 'mcq' ? str(item.options?.[item.correctIndex ?? -1]) : item.type === 'number' ? `${fmtNumber(item.answerNumber as number)}${item.answerUnit ? ' ' + item.answerUnit : ''}` : item.referenceAnswer
   const belief = !ok && item.type === 'mcq' ? beliefOf(item, choice) : ''
-  return { ok, verdict, feedback, afterwards: due ? item.afterwards : '', reference, ...(belief ? { belief } : {}) }
+  return { ok, verdict, feedback, afterwards: ok ? item.afterwards : '', reference, ...(belief ? { belief } : {}) }
 }

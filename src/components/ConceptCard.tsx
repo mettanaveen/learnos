@@ -299,6 +299,7 @@ export default function ConceptCard(p: Props) {
   const [tried, setTried] = useState<string[]>(I?.tried ?? [])
   const [idx, setIdx] = useState(I?.idx ?? 0)
   const [hints, setHints] = useState(I?.hints ?? 0)
+  const [looked, setLooked] = useState(I?.looked ?? false)
   const [answer, setAnswer] = useState(I?.answerDraft ?? '')
   const [choice, setChoice] = useState<number | null>(I?.choice ?? null)
   const [result, setResult] = useState<Result>(I?.result ?? null)
@@ -399,7 +400,7 @@ export default function ConceptCard(p: Props) {
   const kept = useRef({ note, noteV: I?.noteV, noteParts: I?.noteParts, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
-    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
+    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, looked, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
     if (known.current && now.every((v, i) => Object.is(v, known.current![i]))) return
     const quiet = !known.current || byItself.current
     known.current = now
@@ -407,8 +408,8 @@ export default function ConceptCard(p: Props) {
     if (quiet) return
     const k = kept.current
     kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), noteParts: note === k.note ? k.noteParts : undefined, ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
-    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
-  }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
+    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, looked, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
+  }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, looked, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 
   // Reopening: the current question comes from the answers on record (the first one in this batch with none), so it cannot drift from the saved position. Runs once, when the step's questions are known.
   const reconciled = useRef(false)
@@ -446,6 +447,7 @@ export default function ConceptCard(p: Props) {
 
   function resetItem() {
     setHints(0)
+    setLooked(false)
     setAnswer('')
     setChoice(null)
     setResult(null)
@@ -500,6 +502,7 @@ export default function ConceptCard(p: Props) {
 
   const items = rung.items
   const item: Item | undefined = items[idx]
+  const unanswered = !!item && wrongs === 0 && !given.some((e) => e.itemId === item.id)
   const missRow = item && given.filter((e) => e.itemId === item.id && e.conceptId === p.conceptId && !e.correct).at(-1)
   const shownExplain = explainText?.text ?? rung.explanation
   const showDiag = !!diag && !explainText
@@ -644,7 +647,7 @@ export default function ConceptCard(p: Props) {
     if (!ok && feedback && leaksAny(feedback, [item])) feedback = SAFE_HINTS[1]
     const seen = given.some((e) => e.itemId === item.id)
     if (wrongs === 0 && !result && !seen) {
-      p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: hints, answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
+      p.onEvidence({ format: item.type, itemId: item.id, conceptId: p.conceptId, rung: rung.rung, kind: item.kind, correct: ok, hintsUsed: Math.max(hints, looked ? 1 : 0), answer: (item.type === 'mcq' ? item.options?.[choice ?? -1] ?? '' : answer).slice(0, 400), session: sessionId(), at: Date.now(), ms: Date.now() - shownAt.current })
     }
     // a first miss always leaves something to work with: the likely idea behind it, the grader's note, or the first hint
     if (!ok && wrongs === 0 && !feedback && !belief) feedback = openHint()
@@ -859,7 +862,7 @@ export default function ConceptCard(p: Props) {
         <>
           <h1 className="sr">{p.conceptTitle}</h1>
           <div className="muted small" ref={qRef} tabIndex={-1}>
-            Question {idx + 1 - batchStart} of {items.length - batchStart} · {item.kind === 'transfer' ? 'new situation' : item.kind === 'why' ? 'explain why' : 'try it'} · <button className="link small" onClick={() => setPhase('explain')}>Show explanation</button>
+            Question {idx + 1 - batchStart} of {items.length - batchStart} · {item.kind === 'transfer' ? 'new situation' : item.kind === 'why' ? 'explain why' : 'try it'} · <button className="link small" onClick={() => { if (unanswered) setLooked(true); setPhase('explain') }}>Show explanation</button>{unanswered && <span className="small"> Counts as one hint</span>}
           </div>
           <div>
               {rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}

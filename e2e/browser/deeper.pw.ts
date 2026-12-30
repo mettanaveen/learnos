@@ -52,7 +52,9 @@ test('steps that could not be written still count, with the reason and a way to 
   await steps(page, '1 of 7 steps passed')
   await expect(page.getByText(WHY)).toBeVisible()
   expect(new Set(asked)).toEqual(new Set(['1,2'])) // never a later step while an earlier one is missing
+  const refused = page.waitForResponse((r) => r.url().includes('/api/concept') && r.status() === 429)
   await page.getByRole('button', { name: 'Try again' }).click() // refused once more: the reason comes back
+  await refused // until then the old reason can still be on the page, and allow() would let this request through
   await expect(page.getByText(WHY)).toBeVisible()
   allow()
   await page.getByRole('button', { name: 'Try again' }).click()

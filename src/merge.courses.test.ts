@@ -118,3 +118,12 @@ it('topics added by the learner stand in the order they were added, whatever pla
   const plan = { id: 'c', concepts: [k('c.k1')], previous: { at: 20, query: '', concepts: [k('c.k1'), k('c.r1')] }, rebuiltAt: 20, addedFromClass: {}, updatedAt: 20, at: { '': 1, concepts: 20, rebuiltAt: 20, previous: 20 } }
   for (const [a, b] of [[old, plan], [plan, old]]) expect(mergeCourse(a, b, plan, (t) => t).concepts.map((x: { id: string }) => x.id)).toEqual(['c.k1', first, second])
 })
+it('a pasted list of twelve topics, and a topic put in on purpose, keep their order when devices sync (#115)', () => {
+  const k = (id: string, ...prereqs: string[]) => ({ id: `c.${id}`, title: id, oneLine: '', prereqs })
+  const list = Array.from({ length: 12 }, (_, i) => k(`tmywpnhll${i}`)), order = [k('k1'), k('mmywpzzzz0'), ...list, k('mmywpzzzz1')]
+  const mine = { id: 'c', concepts: order, updatedAt: 10, at: { '': 1, concepts: 10 } }, theirs = { id: 'c', concepts: [k('k1')], updatedAt: 5, at: { '': 1, concepts: 5 } }
+  const replanned = { ...theirs, previous: { at: 20, query: '', concepts: [k('k1')] }, rebuiltAt: 20, updatedAt: 20, at: { '': 1, concepts: 20, rebuiltAt: 20, previous: 20 } }
+  const ids = (a: any, b: any, win: any) => mergeCourse(a, b, win, (t) => t).concepts.map((x: { id: string }) => x.id)
+  for (const [a, b] of [[mine, theirs], [theirs, mine]]) expect(ids(a, b, mine)).toEqual(order.map((x) => x.id))
+  for (const [a, b] of [[mine, replanned], [replanned, mine]]) expect(ids(a, b, replanned)).toEqual([...['k1'], ...list.map((x) => x.id.slice(2)), 'mmywpzzzz0', 'mmywpzzzz1'].map((x) => `c.${x}`))
+})

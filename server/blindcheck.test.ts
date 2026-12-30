@@ -112,3 +112,13 @@ describe('in the lesson', () => {
     }
   })
 })
+
+it('the switch is off until the learner turns it on, and travels as a header', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) })
+  const { apiHeaders, loadTokenPrefs, saveTokenPrefs } = await import('../src/keys.ts')
+  expect(apiHeaders()['x-learnos-blind']).toBe('0')
+  saveTokenPrefs({ ...loadTokenPrefs(), blind: true })
+  expect(apiHeaders()['x-learnos-blind']).toBe('1')
+  vi.unstubAllGlobals()
+})

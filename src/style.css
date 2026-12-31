@@ -31,7 +31,7 @@
   --radius: 2px;
   --rule: 1px solid var(--line); --rule-ink: 1px solid var(--ink); --rule-accent: 3px solid var(--ink);
   font-family: var(--font-read);
-  font-size: 16px;
+  font-size: 100%; /* 16px unless the learner has set the browser's text larger: then everything follows it */
   line-height: var(--lh-body);
   color: var(--ink);
   background: var(--desk);
@@ -489,7 +489,7 @@ textarea.big { overflow-y: hidden; } textarea.big:focus { overflow-y: auto; }
 /* contents tree: + opens what a topic covers; on a wide screen "Contents" is a plain label, not a control */
 .contents .crow { display: flex; align-items: flex-start; }
 .contents .crow > button:not(.chev) { flex: 1; }
-.contents .chev { flex: none; width: 28px; min-height: var(--touch); background: none; border: 0; cursor: pointer; font: 600 var(--fs-body) var(--font-ui); color: var(--muted); }
+.contents .chev { flex: none; width: max(28px, 1.2em); min-height: var(--touch); background: none; border: 0; cursor: pointer; font: 600 var(--fs-body) var(--font-ui); color: var(--muted); }
 .contents .cparts { margin: 0 0 var(--s2) 34px; padding-inline-start: var(--s2); border-inline-start: var(--rule); }
 .contents .cparts p { margin: 0 0 var(--s1); }
 .contents .cparts ul { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
@@ -758,3 +758,17 @@ input[type='range'] { margin-inline: 0; max-width: 100%; }
 .unitpair { grid-template-columns:1fr auto 1fr; align-items:end }
 .workcalc button { min-height:44px; padding:.25rem }
 .workcalc summary { cursor:pointer; padding:.65rem 0; border-top:var(--rule) }
+
+/* text set larger in the browser (up to 200%): bars take a second row and long words break, so nothing is cut off or runs over its neighbour */
+.band h1 { overflow-wrap: break-word; min-width: 0; }
+@media (max-width: 47.9em) {
+  .contents { overflow-wrap: anywhere; }
+  .contents nav { grid-template-columns: minmax(0, 1fr); }
+  .contents li button, .contents .ctitle { min-width: 0; }
+}
+@media (max-width: 599.98px) {
+  .shell > .top { flex-wrap: wrap; }
+  .shell > .top nav { flex-wrap: wrap; }
+  .shell > .dock, .dockc { flex-wrap: wrap; }
+  .dockc button, .dockr button { min-width: max-content; padding-inline: var(--s1); }
+}

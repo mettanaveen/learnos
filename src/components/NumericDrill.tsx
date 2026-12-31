@@ -36,7 +36,7 @@ export default function NumericDrill({ drill, conceptId, rung, evidence, onEvide
     const again = parseNumber(typed) === null ? 'Type a number (units are optional).' : unitProblem(q!.item, typed) // a typo is not a wrong answer
     if (again) { setState('ask'); setAsk(again); return }
     const ok = gradeNumber(q!.item, typed)
-    if (!evidence.some((e) => e.itemId === itemId)) onEvidence({ itemId, conceptId, rung, kind: 'core', correct: ok, hintsUsed: 0, session: sessionId(), at: Date.now() })
+    if (!evidence.some((e) => e.itemId === itemId)) onEvidence({ itemId, conceptId, rung, kind: 'core', correct: ok, format: 'drill', hintsUsed: 0, session: sessionId(), at: Date.now() })
     setState(ok ? 'right' : 'wrong')
   }
   return (

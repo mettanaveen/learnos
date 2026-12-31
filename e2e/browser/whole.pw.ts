@@ -1,6 +1,6 @@
 // Journeys for #95: from the first visit to a finished first step of every topic, with things going wrong on the way, then into a fresh browser.
 import fs from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Request } from '@playwright/test'
 import { fake, FAKE_KEY_TEXT, setup } from './fake.ts'
 import { answer, newCourse, TOPIC } from './flow.ts'
 
@@ -20,7 +20,12 @@ for (const [size, viewport, topics] of [['phone', { width: 390, height: 844 }, 6
   test(`first visit to the last topic and into a fresh browser, ${size}`, async ({ page, browser }, info) => {
     test.setTimeout(120_000)
     fake.tweak = undefined
-    fake.rule = undefined
+    // Lesson 2 fails from the start: the app writes it ahead of time, so a rule set later can come after it is already written.
+    fake.rule = (c) => (c.kind === 'concept' && /"concept":\{[^}]*?"title":"[^"]*Core rules"/.test(c.user) ? '429' : undefined)
+    const isLesson2 = (r: Request) => r.url().endsWith('/api/concept') && !!r.postDataJSON()?.concept?.title?.endsWith('Core rules')
+    const early = { asked: 0, answered: 0 }
+    page.on('request', (r) => { if (isLesson2(r)) early.asked++ })
+    page.on('requestfinished', (r) => { if (isLesson2(r)) early.answered++ })
     await page.setViewportSize(viewport)
     await setup(page, {}, { keyed: false })
     await page.goto('/')
@@ -53,8 +58,13 @@ for (const [size, viewport, topics] of [['phone', { width: 390, height: 844 }, 6
       const next = page.getByRole('button', { name: /^Skip to next topic/ })
       await expect(page.getByText('Good work so far')).toBeVisible()
       if (topic === topics - 1) { if (topics === 6) await expect(next).toHaveCount(0); break }
-      if (topic === 0) fake.rule = (c) => (c.kind === 'concept' ? '429' : undefined)
+      if (topic > 0) { await next.click(); continue }
+      // Lesson 2 was asked for early, and opening it asks once more. Let the early one fail first, then wait for the second failure:
+      // until then the "Try again" left by the early one goes away again under the click.
+      await expect.poll(() => early.answered > 0 && early.answered === early.asked, { timeout: 30_000 }).toBe(true)
+      const reply = page.waitForResponse((r) => isLesson2(r.request()))
       await next.click()
+      await reply
     }
     await page.waitForTimeout(800)
     const before = await tables(page)

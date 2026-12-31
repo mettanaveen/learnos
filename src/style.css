@@ -31,7 +31,7 @@
   --radius: 2px;
   --rule: 1px solid var(--line); --rule-ink: 1px solid var(--ink); --rule-accent: 3px solid var(--ink);
   font-family: var(--font-read);
-  font-size: 16px;
+  font-size: 100%; /* 16px unless the learner has set the browser's text larger: then everything follows it */
   line-height: var(--lh-body);
   color: var(--ink);
   background: var(--desk);
@@ -758,3 +758,15 @@ input[type='range'] { margin-inline: 0; max-width: 100%; }
 .unitpair { grid-template-columns:1fr auto 1fr; align-items:end }
 .workcalc button { min-height:44px; padding:.25rem }
 .workcalc summary { cursor:pointer; padding:.65rem 0; border-top:var(--rule) }
+
+/* text set larger in the browser (up to 200%): bars take a second row and long words break, so nothing is cut off or runs over its neighbour */
+.band h1 { overflow-wrap: break-word; min-width: 0; }
+.contents { overflow-wrap: anywhere; }
+.contents nav { grid-template-columns: minmax(0, 1fr); }
+.contents li button, .contents .ctitle { min-width: 0; }
+@media (max-width: 599.98px) {
+  .shell > .top { flex-wrap: wrap; }
+  .shell > .top nav { flex-wrap: wrap; }
+  .shell > .dock, .dockc { flex-wrap: wrap; }
+  .dockc button, .dockr button { min-width: max-content; padding-inline: var(--s1); }
+}

@@ -761,9 +761,11 @@ input[type='range'] { margin-inline: 0; max-width: 100%; }
 
 /* text set larger in the browser (up to 200%): bars take a second row and long words break, so nothing is cut off or runs over its neighbour */
 .band h1 { overflow-wrap: break-word; min-width: 0; }
-.contents { overflow-wrap: anywhere; }
-.contents nav { grid-template-columns: minmax(0, 1fr); }
-.contents li button, .contents .ctitle { min-width: 0; }
+@media (max-width: 47.9em) {
+  .contents { overflow-wrap: anywhere; }
+  .contents nav { grid-template-columns: minmax(0, 1fr); }
+  .contents li button, .contents .ctitle { min-width: 0; }
+}
 @media (max-width: 599.98px) {
   .shell > .top { flex-wrap: wrap; }
   .shell > .top nav { flex-wrap: wrap; }

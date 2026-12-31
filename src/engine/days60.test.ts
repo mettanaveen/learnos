@@ -1,5 +1,5 @@
 // Journeys for #95: four learners over 60 days, on the engine's own rules.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { conceptCleared } from './depth.ts'
 import { replay, dueAt } from './fsrs.ts'
 import { dueConcepts, examDays, reviewsOf, todayPlan } from './review.ts'
@@ -17,7 +17,7 @@ function run(who: keyof typeof LEARNERS, topics: number, days = 60) {
   let seed = 7
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2 ** 31; return seed / 2 ** 31 }
   const c = course(topics), ev: Evidence[] = [], last = new Map<string, number>()
-  let item = 0, mostReviews = 0
+  let item = 0, mostReviews = 0, reviews = 0
   const answer = (id: string, at: number) => {
     const right = rnd() < LEARNERS[who]((at - (last.get(id) ?? at)) / DAY)
     ev.push({ conceptId: id, itemId: `i${item}`, rung: 0, kind: KINDS[item++ % 3], correct: right, hintsUsed: right && rnd() < 0.2 ? 1 : 0, session: `s${Math.floor((at - START) / DAY)}`, at })
@@ -27,13 +27,14 @@ function run(who: keyof typeof LEARNERS, topics: number, days = 60) {
     let at = START + d * DAY
     const due = dueConcepts([c], ev, at, false, 999)
     mostReviews = Math.max(mostReviews, due.length)
+    reviews += due.length
     for (const x of due) answer(x.conceptId, (at += 60_000))
     let asked = 0
     for (const k of c.concepts) { // up to 20 new questions a day, one topic after the other
       while (asked < 20 && !conceptCleared(ev, k.id)) { answer(k.id, (at += 60_000)); asked++ }
     }
   }
-  return { c, ev, mostReviews, cleared: c.concepts.filter((k) => conceptCleared(ev, k.id)).length }
+  return { c, ev, mostReviews, reviews, cleared: c.concepts.filter((k) => conceptCleared(ev, k.id)).length }
 }
 
 describe('60 days', () => {
@@ -42,10 +43,12 @@ describe('60 days', () => {
       it(`${who} learner, ${topics} topics: reaches the end, review stays small, every next date is sensible`, () => {
         const r = run(who, topics)
         expect(r.cleared).toBe(topics)
+        expect(r.reviews).toBeGreaterThanOrEqual(topics) // reviews do come round
         if (topics === 6) expect(r.mostReviews).toBeLessThanOrEqual(15)
         for (const k of r.c.concepts) {
           const mem = replay(reviewsOf(r.ev.filter((e) => e.conceptId === k.id)))!
-          expect(dueAt(mem)).toBeGreaterThan(mem.at)
+          expect(dueAt(mem) - mem.at).toBeGreaterThan(DAY / 4) // not back within hours
+          if (who === 'good') expect(dueAt(mem) - mem.at).toBeGreaterThan(3 * DAY) // right answers push the date days ahead
           expect(dueAt(mem) - mem.at).toBeLessThan(365 * DAY)
         }
       })
@@ -58,6 +61,9 @@ describe('60 days', () => {
     expect(n).toBeLessThanOrEqual(12)
   })
   it('an exam today, the change to summer time and a clock set back', () => {
+    vi.stubEnv('TZ', 'Europe/Berlin') // in UTC no day is 23 hours long, so the check could not fail
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    expect(new Date(2027, 2, 27).getTimezoneOffset() - new Date(2027, 2, 29).getTimezoneOffset()).toBe(60)
     const c = { ...course(6), examDate: '2027-03-29' }
     expect(examDays(c, new Date(2027, 2, 29, 0, 30).getTime())).toBe(0)
     expect(examDays(c, new Date(2027, 2, 27, 23, 30).getTime())).toBe(2)

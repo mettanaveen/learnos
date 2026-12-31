@@ -95,7 +95,7 @@ const lesson: Check = (v) => { const x = obj({ conceptId: id, pack, fetchedAt: o
 
 const strokes = list(obj({ w: or(n, 1), pts: list(list(n, true)) }))
 const state = obj({
-  rung: or(nul(count), null), phase: or(one('overview', 'predict', 'explain', 'practice', 'done'), 'overview'), guess: text, explainShown: or(nul(obj({ style: text, text: s })), null), tried: texts, idx: or(count, 0), batchStart: or(count, 0), hints: or(count, 0), lookedIds: opt(texts), answerDraft: text,
+  rung: or(nul(count), null), phase: or(one('overview', 'predict', 'explain', 'practice', 'done'), 'overview'), guess: text, explainShown: or(nul(obj({ style: text, text: s })), null), tried: texts, idx: or(count, 0), batchStart: or(count, 0), hints: or(count, 0), lookedIds: opt(texts), hintsKept: opt(map(count)), answerDraft: text,
   choice: or(nul(count), null), result: or(nul(obj({ ok: b, feedback: opt(s) })), null), wrongs: or(count, 0), dismissed: lists(n), note: opt(s), noteV: opt(map(n)), noteParts: opt(list(obj({ t: s, v: or(map(n), () => ({})) }))), ink: opt(map(strokes)), inkV: opt(map(n)),
   diag: opt(obj({ pattern: text, reteach: text, focus: texts, tag: opt(s), beliefs: opt(list(s)), breaks: opt(s), method: opt(s), taughtThrough: opt(list(s)) })), bridge: opt(obj({ text: s, from: text })),
 })

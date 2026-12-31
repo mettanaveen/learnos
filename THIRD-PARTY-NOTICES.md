@@ -6,7 +6,9 @@ Draft, not legal advice, to be reviewed by a lawyer before a public release. Lic
 |---|---|---|---|---|
 | compression | 1.8.2 | MIT | Jonathan Ong | https://github.com/expressjs/compression |
 | dexie | 4.4.7 | Apache-2.0 | see package LICENSE | https://dexie.org |
+| entities (used by htmlparser2) | 8.1.0 | BSD-2-Clause | Felix Boehm | https://github.com/fb55/entities |
 | express | 5.3.0 | MIT | TJ Holowaychuk and contributors | https://expressjs.com |
+| htmlparser2 | 12.0.0 | MIT | Chris Winberry, Felix Boehm | https://github.com/fb55/htmlparser2 |
 | katex | 0.19.1 | MIT | Khan Academy and other contributors | https://katex.org |
 | pdfjs-dist (pdf.js) | 6.5.438 | Apache-2.0 | Mozilla and contributors | https://mozilla.github.io/pdf.js/ |
 | react | 19.3.1 | MIT | Meta Platforms, Inc. and affiliates | https://react.dev |

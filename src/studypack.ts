@@ -1,3 +1,4 @@
+import { Tokenizer } from 'htmlparser2'
 import { calcMatches } from './engine/calc.ts'
 import { cleanFigure } from './engine/figure.ts'
 import { groundedOf } from './engine/grounding.ts'
@@ -36,16 +37,73 @@ export interface StudyPack {
 }
 export interface PackOptions { includeNotes: boolean; includePlace: boolean }
 
-// Only what is really a tag: a comment, a declaration, or a known element with well-formed attributes. Maths such as "0<x and x>2" stays.
-const ELEMENT = 'a|abbr|acronym|address|applet|area|article|aside|audio|b|base|bdi|bdo|big|blink|blockquote|body|br|button|canvas|caption|center|cite|code|col|colgroup|data|datalist|dd|del|details|dfn|dialog|dir|div|dl|dt|em|embed|fieldset|figcaption|figure|font|footer|foreignObject|form|frame|frameset|h[1-6]|head|header|hgroup|hr|html|i|iframe|image|img|input|ins|kbd|label|legend|li|link|main|map|mark|marquee|math|menu|meta|meter|nav|nobr|noembed|noframes|noscript|object|ol|optgroup|option|output|p|param|picture|plaintext|portal|pre|progress|q|rp|rt|ruby|s|samp|script|search|section|select|slot|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|textarea|tfoot|th|thead|time|title|tr|track|tt|u|ul|use|var|video|wbr|xmp|animate|set'
-const ATTRIBUTE = String.raw`(?:[^\s<>"'=\/$]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"'$]+(?![^\s<>"'$]))|async|autofocus|autoplay|checked|controls|defer|disabled|hidden|loop|multiple|muted|open|readonly|required|selected)`
-// Every branch runs in linear time: a file from a stranger must not stall the page.
-const TAGS = new RegExp(String.raw`<!--[\s\S]*?(?:-->|$)|<[!?][a-zA-Z\[][^<>]*>|<\/?(?:${ELEMENT})(?:[\s\/]+${ATTRIBUTE})*[\s\/]*>`, 'gi')
-// Maths between dollar signs, by the rule of splitMath. A quoted attribute value rules it out, so no tag can hide its end in there.
-const MATHS = String.raw`\$\$(?:(?!=\s*["'])[^$])*\$\$|\$(?!\s)(?:(?!=\s*["'])[^$\n])*(?<![\s\\])\$`
-const MATHS_OR_TAG = new RegExp(`(${MATHS})|${TAGS.source}`, 'gi')
-// In maths "<q>" stays, with a space after "<": it is drawn the same and no parser reads it as a tag.
-const noTags = (t: string) => t.replace(MATHS_OR_TAG, (_m, maths?: string) => maths?.replace(TAGS, (tag) => `< ${tag.slice(1)}`) ?? '')
+// Tags are found by htmlparser2's tokenizer, which reads a text once. What is left here is telling maths from markup.
+// Where the maths in $…$, $$…$$, \(…\) and \[…\] starts and ends. One pass: a closer that is missing once is not searched for again.
+function mathSpans(t: string): [number, number][] {
+  const out: [number, number][] = [], missing = new Set<string>()
+  const find = (end: string, from: number) => {
+    if (missing.has(end)) return -1
+    let j = t.indexOf(end, from)
+    while (j >= 0 && end[0] === '$' && t[j - 1] === '\\') j = t.indexOf(end, j + 1)
+    if (j < 0) missing.add(end)
+    return j
+  }
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i], next = t[i + 1]
+    if (c === '\\' && next !== '(' && next !== '[') { i++; continue } // \$ is a dollar sign, not the start of maths
+    const open = c === '\\' ? c + next : c === '$' ? (next === '$' ? '$$' : '$') : ''
+    if (!open) continue
+    const end = open === '\\(' ? '\\)' : open === '\\[' ? '\\]' : open, j = find(end, i + open.length)
+    // inline dollar maths has no space inside its signs and stays on one line, so that "$5 and $10" is not maths
+    if (j < 0 || (open === '$' && (/\s/.test(next ?? ' ') || /\s/.test(t[j - 1]) || t.slice(i, j).includes('\n')))) continue
+    out.push([i, j + end.length])
+    i = j + end.length - 1
+  }
+  return out
+}
+// Inside maths "<b>" is "less than b". It is markup only if it names an element that loads or runs something, or carries an attribute of a tag.
+const MARKUP = /^<(?:[!?]|(?:script|style|iframe|frame|img|image|svg|math|object|embed|video|audio|source|input|button|form|meta|link|base|body|details|marquee|template|textarea|noscript|xmp|plaintext)(?![a-z0-9])|[a-z][^\s<>/]*[\s/][^<>]*?(?:=\s*["']|\b(?:on[a-z]+|href|src|style)\s*=))/i
+const HIDDEN = '\u0001' // stands for a "<" of maths while the tags are taken out; control characters are gone before this
+function hideMaths(t: string): string {
+  let out = '', done = 0
+  for (const [from, to] of mathSpans(t)) {
+    const maths = t.slice(from, to)
+    if (/<\/[a-z]/i.test(maths)) continue // a closing tag: these are not maths signs
+    out += t.slice(done, from) + maths.replace(/</g, (lt, at: number) => {
+      const rest = maths.indexOf('<', at + 1)
+      return MARKUP.test(maths.slice(at, rest < 0 ? undefined : rest + 1)) ? lt : HIDDEN
+    })
+    done = to
+  }
+  return out + t.slice(done)
+}
+// Cuts out every tag and comment and leaves all other characters as they were.
+function cutTags(t: string): string {
+  let out = '', done = 0, open = 0
+  const cut = (from: number, end: number) => {
+    if (end < from || from < done || t[end] !== '>') return // never closed: it is text
+    out += t.slice(done, from)
+    done = end + 1
+  }
+  const other = (start: number, end: number) => cut(t.lastIndexOf('<', start - 1), end)
+  const none = () => {}
+  const tokens = new Tokenizer({ decodeEntities: false }, {
+    onopentagname: (start) => { open = start - 1 },
+    onopentagend: (end) => cut(open, end),
+    onselfclosingtag: (end) => cut(open, end),
+    onclosetag: (start, end) => cut(start - 2, t.indexOf('>', end)),
+    oncomment: other, ondeclaration: other, onprocessinginstruction: other, oncdata: other,
+    onattribdata: none, onattribentity: none, onattribend: none, onattribname: none, onend: none, ontext: none, ontextentity: none,
+  })
+  tokens.write(t)
+  tokens.end()
+  return out + t.slice(done)
+}
+// What is left may still be read as a tag, for example "<<b>script>" without its "<b>": a space after "<" ends that.
+function noTags(t: string): string {
+  const left = cutTags(hideMaths(t)), last = left.lastIndexOf('>')
+  return left.replace(/<(?=[a-z!/?])/gi, (lt, at: number) => (at < last ? '< ' : lt)).replaceAll(HIDDEN, '<')
+}
 // Text from outside is data: no tags, no control characters, bounded.
 export function cleanText(v: unknown, max: number): string {
   if (typeof v !== 'string') return ''

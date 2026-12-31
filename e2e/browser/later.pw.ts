@@ -42,61 +42,64 @@ const review = async (page: Page) => {
   return true
 }
 
-test('every step of a topic, the next topic, then reviews on later days', async ({ page }) => {
-  test.setTimeout(180_000)
-  await setup(page)
-  await newCourse(page)
-  await openFirstLesson(page)
-  await questions(page)
-  let steps = 1
-  const nextStep = page.getByRole('button', { name: /^Next step:/ })
-  while (await nextStep.count()) {
-    expect(steps).toBeLessThan(8)
-    const name = await nextStep.innerText()
-    await nextStep.click()
-    await expect(page.getByRole('button', { name: name.replace(/^Next step: | →$/g, ''), exact: true })).toHaveAttribute('aria-current', 'step')
+for (const [size, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]] as const) {
+  test(`every step of a topic, the next topic, then reviews on later days, ${size}`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await page.setViewportSize(viewport)
+    await setup(page)
+    await newCourse(page)
+    await openFirstLesson(page)
+    await questions(page)
+    let steps = 1
+    const nextStep = page.getByRole('button', { name: /^Next step:/ })
+    while (await nextStep.count()) {
+      expect(steps).toBeLessThan(8)
+      const name = await nextStep.innerText()
+      await nextStep.click()
+      await expect(page.getByRole('button', { name: name.replace(/^Next step: | →$/g, ''), exact: true })).toHaveAttribute('aria-current', 'step')
+      await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows')
+      await page.getByRole('button', { name: 'Show me the idea' }).click()
+      await page.getByRole('button', { name: 'Got it, try questions' }).click()
+      await questions(page)
+      steps++
+    }
+    expect(steps).toBe(7)
+    await page.getByRole('button', { name: /^Next topic: / }).click()
+    await page.getByRole('button', { name: 'Start the lesson' }).click()
     await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows')
     await page.getByRole('button', { name: 'Show me the idea' }).click()
     await page.getByRole('button', { name: 'Got it, try questions' }).click()
     await questions(page)
-    steps++
-  }
-  expect(steps).toBe(7)
-  await page.getByRole('button', { name: /^Next topic: / }).click()
-  await page.getByRole('button', { name: 'Start the lesson' }).click()
-  await page.getByPlaceholder('Your best guess, in your own words').fill('I think it grows')
-  await page.getByRole('button', { name: 'Show me the idea' }).click()
-  await page.getByRole('button', { name: 'Got it, try questions' }).click()
-  await questions(page)
-  await expect.poll(async () => (await evidence(page)).length).toBe(32)
-  const learned = await evidence(page)
-  expect(new Set(learned.map((e) => `${e.conceptId}|${e.rung}`)).size).toBe(8)
-  expect(new Set(learned.map((e) => e.itemId + e.conceptId)).size).toBe(32) // no answer twice
+    await expect.poll(async () => (await evidence(page)).length).toBe(32)
+    const learned = await evidence(page)
+    expect(new Set(learned.map((e) => `${e.conceptId}|${e.rung}`)).size).toBe(8)
+    expect(new Set(learned.map((e) => e.itemId + e.conceptId)).size).toBe(32) // no answer twice
 
-  const start = Date.now()
-  await goHome(page, 30, start)
-  await page.getByRole('button', { name: /^One question from last time/ }).click()
-  await expect(page.getByText(/^Question 1 of 1\./)).toBeVisible()
-  expect(await review(page)).toBe(true)
-  await page.getByRole('button', { name: 'Finish' }).click()
-  await page.getByRole('button', { name: 'Back to Home' }).click()
-  await expect.poll(async () => (await evidence(page)).length).toBe(33) // only the first try is counted
-  expect((await evidence(page)).filter((e) => !e.correct)).toHaveLength(1)
+    const start = Date.now()
+    await goHome(page, 30, start)
+    await page.getByRole('button', { name: /^One question from last time/ }).click()
+    await expect(page.getByText(/^Question 1 of 1\./)).toBeVisible()
+    expect(await review(page)).toBe(true)
+    await page.getByRole('button', { name: 'Finish' }).click()
+    await page.getByRole('button', { name: 'Back to Home' }).click()
+    await expect.poll(async () => (await evidence(page)).length).toBe(33) // only the first try is counted
+    expect((await evidence(page)).filter((e) => !e.correct)).toHaveLength(1)
 
-  // weeks later both topics are fading: one question from each
-  await goHome(page, 24 * 40, start)
-  await page.getByRole('button', { name: 'Mixed review' }).click()
-  let missed = 0
-  for (let q = 1; q <= 2; q++) {
-    await expect(page.getByText(new RegExp(`^Question ${q} of 2\\.`))).toBeVisible()
-    missed += Number(await review(page))
-    await page.getByRole('button', { name: /^(Next|Finish)$/ }).click()
-  }
-  expect(missed).toBeGreaterThan(0)
-  await expect(page.getByText(`Done — ${2 - missed} of 2 right`)).toBeVisible()
-  await page.getByRole('button', { name: 'Back to Home' }).click()
-  await expect.poll(async () => (await evidence(page)).length).toBe(35)
-  const after = await evidence(page)
-  for (const row of learned) expect(after).toContainEqual(row) // nothing learned was lost or rewritten
-  await expect(page.getByText(TOPIC.split(':')[0], { exact: false }).first()).toBeVisible()
-})
+    // weeks later both topics are fading: one question from each
+    await goHome(page, 24 * 40, start)
+    await page.getByRole('button', { name: 'Mixed review' }).click()
+    let missed = 0
+    for (let q = 1; q <= 2; q++) {
+      await expect(page.getByText(new RegExp(`^Question ${q} of 2\\.`))).toBeVisible()
+      missed += Number(await review(page))
+      await page.getByRole('button', { name: /^(Next|Finish)$/ }).click()
+    }
+    expect(missed).toBeGreaterThan(0)
+    await expect(page.getByText(`Done — ${2 - missed} of 2 right`)).toBeVisible()
+    await page.getByRole('button', { name: 'Back to Home' }).click()
+    await expect.poll(async () => (await evidence(page)).length).toBe(35)
+    const after = await evidence(page)
+    for (const row of learned) expect(after).toContainEqual(row) // nothing learned was lost or rewritten
+    await expect(page.getByText(TOPIC.split(':')[0], { exact: false }).first()).toBeVisible()
+  })
+}

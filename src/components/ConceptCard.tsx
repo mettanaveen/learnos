@@ -300,6 +300,7 @@ export default function ConceptCard(p: Props) {
   const [idx, setIdx] = useState(I?.idx ?? 0)
   const [hints, setHints] = useState(I?.hints ?? 0)
   const [lookedIds, setLookedIds] = useState<string[]>(I?.lookedIds ?? []) // questions during which the explanation was opened: kept, whatever step is shown in between
+  const [hintsKept, setHintsKept] = useState<Record<string, number>>(I?.hintsKept ?? {}) // hints opened on a question that was left, without an answer, for another step
   const [answer, setAnswer] = useState(I?.answerDraft ?? '')
   const [choice, setChoice] = useState<number | null>(I?.choice ?? null)
   const [result, setResult] = useState<Result>(I?.result ?? null)
@@ -400,7 +401,7 @@ export default function ConceptCard(p: Props) {
   const kept = useRef({ note, noteV: I?.noteV, noteParts: I?.noteParts, ink, inkV: I?.inkV })
   useEffect(() => {
     if (rungNo === null) return
-    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, lookedIds, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
+    const now = [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, hintsKept, lookedIds, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge]
     if (known.current && now.every((v, i) => Object.is(v, known.current![i]))) return
     const quiet = !known.current || byItself.current
     known.current = now
@@ -408,8 +409,8 @@ export default function ConceptCard(p: Props) {
     if (quiet) return
     const k = kept.current
     kept.current = { note, noteV: note === k.note ? k.noteV : edited(k.noteV, k.note), noteParts: note === k.note ? k.noteParts : undefined, ink, inkV: ink === k.ink ? k.inkV : edited(k.inkV, k.ink) }
-    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, lookedIds, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
-  }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, lookedIds, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
+    saveRef.current({ rung: rungNo, phase, guess, explainShown: explainText, tried, idx, batchStart, hints, hintsKept, lookedIds, answerDraft: answer, choice, result, wrongs, dismissed, ...kept.current, diag, bridge })
+  }, [rungNo, phase, guess, explainText, tried, idx, batchStart, hints, hintsKept, lookedIds, answer, choice, result, wrongs, dismissed, note, ink, diag, bridge])
 
   // Reopening: the current question comes from the answers on record (the first one in this batch with none), so it cannot drift from the saved position. Runs once, when the step's questions are known.
   const reconciled = useRef(false)
@@ -453,7 +454,11 @@ export default function ConceptCard(p: Props) {
     setWrongs(0)
     setErr(null)
   }
+  // Back on that question, its hints are open again, and count with the answer.
+  const curId = rung?.items[idx]?.id
+  useEffect(() => { const kept = curId ? hintsKept[curId] : 0; if (kept && phase === 'practice') setHints((h) => Math.max(h, kept)) }, [curId, phase])
   function goRung(n: number) {
+    if (curId && hints && !given.some((e) => e.itemId === curId)) setHintsKept((k) => ({ ...k, [curId]: Math.max(hints, k[curId] ?? 0) }))
     setRungNo(n)
     setPhase(given.some((e) => e.conceptId === p.conceptId && e.rung === n) ? 'explain' : 'predict') // a level already worked on skips the guess
     setBridge(null)

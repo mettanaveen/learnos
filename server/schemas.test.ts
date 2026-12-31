@@ -24,11 +24,12 @@ const good: Record<SchemaKey, any> = {
   more: { rungs: [{ rung: 1, items: [item] }] },
   compare: { covered: [{ theirs: 'a', ours: 'b' }], missing: [{ title: 'X', term: 'x' }] },
   repair: { patches: [{ op: 'addItems', rung: 1, items: [item] }, { op: 'addTeachingPart', rung: 0, part: 'text', terms: [{ term: 'a', plain: 'b' }] }] },
+  blind: { answers: [{ q: 0, pick: 2 }, { q: 1, pick: null }] },
 }
 const keys = Object.keys(SCHEMAS) as SchemaKey[]
 
 describe('schemas: accept real shapes', () => {
-  it('covers every key', () => expect(keys.sort()).toEqual(['check', 'compare', 'more', 'outline', 'repair']))
+  it('covers every key', () => expect(keys.sort()).toEqual(['blind', 'check', 'compare', 'more', 'outline', 'repair']))
   for (const k of keys) it(`${k} accepts a good payload`, () => expect(ok(SCHEMAS[k].schema, good[k])).toBe(true))
 })
 

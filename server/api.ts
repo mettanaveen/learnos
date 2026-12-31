@@ -18,6 +18,7 @@ import { tierPolicy, keyHashOf, observe, isQuota429 } from './tier.ts'
 import { tierHandler } from './tierapi.ts'
 import { SCHEMAS, geminiSchemaFields, openrouterFormat, schemasOn, schemaRefused, refuseSchema, schemaComplaint, CAPS, type SchemaKey } from './schemas.ts'
 import { repairLesson, needsRepair, stripDefects } from './repair.ts'
+import { blindCheck } from './blindcheck.ts'
 import { parseUsage, recordTokens, tokensToday, estimateTokens, overLimit, tokenView, prefsOf, effTier, conceptTier, lessonCall, enoughAfterWordCheck, DEFAULT_LIMIT, LIMIT_MSG, type Tier } from './tokens.ts'
 import { research } from './agents/curriculum.ts'
 import { finishOutline, fillFromResearch, fallbackQuery, plainTitle } from './outline.ts'
@@ -35,7 +36,7 @@ import { diagnoseWith, reexplainChecked, weakBlock, profileOf, keepBuildsOn, cle
 import { validMethod } from '../src/engine/methods.ts'
 import { bridgeWith, explainBackWith, BRIDGE_CAP, EXPLAINBACK_CAP } from './bridge.ts'
 import { undefinedTerms } from '../src/engine/grounded.ts'
-import { sealConcept, sealItem, saveKeys, gradeSealed, KeyGone, type SealCtx } from './seal.ts'
+import { sealConcept, sealItem, saveKeys, peekKey, dropKey, gradeSealed, KeyGone, type SealCtx } from './seal.ts'
 import { readBefore, screenRungs } from '../src/engine/vocab.ts'
 import { READ_MAX, WORDS_MAX } from '../src/engine/taught.ts'
 import fs from 'node:fs'
@@ -43,7 +44,7 @@ import { ModelCache, discover, rank, clampOut, cmpVersion, supportsJsonSchema, t
 import { saveSnapshot, patchSnapshot, loadSnapshot, snapshotMeta, eraseSnapshot, DATA_MAX, PATCH_MAX } from './datafile.ts'
 import path from 'node:path'
 import type { IncomingMessage, IncomingHttpHeaders, ServerResponse } from 'node:http'
-import { OUTLINE_SYSTEM, SYLLABUS_SYSTEM, conceptSystem, MORE_QUESTIONS_SYSTEM, CHECK_SYSTEM, REEXPLAIN_SYSTEM, PROMPT_VERSION, REPAIR_SYSTEM, GLOSS_SYSTEM, SOURCEQ_SYSTEM, MATCH_JUDGE_SYSTEM, PROJECTS_SYSTEM, EXTEND_SYSTEM, STORY_SYSTEM, COMPARE_SYSTEM, TRANSFER_SYSTEM, COMBINE_SYSTEM } from './prompts.ts'
+import { OUTLINE_SYSTEM, SYLLABUS_SYSTEM, conceptSystem, MORE_QUESTIONS_SYSTEM, CHECK_SYSTEM, REEXPLAIN_SYSTEM, PROMPT_VERSION, REPAIR_SYSTEM, BLIND_SYSTEM, GLOSS_SYSTEM, SOURCEQ_SYSTEM, MATCH_JUDGE_SYSTEM, PROJECTS_SYSTEM, EXTEND_SYSTEM, STORY_SYSTEM, COMPARE_SYSTEM, TRANSFER_SYSTEM, COMBINE_SYSTEM } from './prompts.ts'
 
 // Dev-time API. The model key lives only here (server side), read fresh on every
 // request from .env.local, so pasting a key in the app needs no restart.
@@ -56,7 +57,7 @@ let devEnv: (root: string) => Record<string, string> = () => Object.fromEntries(
 export const setDevEnv = (f: (root: string) => Record<string, string>) => { devEnv = f }
 
 // Hosted mode: the model keys come from the caller's own request headers, held for that request only (AsyncLocalStorage), never stored or logged.
-interface Req { guest?: boolean; hosted: boolean; env: Record<string, string>; secrets: string[]; limit: number; saver: boolean; bestLessons?: boolean; costCap?: number; route?: { writer?: string; worker?: string }; kind?: string; call?: { seen: boolean; cap: number; kind: string; provider: string; tin?: number; tout?: number; finish?: string; schema?: SchemaKey; strongOk?: boolean; model?: string } }
+interface Req { guest?: boolean; hosted: boolean; env: Record<string, string>; secrets: string[]; limit: number; saver: boolean; bestLessons?: boolean; blind?: boolean; costCap?: number; route?: { writer?: string; worker?: string }; kind?: string; call?: { seen: boolean; cap: number; kind: string; provider: string; tin?: number; tout?: number; finish?: string; schema?: SchemaKey; strongOk?: boolean; model?: string } }
 const als = new AsyncLocalStorage<Req>()
 const inHosted = () => als.getStore()?.hosted === true
 const KEY_RE = /^[A-Za-z0-9_\-.]{15,300}$/
@@ -722,7 +723,7 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
 
 // Ask for JSON; if it does not parse, retry once with a stricter reminder. In saver mode a strong request runs on the normal model unless keepStrong;
 // the output ceiling still follows the size of the request, not the cheaper model.
-const CHEAP_KINDS = new Set(['check', 'judge', 'sameq', 'bridge', 'explainback'])
+const CHEAP_KINDS = new Set(['check', 'judge', 'sameq', 'bridge', 'explainback', 'blind'])
 // One line of subject-specific checking, chosen from the course's own subject and field only (whole words).
 export function disciplineChecks(subject: string, field: string) {
   const s = `${subject} ${field}`
@@ -746,6 +747,7 @@ export function usableReply(task: SchemaKey, value: any): boolean {
     case 'outline': return true // outlineProblem handles clarifications and its own retry
     case 'compare': return Array.isArray(value.covered) && Array.isArray(value.missing)
     case 'repair': return Array.isArray(value.patches)
+    case 'blind': return Array.isArray(value.answers)
   }
 }
 async function askJson(system: string, user: string, tier: Tier = 'fast', o: { kind?: string; cap?: number; keepStrong?: boolean; schema?: SchemaKey; usable?: (v: any) => boolean } = {}): Promise<any> {
@@ -1089,6 +1091,8 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     }
     if (out && typeof out === 'object') stripDefects(out)
     const bad = undefinedByRung(rawFinal, tc?.text, seed, sealCtx)
+    // Switched on by the learner, never in saver mode, new lessons only. If the check fails, the lesson opens as it is.
+    if (out && typeof out === 'object' && !asked.length && !saver && als.getStore()?.blind) await blindCheck(out, { ask: (user) => askJson(BLIND_SYSTEM, user, 'fast', { kind: 'blind', cap: 600, schema: 'blind' }), keyOf: (id) => peekKey(id)?.correctIndex, drop: dropKey, fence }).catch(() => null)
     if (out && typeof out === 'object') await retryThin(out, bad, (nums, note) => ask({}, { rungsRequested: nums, retryNote: note }), seal)
     if (out && typeof out === 'object' && sources.length && Array.isArray(out.rungs)) finishSources(out, sources, claims) // cites for the final lesson (after repair and retry)
     else if (out && typeof out === 'object' && !tc && Array.isArray(out.rungs)) { out.sources = []; out.cites = []; out.grounded = { parts: 0, cited: 0 } } // finder ran, nothing found: the client may still match later

@@ -51,8 +51,8 @@ describe('budget', () => {
     expect(tokensToday('hosted-hash')).toBe(0)
   })
   it('reads the settings headers, default 300000 and saver on', () => {
-    expect(prefsOf({})).toEqual({ limit: DEFAULT_LIMIT, saver: true, bestLessons: true, costCap: 0 })
-    expect(prefsOf({ 'x-learnos-token-limit': '0', 'x-learnos-saver': '0' })).toEqual({ limit: 0, saver: false, bestLessons: true, costCap: 0 })
+    expect(prefsOf({})).toEqual({ limit: DEFAULT_LIMIT, saver: true, bestLessons: true, blind: false, costCap: 0 })
+    expect(prefsOf({ 'x-learnos-token-limit': '0', 'x-learnos-saver': '0' })).toEqual({ limit: 0, saver: false, bestLessons: true, blind: false, costCap: 0 })
     expect(prefsOf({ 'x-learnos-token-limit': 'abc' }).limit).toBe(DEFAULT_LIMIT)
     expect(prefsOf({ 'x-learnos-best-lessons': '0' }).bestLessons).toBe(false)
     expect(prefsOf({ 'x-learnos-best-lessons': '1' }).bestLessons).toBe(true)

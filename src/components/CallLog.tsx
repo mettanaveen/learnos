@@ -22,6 +22,7 @@ const WHAT: Record<string, string> = {
   check: 'a question and your answer, to check it',
   diagnose: 'a question and your answer, to find where it went wrong',
   reexplain: 'a concept and the part you missed, to explain it again',
+  blind: 'the questions of a new lesson with their options, to check them',
   bridge: 'the concept, the hook and your short guess, to say what is right in it',
   explainback: 'the concept and the explanation you wrote for a friend, to check it',
   search: 'a search phrase made from the topic (no personal details), sent to your search service',

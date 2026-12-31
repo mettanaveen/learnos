@@ -13,6 +13,7 @@ Each account edits only its own section.
 - Not checked: a real AI provider, real phones and tablets, Safari.
 - Only the owner can do: read the marks in `scripts/reference/answers.json`, then the real run (#111, needs a key), and the decision in #76.
 - Browser tests without the wanted Chromium: a local Playwright config that sets `launchOptions.executablePath`. A large `/tmp/learnos-pw-keys.json` makes them slow: delete it.
+- PR #141 (#95: later steps and days, 200% text, keyboard only) waits for a review. The browser set ran 101 of 102: `words.pw.ts:37` ("Skip to next topic") failed twice while the machine was busy, then passed 8 of 8 alone. Cause not found.
 
 ## Account B
 

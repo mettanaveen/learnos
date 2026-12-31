@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import NumericDrill from './NumericDrill.tsx'
+import { masteryProb } from '../engine/mastery.ts'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -39,6 +40,14 @@ describe('NumericDrill unit', () => {
     d.type(typed)
     expect(d.onEvidence.mock.calls[0][0]).toMatchObject({ correct: ok })
     expect(d.text()).toContain(ok ? 'Right.' : 'Not quite.')
+    d.unmount()
+  })
+  it('saves its answer as a drill, so the estimate does not treat it as a choice of four', () => {
+    const d = show()
+    d.type('5000')
+    const saved = d.onEvidence.mock.calls[0][0]
+    expect(saved.format).toBe('drill')
+    expect(masteryProb([saved], 'c')).toBeGreaterThan(masteryProb([{ ...saved, format: 'mcq' }], 'c'))
     d.unmount()
   })
   it.each([['five', 'Type a number'], ['5000 furlongs', 'Use m, or type only the number.']])('%s is asked again and not counted', (typed, says) => {

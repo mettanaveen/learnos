@@ -40,12 +40,15 @@ export interface PackOptions { includeNotes: boolean; includePlace: boolean }
 // Tags are found by htmlparser2's tokenizer, which reads a text once. What is left here is telling maths from markup.
 // Where the maths in $…$, $$…$$, \(…\) and \[…\] starts and ends. One pass: a closer that is missing once is not searched for again.
 function mathSpans(t: string): [number, number][] {
-  const out: [number, number][] = [], missing = new Set<string>()
+  const out: [number, number][] = [], found = new Map<string, number>()
+  // "from" only grows, so what was found further on is still the next one: no stretch is searched twice
   const find = (end: string, from: number) => {
-    if (missing.has(end)) return -1
-    let j = t.indexOf(end, from)
-    while (j >= 0 && end[0] === '$' && t[j - 1] === '\\') j = t.indexOf(end, j + 1)
-    if (j < 0) missing.add(end)
+    let j = found.get(end)
+    if (j === undefined || (j >= 0 && j < from)) {
+      j = t.indexOf(end, from)
+      while (j >= 0 && end[0] === '$' && t[j - 1] === '\\') j = t.indexOf(end, j + 1)
+      found.set(end, j)
+    }
     return j
   }
   for (let i = 0; i < t.length; i++) {
@@ -55,14 +58,15 @@ function mathSpans(t: string): [number, number][] {
     if (!open) continue
     const end = open === '\\(' ? '\\)' : open === '\\[' ? '\\]' : open, j = find(end, i + open.length)
     // inline dollar maths has no space inside its signs and stays on one line, so that "$5 and $10" is not maths
-    if (j < 0 || (open === '$' && (/\s/.test(next ?? ' ') || /\s/.test(t[j - 1]) || t.slice(i, j).includes('\n')))) continue
+    const oneLine = () => { const n = find('\n', i); return n < 0 || n > j }
+    if (j < 0 || (open === '$' && (/\s/.test(next ?? ' ') || /\s/.test(t[j - 1]) || !oneLine()))) continue
     out.push([i, j + end.length])
     i = j + end.length - 1
   }
   return out
 }
 // Inside maths "<b>" is "less than b". It is markup only if it names an element that loads or runs something, or carries an attribute of a tag.
-const MARKUP = /^<(?:[!?]|(?:script|style|iframe|frame|img|image|svg|math|object|embed|video|audio|source|input|button|form|meta|link|base|body|details|marquee|template|textarea|noscript|xmp|plaintext)(?![a-z0-9])|[a-z][^\s<>/]*[\s/][^<>]*?(?:=\s*["']|\b(?:on[a-z]+|href|src|style)\s*=))/i
+const MARKUP = /^<(?:[!?]|(?:script|style|iframe|frame|img|image|svg|math|object|embed|video|audio|source|input|button|form|meta|link|base|body|details|marquee|template|textarea|noscript|xmp|plaintext)(?=[\s/>]|$)|[a-z][^\s<>/]*[\s/][^<>]*?(?:=\s*["']|\b(?:on[a-z]+|href|src|style)\s*=))/i
 const HIDDEN = '\u0001' // stands for a "<" of maths while the tags are taken out; control characters are gone before this
 function hideMaths(t: string): string {
   let out = '', done = 0
@@ -99,10 +103,16 @@ function cutTags(t: string): string {
   tokens.end()
   return out + t.slice(done)
 }
+// An attribute that runs, loads or restyles something
+const ACTIVE = /[\s/"'](?:on[a-z]+|href|src|srcdoc|action|formaction|style)\s*=/gi
 // What is left may still be read as a tag, for example "<<b>script>" without its "<b>": a space after "<" ends that.
+// A "<" of maths gets the space too when such an attribute comes later, as in "$a<b$ onclick=go() $>c$": it looks the same as maths.
 function noTags(t: string): string {
   const left = cutTags(hideMaths(t)), last = left.lastIndexOf('>')
-  return left.replace(/<(?=[a-z!/?])/gi, (lt, at: number) => (at < last ? '< ' : lt)).replaceAll(HIDDEN, '<')
+  let active = -1
+  for (const m of left.matchAll(ACTIVE)) active = m.index
+  const risky = Math.min(last, active)
+  return left.replace(/[<\u0001](?=[a-z!/?])/gi, (lt, at: number) => (lt === '<' ? (at < last ? '< ' : lt) : at < risky ? '< ' : lt)).replaceAll(HIDDEN, '<')
 }
 // Text from outside is data: no tags, no control characters, bounded.
 export function cleanText(v: unknown, max: number): string {

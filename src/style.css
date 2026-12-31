@@ -489,7 +489,7 @@ textarea.big { overflow-y: hidden; } textarea.big:focus { overflow-y: auto; }
 /* contents tree: + opens what a topic covers; on a wide screen "Contents" is a plain label, not a control */
 .contents .crow { display: flex; align-items: flex-start; }
 .contents .crow > button:not(.chev) { flex: 1; }
-.contents .chev { flex: none; width: 28px; min-height: var(--touch); background: none; border: 0; cursor: pointer; font: 600 var(--fs-body) var(--font-ui); color: var(--muted); }
+.contents .chev { flex: none; width: max(28px, 1.2em); min-height: var(--touch); background: none; border: 0; cursor: pointer; font: 600 var(--fs-body) var(--font-ui); color: var(--muted); }
 .contents .cparts { margin: 0 0 var(--s2) 34px; padding-inline-start: var(--s2); border-inline-start: var(--rule); }
 .contents .cparts p { margin: 0 0 var(--s1); }
 .contents .cparts ul { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }

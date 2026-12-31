@@ -4,6 +4,9 @@ Each account edits only its own section.
 
 ## Account A
 
+**Stop state, 31 December 2026 (owner asked to stop by 21:00 Berlin).** Everything reviewed is merged, up to #141. Only #126 (study packs) is open: stopped after failed reviews, do not continue without the owner. `words.pw.ts:37` can time out under load (next lesson took up to 8.7 s; the wait is 5 s).
+
+
 - Updated: 2026-12-31
 - **Account B is gone.** Account A owns every issue, branch and pull request now, also those named `account-b/...`.
 - **The owner's rule: after a miss, hints and never the answer.** See "Product decisions to keep" in `MEMORY.md`, and add every new screen with questions to `src/components/hints.test.tsx`.

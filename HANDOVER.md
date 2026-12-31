@@ -4,11 +4,11 @@ Each account edits only its own section.
 
 ## Account A
 
-- Updated: 2026-12-30
+- Updated: 2026-12-31
 - **Account B is gone.** Account A owns every issue, branch and pull request now, also those named `account-b/...`.
 - **The owner's rule: after a miss, hints and never the answer.** See "Product decisions to keep" in `MEMORY.md`, and add every new screen with questions to `src/components/hints.test.tsx`.
-- Open, not merged, each waits for a fresh review: #126 (#92; cleaning is now linear and keeps maths between dollar signs), #132 (a hint kept across steps, follow-up to #127), #133 (#108 first part, off by default), #134 (#95 grading), #135 (#95 60 days), and the pull request with `e2e/browser/whole.pw.ts` (#95 journeys; this handover is in it).
-- Next step: check CI, review and merge these. Then the rest of #95 journeys (later steps, reviews on later days, mixed review, notes, exam date, archive, delete, lost connection, two tabs, 200% text, keyboard only) and plan item 11.
+- Open, not merged, each waits for a review: #126 (#92; tags are now found by htmlparser2, maths kept exactly), #137 (flaky `rightanswer.pw.ts`), #139 (#138, plan item 11; the second part, a number or text answer for a mastered step, is left out: it touches more than three files), and the pull request with `e2e/browser/keep.pw.ts` (#95: lost connection, two tabs, note, exam date, archive, delete; this handover is in it).
+- Next step: check CI, review and merge these. Then the rest of #95 (later steps of a topic, reviews on later days, 200% text, keyboard only).
 - #108: the contradiction check is left; how good the second look is must be measured with a key (#111) before anybody is told to use it.
 - Not checked: a real AI provider, real phones and tablets, Safari.
 - Only the owner can do: read the marks in `scripts/reference/answers.json`, then the real run (#111, needs a key), and the decision in #76.

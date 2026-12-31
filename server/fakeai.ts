@@ -1,7 +1,7 @@
 // Deterministic fake AI for QA: an injectable fetch stub that speaks the OpenRouter/OpenAI chat shape.
 // It answers outline, lesson, more-questions, check, diagnose and re-explain requests for ANY topic (the topic is echoed
 // into titles and sentences) and can answer badly on purpose (BAD_KINDS). No network, no real key.
-import { DIAGNOSE_SYSTEM } from './prompts.ts'
+import { BLIND_SYSTEM, DIAGNOSE_SYSTEM } from './prompts.ts'
 import { METHODS } from '../src/engine/methods.ts'
 
 export const FAKE_KEY = 'sk-or-v1-FAKEKEY0123456789abcdefQA'
@@ -64,6 +64,10 @@ export const lessonFor = (T: string, rungs: number[], n = 0, itemsOnly = false) 
 const USED = (user: string) => { try { return JSON.parse(grab(user, /"usedMethods":(\[[^\]]*\])/) ?? '[]') as string[] } catch { return [] } }
 /** The good reply for one request, chosen from what the request contains. */
 export function goodReply(system: string, user: string): { kind: string; json: any } {
+  if (system.includes(BLIND_SYSTEM)) { // the second look: picks the option that says "a larger", as the lessons here are written
+    const steps = JSON.parse(grab(user, /<<<QUESTIONS\n([\s\S]*?)\nQUESTIONS>>>/) ?? '{"steps":[]}').steps as { questions: { q: number; options: string[] }[] }[]
+    return { kind: 'blind', json: { answers: steps.flatMap((s) => s.questions.map((x) => { const i = x.options.findIndex((o) => o.startsWith('a larger')); return { q: x.q, pick: i < 0 ? null : i } })) } }
+  }
   if (user.includes('"learnerTyped"')) return { kind: 'outline', json: outlineFor(unq(grab(user, /"learnerTyped":"((?:[^"\\]|\\.)*)"/) ?? 'Topic'), user) }
   if (user.includes('"rungsRequested"')) {
     const T = unq(grab(user, /"concept":\{[^}]*?"title":"((?:[^"\\]|\\.)*)"/) ?? 'Topic')

@@ -29,12 +29,12 @@ export function keyHeaders(k: HostedKeys = loadKeys()): Record<string, string> {
   return h
 }
 // Token settings (any mode): a daily limit (0 = none) and saver mode. They travel as headers on every API call.
-export interface TokenPrefs { limit: number; saver: boolean; bestLessons: boolean; costCap: number } // costCap: daily USD cap, 0 = off
-export const DEFAULT_TOKEN_PREFS: TokenPrefs = { limit: 300000, saver: true, bestLessons: true, costCap: 0 }
+export interface TokenPrefs { limit: number; saver: boolean; bestLessons: boolean; blind: boolean; costCap: number } // costCap: daily USD cap, 0 = off
+export const DEFAULT_TOKEN_PREFS: TokenPrefs = { limit: 300000, saver: true, bestLessons: true, blind: false, costCap: 0 }
 export function loadTokenPrefs(): TokenPrefs {
   try {
     const j = JSON.parse(localStorage.getItem('learnos.tokens') ?? '{}')
-    return { limit: Number.isFinite(j.limit) && j.limit >= 0 ? Math.floor(j.limit) : DEFAULT_TOKEN_PREFS.limit, saver: j.saver !== false, bestLessons: j.bestLessons !== false, costCap: Number.isFinite(j.costCap) && j.costCap > 0 ? j.costCap : 0 }
+    return { limit: Number.isFinite(j.limit) && j.limit >= 0 ? Math.floor(j.limit) : DEFAULT_TOKEN_PREFS.limit, saver: j.saver !== false, bestLessons: j.bestLessons !== false, blind: j.blind === true, costCap: Number.isFinite(j.costCap) && j.costCap > 0 ? j.costCap : 0 }
   } catch { return DEFAULT_TOKEN_PREFS }
 }
 export const saveTokenPrefs = (p: TokenPrefs) => { try { localStorage.setItem('learnos.tokens', JSON.stringify(p)) } catch { /* ignore */ } }
@@ -51,7 +51,7 @@ export const saveRoutePrefs = (p: RoutePrefs) => { try { localStorage.setItem('l
 export function routeHeaders(r: RoutePrefs = loadRoutePrefs()): Record<string, string> {
   return { ...(r.writer ? { 'x-learnos-writer-provider': r.writer } : {}), ...(r.worker ? { 'x-learnos-worker-provider': r.worker } : {}) }
 }
-export const apiHeaders = (): Record<string, string> => { const t = loadTokenPrefs(); return { ...(HOSTED ? keyHeaders() : {}), ...routeHeaders(), 'x-learnos-token-limit': String(t.limit), 'x-learnos-saver': t.saver ? '1' : '0', 'x-learnos-best-lessons': t.bestLessons ? '1' : '0', 'x-learnos-cost-cap': String(t.costCap) } }
+export const apiHeaders = (): Record<string, string> => { const t = loadTokenPrefs(); return { ...(HOSTED ? keyHeaders() : {}), ...routeHeaders(), 'x-learnos-token-limit': String(t.limit), 'x-learnos-saver': t.saver ? '1' : '0', 'x-learnos-best-lessons': t.bestLessons ? '1' : '0', 'x-learnos-blind': t.blind ? '1' : '0', 'x-learnos-cost-cap': String(t.costCap) } }
 
 const mask = (k: string) => '…' + k.slice(-4)
 const hostOf = (u: string) => { try { return new URL(u).host } catch { return '' } }

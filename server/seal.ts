@@ -60,6 +60,7 @@ export const isSolved = (id: string) => solved.has(id) // the server graded it r
 export const isClosed = isSolved // only a right answer shows the answer: a miss never does, however many there are
 export const wasMissed = (id: string) => misses.has(id) && !solved.has(id)
 export function saveKeys() { save() }
+export function dropKey(id: string) { if (load().delete(id)) save() }
 function save(retry = true) {
   const s = load()
   const over = s.size - MAX_KEYS

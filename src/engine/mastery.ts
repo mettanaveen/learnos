@@ -3,7 +3,8 @@ import type { Evidence } from '../types.ts'
 // Bayesian knowledge tracing: the probability a learner knows a concept, updated answer by answer with allowances for lucky guesses
 // and careless slips. Shown to the learner and used to choose what to practise; it never opens or closes a level (depth.ts does that).
 const P_INIT = 0.2, P_LEARN = 0.15, P_SLIP = 0.1
-const guessOf = (e: Evidence) => (e.kind === 'why' ? 0.1 : 0.25) // free-text and numeric answers are harder to guess than a four-way choice
+// a typed or worked-out answer is harder to guess than a four-way choice; an old record without a format counts as a choice, unless it answered why
+const guessOf = (e: Evidence) => (e.format !== 'mcq' && (e.format || e.kind === 'why') ? 0.1 : 0.25)
 
 export function masteryProb(all: Evidence[], conceptId: string): number {
   const ev = all.filter((e) => e.conceptId === conceptId).sort((a, b) => a.at - b.at)

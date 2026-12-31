@@ -856,7 +856,9 @@ export default function ConceptCard(p: Props) {
           {err && <p className="err" role="alert">{err}</p>}
           <div className="row">
             {!item && rung.thin && <p className="muted small">This step has only a few questions. Open “Something wrong with this lesson?” and choose Rebuild this lesson for more.</p>}
-            {item ? <button className="primary" onClick={() => setPhase('practice')}>Got it, try questions</button> : <button className="primary" onClick={() => setPhase('done')}>Back to the summary</button>}
+            {item ? <button className="primary" onClick={() => setPhase('practice')}>Got it, try questions</button>
+              : items.length === 0 ? <button className="primary" onClick={() => more()} disabled={busy}>{busy ? 'Writing new questions…' : 'Write my questions'}</button>
+              : <button className="primary" onClick={() => setPhase('done')}>Back to the summary</button>}
             <button onClick={anotherWay} disabled={busy}>{busy ? 'Thinking…' : tried.length ? 'Another way again' : 'Explain another way'}</button>
           </div>
         </>

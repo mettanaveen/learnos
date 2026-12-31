@@ -289,7 +289,7 @@ export async function getConcept(intent: Intent, title: string, concept: Outline
     title,
     concept: { id: concept.id, title: concept.title, oneLine: concept.oneLine, term: concept.term, ...(concept.motive?.limit ? { motive: { from: earlier.find((c) => c.id === concept.motive!.from)?.title ?? concept.motive.from, limit: concept.motive.limit } } : {}), ...(concept.visual ? { visual: concept.visual } : {}), ...(ctx?.outcomes?.length ? { outcomes: ctx.outcomes.slice(0, 6).map((x) => x.slice(0, 240)) } : {}) },
     ...(ctx?.answers && Object.keys(ctx.answers).length ? { answers: ctx.answers } : {}),
-    ...await (async () => { const le = ctx?.localExtracts ?? (alreadyAsked.length ? [] : await localExtractsFor(courseIdOf(concept.id), concept.title).catch(() => [])); return le.length ? { localExtracts: le.slice(0, 2).map((e) => ({ file: e.file.slice(0, 120), ...(e.page ? { page: e.page } : {}), text: e.text.slice(0, 700) })) } : {} })(), // the learner's own file excerpts; the server fences them
+    ...await (async () => { const le = taught ? [] : ctx?.localExtracts ?? (alreadyAsked.length ? [] : await localExtractsFor(courseIdOf(concept.id), concept.title).catch(() => [])); return le.length ? { localExtracts: le.slice(0, 2).map((e) => ({ file: e.file.slice(0, 120), ...(e.page ? { page: e.page } : {}), text: e.text.slice(0, 700) })) } : {} })(), // the learner's own file excerpts; the server fences them
     earlier: earlier.map((c) => c.title),
     ...(ctx?.later?.length ? { later: ctx.later.slice(0, 40) } : {}), // server-only (never sent on to the model): the teach-before-ask check
     ...(ctx?.earlierTerms?.length ? { earlierTerms: ctx.earlierTerms.slice(0, WORDS_MAX) } : {}),
@@ -313,7 +313,7 @@ export async function getConcept(intent: Intent, title: string, concept: Outline
       .map((it: unknown, i: number) => cleanItem(it, `${concept.id}.${no}.${nonce}.${i}`))
       .filter((x: Item | null): x is Item => !!x)
       .map((it: Item) => sanitizeItem(it).item)
-    if (!str(r.explanation)) continue // a rung whose questions were all dropped stays, marked thin, so the teaching is not lost
+    if (!str(r.explanation) && !(taught && items.length)) continue // questions for a step already held need no text; otherwise a rung whose questions were all dropped stays, marked thin, so the teaching is not lost
     out.push({ rung: no, label: str(r.label, `Level ${no + 1}`), predict: str(r.predict, 'What do you think is going on here?'), ...(str(r.situation) ? { situation: str(r.situation).slice(0, 240) } : {}), why: tx(r.why), explanation: tx(r.explanation), ...(Array.isArray(r.terms) && r.terms.length ? { terms: r.terms.filter((t: any) => str(t?.term) && str(t?.plain)).slice(0, 20).map((t: any) => ({ term: str(t.term).slice(0, 300), plain: tx(t.plain) })) } : {}), example: tx(r.example), ...rungFigures(r), ...(r.thin === true || items.length === 0 ? { thin: true } : {}), items, ...(no >= 3 ? { practical: cleanPractical(r.practical) } : {}), ...cleanWorkedList(r.worked) })
   }
   // Only the steps after Explain may all be left out by the writer (a theory-only topic).

@@ -1017,11 +1017,11 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     const subj = [clip(b.title, 200), clip(b.intent?.subject, 80), clip(b.intent?.field, 80)]
     const q = clip(b.concept?.term || b.concept?.title, 120) && buildSourceQuery(clip(b.concept?.term || b.concept?.title, 120), ...subj)
     const ctx = { concept: { title: clip(b.concept?.title, 120), term: clip(b.concept?.term, 120), oneLine: clip(b.concept?.oneLine, 300) }, course: { courseTitle: clip(b.title, 200), subject: clip(b.intent?.subject, 80), field: clip(b.intent?.field, 80), level: clip(b.intent?.level, 60) } }
-    const tc = asked.length && !cleanReteach(b.reteach) ? cleanTaught(b.taught) : null // More questions only; a missing brief (old client) means today's behaviour
+    const tc = !cleanReteach(b.reteach) ? cleanTaught(b.taught) : null // questions for a lesson already read (More questions, or a step that has none yet); no brief means a new lesson
     const finderP = q && !tc ? findConcept(q, ctx, { saver, env: getEnv() }) : Promise.resolve([] as Source[])
     const foundP = q ? Promise.race([findRelevantSources(q, 'basic', ctx).then((s) => s.topics.slice(0, 2).map((t) => (saver ? { ...t, extract: t.extract.slice(0, 700) } : t))).catch(() => []), new Promise<never[]>((r) => setTimeout(() => r([]), 6000))]) : Promise.resolve([] as any[])
     const wenv = getEnv()
-    const wq = !asked.length && searchCfg(wenv) && q ? [clip(b.concept?.term || b.concept?.title, 120), clip(b.intent?.subject, 80) || clip(b.title, 120), clip(b.intent?.level, 60)].filter(Boolean).join(' ') : '' // More/Review (asked non-empty): no web search
+    const wq = !asked.length && !tc && searchCfg(wenv) && q ? [clip(b.concept?.term || b.concept?.title, 120), clip(b.intent?.subject, 80) || clip(b.title, 120), clip(b.intent?.level, 60)].filter(Boolean).join(' ') : '' // More/Review (asked non-empty): no web search
     const fetched = new Date().toISOString().slice(0, 10)
     const webP = wq ? searchSafe(wenv, wq).then((h) => keepWebHits(h, ctx.concept, ctx.course, (sys, user) => askJson(sys, user, 'fast', { kind: 'judge', ...small }), saver)).catch(() => [] as WebHit[]) : Promise.resolve([] as WebHit[])
     const [found, web, finderSrc] = await Promise.all([foundP, webP, finderP])
@@ -1055,7 +1055,9 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
       const instruction = b.assessment === true ? '\nIndependent practice assessment. Include a transfer item requiring a new scenario, changed constraints and an independently solvable answer. Avoid all previous prompts. Follow supplied outcomes. Keep answers in key fields only.' : ''
       return askJson(system + instruction + disciplineChecks(ctx.course.subject,ctx.course.field), user, tier, { cap, keepStrong: true, schema: tc ? 'more' : undefined, usable: tc ? undefined : (v) => Array.isArray(v?.rungs) && (v.rungs.length > 0 || mayBeNone) })
     }
-    let raw = await ask({})
+    // A lesson that is already held (a step from a study pack) must not be rebuilt for want of questions: that would replace it.
+    const noQuestions = 'No usable questions came back. Press “Write my questions” to try again, or pick a different model.'
+    let raw = await ask({}).catch((e) => { throw tc && !asked.length && e instanceof HttpError && e.code === 'TRUNCATED' ? new HttpError(502, 'TRUNCATED', 'The reply was cut off. Try again, or pick a model with a longer reply limit.') : e })
     const none = mayBeNone && raw?.rungs?.length === 0
     if (Array.isArray(raw?.rungs)) {
       const prune = (r: any) => { for (const x of r.rungs ?? []) if (Array.isArray(x?.items)) { const d = dedupeItems(x.items, asked); x.items = d.kept.length || asked.length ? d.kept : x.items.slice(0, 1); x.__dropped = d.dropped } } // the first lesson never has an empty rung; More/Review may (the client sees added===0)
@@ -1096,9 +1098,9 @@ const handlers: Record<string, (b: any) => Promise<any>> = {
     else if (out && typeof out === 'object' && !tc && Array.isArray(out.rungs)) { out.sources = []; out.cites = []; out.grounded = { parts: 0, cited: 0 } } // finder ran, nothing found: the client may still match later
     if (out && typeof out === 'object') { out.buildsOn = builds; const links = keepLinks(raw?.links, learned); if (links.length) out.links = links; else delete out.links }
     // A first lesson with no questions at all is not a lesson: a clear error, never a 200 (More/Review may add nothing; the client sees added===0).
-    if (!none && out && typeof out === 'object' && !asked.length && Array.isArray(out.rungs) && !out.rungs.some((x: any) => Array.isArray(x?.items) && x.items.length)) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back without any questions. Try Rebuild this lesson, or pick a different model.')
-    if ((out === null || typeof out !== 'object' || Array.isArray(out)) && !asked.length) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
-    if (out && typeof out === 'object' && !asked.length && !Array.isArray(out.rungs)) throw new HttpError(502, 'BAD_SHAPE', 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
+    if (!none && out && typeof out === 'object' && !asked.length && Array.isArray(out.rungs) && !out.rungs.some((x: any) => Array.isArray(x?.items) && x.items.length)) throw new HttpError(502, 'BAD_SHAPE', tc ? noQuestions : 'The lesson came back without any questions. Try Rebuild this lesson, or pick a different model.')
+    if ((out === null || typeof out !== 'object' || Array.isArray(out)) && !asked.length) throw new HttpError(502, 'BAD_SHAPE', tc ? noQuestions : 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
+    if (out && typeof out === 'object' && !asked.length && !Array.isArray(out.rungs)) throw new HttpError(502, 'BAD_SHAPE', tc ? noQuestions : 'The lesson came back in the wrong shape. Try Rebuild this lesson, or pick a different model.')
     if (out && typeof out === 'object') delete out.defs // only read below, never returned
     const meta = { promptVersion: PROMPT_VERSION, model: lastModel }
     if (out && typeof out === 'object' && !asked.length) { // questions never block a lesson: it is returned anyway, with what was assumed

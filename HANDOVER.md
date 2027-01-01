@@ -4,7 +4,7 @@ Each account edits only its own section.
 
 ## Account A
 
-**Stop state, 31 December 2026 (owner asked to stop by 21:00 Berlin).** Everything reviewed is merged, up to #141. Only #126 (study packs) is open: stopped after failed reviews, do not continue without the owner. `words.pw.ts:37` can time out under load (next lesson took up to 8.7 s; the wait is 5 s).
+**State, 1 January 2027.** Everything reviewed is merged, up to #142. Only #126 (study packs, 28a72ea) is open: review says fix first (`src/studypack.ts:78,125`, text cleaning). Do not continue without the owner. `words.pw.ts:37` can time out under load.
 
 
 - Updated: 2026-12-31
